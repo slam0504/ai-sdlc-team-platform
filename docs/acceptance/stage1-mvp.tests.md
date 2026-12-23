@@ -2,3 +2,6 @@
 
 | 案例 ID | 測試識別 | 原始檔 |
 |---|---|---|
+| S1MVP_S02_1 | github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/httpapi::TestS1MVP_S02_1_EventStoreHashChainAndImmutability | backend/internal/adapters/httpapi/p1_eventstore_test.go |
+| S1MVP_S02_2 | github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/httpapi::TestS1MVP_S02_2_OptimisticLockConflict409AndIdempotency | backend/internal/adapters/httpapi/p1_eventstore_test.go |
+| S1MVP_S02_3 | github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/httpapi::TestS1MVP_S02_3_InvalidHeadersNodeTypeAndTerminalResurrection | backend/internal/adapters/httpapi/p1_eventstore_test.go |
