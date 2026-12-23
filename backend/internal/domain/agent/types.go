@@ -31,7 +31,7 @@ var validAgentTypes = []AgentType{
 func ParseAgentType(raw string) (AgentType, error) {
 	t := AgentType(strings.TrimSpace(raw))
 	if !t.IsValid() {
-		return "", ddd.NewRuleViolation("INVALID_AGENT_TYPE", "unsupported agent_type: "+raw)
+		return "", ddd.NewRuleViolation("INVALID_AGENT_TYPE", "unsupported agent_type")
 	}
 	return t, nil
 }

@@ -15,3 +15,7 @@
 | S1MVP_S04_1 | github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/httpapi::TestS1MVP_S04_1_CrossBUAndGroupPrePromptACLIsolation | backend/internal/adapters/httpapi/p3_collab_ai_test.go |
 | S1MVP_S04_2 | github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/httpapi::TestS1MVP_S04_2_SwappableProviderMockToOpenAICompatible | backend/internal/adapters/httpapi/p3_collab_ai_test.go |
 | S1MVP_S04_3 | github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/httpapi::TestS1MVP_S04_3_UpstreamLLMFailure503AndZeroBUForbidden403 | backend/internal/adapters/httpapi/p3_collab_ai_test.go |
+| S1MVP_S05_1 | github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/httpapi::TestS1MVP_S05_1_SwitchFiveAgentTypesAndRenderHandoffPackage | backend/internal/adapters/httpapi/p4_agent_mcp_test.go |
+| S1MVP_S05_2 | github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/httpapi::TestS1MVP_S05_2_InvalidAgentType422AndCrossBUHandoff403 | backend/internal/adapters/httpapi/p4_agent_mcp_test.go |
+| S1MVP_S06_1 | github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/httpapi::TestS1MVP_S06_1_MCPReadToolsAndSpecProposeWithOwnerAttribution | backend/internal/adapters/httpapi/p4_agent_mcp_test.go |
+| S1MVP_S06_2 | github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/httpapi::TestS1MVP_S06_2_MCPFailClosedCrossBUApproveGateMissingGate2AndStaleEvidence | backend/internal/adapters/httpapi/p4_agent_mcp_test.go |
