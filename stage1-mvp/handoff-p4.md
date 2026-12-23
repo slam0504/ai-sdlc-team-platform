@@ -1,8 +1,8 @@
 # 交接紀錄：stage1-mvp-p4-agent-mcp
 
-- **一句話結論**：已完成 Stage 1 MVP P4「員工個人 AI Agent 設定與 `/goal` 交接包（`S1MVP_S05_1`、`S1MVP_S05_2`）、個人 Agent Streamable HTTP `/mcp` 6 大工具（`S1MVP_S06_1`、`S1MVP_S06_2`）以及完整可執行 `backend/cmd/server/main.go`（`go-ddd-core/bootstrap.App` 組合根）」實作，歷經 R2～R6 修正後，再於 R7 修正完成 `review-p4-r6.md` 唯一阻塞（B1：正式伺服器 `cmd/server/main.go` 拆分 `humanControlPlaneMux` 與 `agentAwareMux`，以 `rejectAgentOnHumanControlPlane` 中介層拒絕 Agent PAT 存取一般 Decision／Gate／Collab／Audit HTTP 控制面路由，阻斷繞過 `mcp:read` scope 與 `visibility_group` ACL）；`go build ./cmd/server`、`bash scripts/verify-phase.sh`（`gofmt`、`go vet`、`go test -race -count=1 ./...` 全數通過）exit 0，`ac_trace.py --run --cases S1MVP_S05_1 S1MVP_S05_2 S1MVP_S06_1 S1MVP_S06_2` exit 3（4/4 P4 案例通過，測試指令 exit 0），已推送至 `origin/feat/stage1-mvp-p4-agent-mcp`（HEAD：`f71178ce96e06f952ed1449ad61f0ff070d562f6`，紅燈 SHA：`ab45453c6415b73fec81d85abc7cb91a1a0f17ed`）。
+- **一句話結論**：已完成 Stage 1 MVP P4「員工個人 AI Agent 設定與 `/goal` 交接包（`S1MVP_S05_1`、`S1MVP_S05_2`）、個人 Agent Streamable HTTP `/mcp` 6 大工具（`S1MVP_S06_1`、`S1MVP_S06_2`）以及完整可執行 `backend/cmd/server/main.go`（`go-ddd-core/bootstrap.App` 組合根）」實作，歷經 R2～R7 修正後，再於 R8 修正完成 `review-p4-r7.md` 唯一阻塞（B1：Cursor `.cursor/mcp.json` 環境變數插值語法改為 `Bearer ${env:SDLC_AGENT_PAT}`，先修訂測試並留存紅燈證據，再修正 `renderer.go` 轉綠）；`go build -o ../.scratch/sdlc-server ./cmd/server`（並刪除 `.scratch/sdlc-server`）、`bash scripts/verify-phase.sh`（`gofmt`、`go vet`、`go test -race -count=1 ./...` 全數通過）exit 0，`ac_trace.py --run --cases S1MVP_S05_1 S1MVP_S05_2 S1MVP_S06_1 S1MVP_S06_2` exit 3（4/4 P4 案例通過，測試指令 exit 0），已推送至 `origin/feat/stage1-mvp-p4-agent-mcp`（HEAD：`a412488b845fbe8744bbfcfd087762b45364a053`，紅燈 SHA：`ab45453c6415b73fec81d85abc7cb91a1a0f17ed`）。
 
-- **目前狀態**：待審查（R7）（分支：`feat/stage1-mvp-p4-agent-mcp`，最新 SHA：`f71178ce96e06f952ed1449ad61f0ff070d562f6`）
+- **目前狀態**：待審查（R8）（分支：`feat/stage1-mvp-p4-agent-mcp`，最新 SHA：`a412488b845fbe8744bbfcfd087762b45364a053`）
 - **基準起點**：`origin/feat/stage1-mvp`（`28d6e7c11f36b3b5a7e492d54a1d059e658bdd75`，已於 `4c27afb35a69e7d234ee22afc148111efe2f6c54` 同步整合分支規劃書對 `backend/cmd/server/` 之範圍授權與 base tag 修正；原始起點為 `stage1-mvp-base-v5` `374407caec19ab26be26feb25c7c745aeb429108`）
 - **紅燈證據**：`red-p4.md`（紅燈 commit：`ab45453c6415b73fec81d85abc7cb91a1a0f17ed`）
 - **部分驗收報告**：`acceptance-run-p4.md`
@@ -16,7 +16,7 @@
    - **全欄位明文 PAT 阻擋與錯誤訊息零回顯（R2 B2 ＋ R3 B1/B2 ＋ R4 B1 修正）**：`domain/agent` 匯出 `ContainsPlaintextPAT`（結合 `fullIssuedPATPattern` `(?i)pat_[0-9a-f]{32,}` 與 `plaintextPATPattern` `(?i)(?:^|[^a-z0-9])pat_[a-z0-9]`），檢查 `workspace_path_template` 及 `custom_config` 的每一個 key 與 value，違反時一律回傳 `SECRET_IN_PROFILE`（HTTP 422 `application/problem+json`）且絕不回顯原始輸入；同時正常放行環境變數佔位符 `SDLC_AGENT_PAT`、`${SDLC_AGENT_PAT}` 及一般字詞 `compat_mode`、`~/workspace/{bu_id}`。所有 Domain `RuleViolation` 錯誤訊息（包含 `INVALID_AGENT_TYPE`、`INVALID_MCP_TOOL`、`INVALID_CUSTOM_CONFIG`、`INVALID_PLAN_LINK`、`PLAN_LINK_BU_MISMATCH`）及 HTTP handler `AgentHandler.handleUpdateProfile` 的 JSON 嚴格解析失敗錯誤皆為固定字串（`invalid agent profile JSON payload`，HTTP 400 `invalid_argument`），嚴格不回顯重複 JSON 欄位名稱、未知頂層欄位名稱或未遮蔽的使用者輸入。
 2. **PostgreSQL & Handoff Renderer Adapters**：
    - `backend/internal/adapters/postgres/agent_store.go`：實作 `agentbridge.ProfileStore`（`Get` 查無資料回傳 `ErrNotFound`；`Upsert` 透過 `ON CONFLICT (user_id) DO UPDATE` 寫入 `agent_profiles`）。
-   - `backend/internal/adapters/agentbridge/renderer.go`：實作 `agentbridge.HandoffRenderer`，支援 `claude_code`（`.mcp.json`）、`codex`（`config.toml`，`bearer_token_env_var = "SDLC_AGENT_PAT"`）、`gemini_cli`（`settings.json`）、`cursor`（`.cursor/mcp.json`，以 `posixShellPathExpr` 搭配 `posixShellQuote` 對 `CommandTemplate` 內的工作目錄路徑進行處理：`~/` 前綴保留開頭未引號 `~/` 讓 POSIX shell 展開 `$HOME` 並安全引號保護其餘字元，非家目錄路徑則完整單引號跳脫，回應 R2 S2 與 R3 S1）、`custom_mcp`（`mcp-client-config.json`），僅內嵌 `SDLC_AGENT_PAT` 環境變數佔位符並改以 `agent.ContainsPlaintextPAT` 取代一般 `"pat_"` 子字串檢查（避免誤拒 `compat_mode` 等正常節點文字並持續攔截實際 `pat_`／`prefixpat_<64hex>`），依 `markdown`/`json` 輸出含節點標題、Summary、LifecycleState、`aggregate_version`、Why、Rules、Corner Cases、關聯 Edge 與 Gate 狀態之 `WorkBrief`。
+   - `backend/internal/adapters/agentbridge/renderer.go`：實作 `agentbridge.HandoffRenderer`，支援 `claude_code`（`.mcp.json`）、`codex`（`config.toml`，`bearer_token_env_var = "SDLC_AGENT_PAT"`）、`gemini_cli`（`settings.json`）、`cursor`（`.cursor/mcp.json`，Authorization header 依 Cursor 官方 Config interpolation 規範使用 `"Bearer ${env:SDLC_AGENT_PAT}"`，並以 `posixShellPathExpr` 搭配 `posixShellQuote` 對 `CommandTemplate` 內的工作目錄路徑進行處理：`~/` 前綴保留開頭未引號 `~/` 讓 POSIX shell 展開 `$HOME` 並安全引號保護其餘字元，非家目錄路徑則完整單引號跳脫，回應 R2 S2 與 R3 S1）、`custom_mcp`（`mcp-client-config.json`），僅內嵌 `SDLC_AGENT_PAT` 環境變數佔位符並改以 `agent.ContainsPlaintextPAT` 取代一般 `"pat_"` 子字串檢查（避免誤拒 `compat_mode` 等正常節點文字並持續攔截實際 `pat_`／`prefixpat_<64hex>`），依 `markdown`/`json` 輸出含節點標題、Summary、LifecycleState、`aggregate_version`、Why、Rules、Corner Cases、關聯 Edge 與 Gate 狀態之 `WorkBrief`。
 3. **PAT Scopes 定義與權限邊界（`backend/internal/application/agentbridge/service.go`、`backend/internal/adapters/mcp/`）**：
    - **PAT-only `/mcp` 認證**：`adapters/mcp/handler.go` 僅接受單一 `Authorization: Bearer pat_...`；缺漏、格式錯誤或傳入人類 JWT 一律回傳 HTTP 401 `application/problem+json` + `WWW-Authenticate: Bearer`；撤銷 PAT 或停用 owner 立即回傳 401；`platform_admin`-owned PAT 回傳 HTTP 403。設定 `principal.Via = identity.ViaMCP`。
    - **PAT Scopes 矩陣與 HTTP 讀取權限邊界（default-deny，R6 S2 強化）**：
@@ -40,7 +40,13 @@
 
 ---
 
-## 二、R1／R2／R3／R4／R5／R6 問題修正對照與實測結果
+## 二、R1／R2／R3／R4／R5／R6／R7 問題修正對照與實測結果
+
+### R8 修正（對照 `review-p4-r7.md`）
+
+| 編號 | 修正摘要 | 回歸測試與驗證結果 |
+|---|---|---|
+| B1 | 依 `review-p4-r7.md` 與 Cursor 官方 MCP Config interpolation 規範，先於測試修訂 Cursor 期望格式並實測紅燈，再修正實作：<br>1. **測試修訂原因**：既有 `backend/internal/adapters/httpapi/p4_agent_mcp_test.go`（`TestS1MVP_S05_1_SwitchFiveAgentTypesAndRenderHandoffPackage`）原先將 Cursor CLI 語法 `${SDLC_AGENT_PAT}` 寫為 `.cursor/mcp.json` 預期值且未精確檢查 JSON 欄位結構；依 `review-p4-r7.md` B1 要求將 Cursor 預期字串修正為 `Bearer ${env:SDLC_AGENT_PAT}` 並新增 JSON 結構解析精確核對 `mcpServers["ai-sdlc-control-plane"].headers.Authorization == "Bearer ${env:SDLC_AGENT_PAT}"`（不刪除或弱化任何既有斷言），同時於 `backend/internal/adapters/agentbridge/renderer_test.go` 新增 `TestRenderer_CursorMCPConfigUsesEnvInterpolationSyntax`。<br>2. **實作修正**：`backend/internal/adapters/agentbridge/renderer.go` 將 `AgentCursor` 之 `.cursor/mcp.json` `headers.Authorization` 改為 `"Bearer ${env:SDLC_AGENT_PAT}"`。 | **修正前紅燈實測輸出**（執行 `cd backend && go test -v -count=1 ./internal/adapters/agentbridge ./internal/adapters/httpapi -run 'TestRenderer_Cursor\|TestS1MVP_S05_1'`，exit 1）：<br>`TestRenderer_CursorMCPConfigUsesEnvInterpolationSyntax`：`renderer_test.go:301: mcpServers["ai-sdlc-control-plane"].headers.Authorization = "Bearer ${SDLC_AGENT_PAT}", want "Bearer ${env:SDLC_AGENT_PAT}"`<br>`TestS1MVP_S05_1_SwitchFiveAgentTypesAndRenderHandoffPackage`：`p4_agent_mcp_test.go:665: handoff (cursor) config_snippet missing "Bearer ${env:SDLC_AGENT_PAT}": { "mcpServers": { "ai-sdlc-control-plane": { "headers": { "Authorization": "Bearer ${SDLC_AGENT_PAT}" }, "url": "http://127.0.0.1:56587/mcp" } } }`<br>**修正後轉綠實測**：`bash scripts/verify-phase.sh`（exit 0）與 `ac_trace.py --run --cases S1MVP_S05_1 S1MVP_S05_2 S1MVP_S06_1 S1MVP_S06_2`（exit 3，4/4 通過）皆全數通過 |
 
 ### R7 修正（對照 `review-p4-r6.md`）
 
@@ -109,13 +115,13 @@
 ## 四、實測與檢核結果
 
 - **禁止修改檔案檢查**：`git diff --quiet origin/feat/stage1-mvp -- backend/internal/adapters/httpapi/problem.go backend/internal/ports backend/internal/adapters/authz backend/internal/adapters/httpapi/auth_handler.go backend/internal/adapters/httpapi/decision_handler.go backend/internal/adapters/httpapi/gate_handler.go backend/internal/adapters/httpapi/collab_handler.go backend/migrations` → exit 0。
-- **紅燈測試檔未變更檢查**：`git diff --quiet ab45453c6415b73fec81d85abc7cb91a1a0f17ed -- backend/internal/adapters/httpapi/p4_agent_mcp_test.go` → exit 0。
+- **紅燈測試檔變更說明**：`git diff --stat ab45453c6415b73fec81d85abc7cb91a1a0f17ed..a412488b845fbe8744bbfcfd087762b45364a053 -- backend/internal/adapters/httpapi/p4_agent_mcp_test.go` 僅包含依 `review-p4-r7.md` B1 修訂 Cursor `.cursor/mcp.json` 期望值之 `+19/-1` 變更（將 `Bearer ${SDLC_AGENT_PAT}` 修正為 `Bearer ${env:SDLC_AGENT_PAT}` 並補充 JSON 結構欄位精確斷言，未刪除或弱化任何其他斷言）。
 - **Clean Architecture 依賴檢查**：`grep -rn "golang-jwt\|internal/adapters\|modelcontextprotocol/go-sdk" backend/internal/application backend/internal/domain` → 無輸出（exit 1）。
 - **格式化與空白檢查**：`gofmt -l backend` 無輸出；`git diff --check` → exit 0。
-- **二進位建置**：`cd backend && go build -o /tmp/sdlc-server ./cmd/server && rm -f /tmp/sdlc-server` → exit 0。
+- **二進位建置**：`mkdir -p .scratch && (cd backend && go build -o ../.scratch/sdlc-server ./cmd/server) && rm -f .scratch/sdlc-server`（改放工作目錄內 `.scratch/` 並隨即刪除，不使用 `/tmp`）→ exit 0。
 - **全套驗證**：`bash scripts/verify-phase.sh`（`gofmt`、`go vet ./...`、`go test -race -count=1 ./...`）→ exit 0（含 `cmd/server`、`domain/agent`、`application/agentbridge`、`adapters/agentbridge`、`adapters/postgres`、`adapters/mcp`、`adapters/httpapi` 等全部套件通過）。
-- **部分 BDD 驗收**：`ac_trace.py --run --cases S1MVP_S05_1 S1MVP_S05_2 S1MVP_S06_1 S1MVP_S06_2`（於 HEAD `f71178ce96e06f952ed1449ad61f0ff070d562f6` 重跑）→ exit 3（4/4 P4 案例通過，測試指令 exit 0，紅燈證據綁定通過）。
-- **Commit Trailer 檢查（基準 `28d6e7c11f36b3b5a7e492d54a1d059e658bdd75` 後全部 9 筆 P4 commit）**：
+- **部分 BDD 驗收**：`ac_trace.py --run --cases S1MVP_S05_1 S1MVP_S05_2 S1MVP_S06_1 S1MVP_S06_2`（於 HEAD `a412488b845fbe8744bbfcfd087762b45364a053` 重跑）→ exit 3（4/4 P4 案例通過，測試指令 exit 0，紅燈證據綁定通過）。
+- **Commit Trailer 檢查（基準 `28d6e7c11f36b3b5a7e492d54a1d059e658bdd75` 後全部 10 筆 P4 commit）**：
   - `ab45453c6415b73fec81d85abc7cb91a1a0f17ed`：`Refs=[stage1-mvp-plan-v1] Phase=[stage1-mvp-p4]`
   - `2428d9f8e416beccc0c34aa860b0f32b7ab76e3f`：`Refs=[stage1-mvp-plan-v1] Phase=[stage1-mvp-p4]`
   - `4c27afb35a69e7d234ee22afc148111efe2f6c54`：`Refs=[stage1-mvp-plan-v1] Phase=[stage1-mvp-p4]`
@@ -125,6 +131,7 @@
   - `e2174f16c555ff4af2ec1105859ca96e677f0e8c`：`Refs=[stage1-mvp-plan-v1] Phase=[stage1-mvp-p4]`
   - `df51c7d0fd29b5caee0de312cd38268253f15678`：`Refs=[stage1-mvp-plan-v1] Phase=[stage1-mvp-p4]`
   - `f71178ce96e06f952ed1449ad61f0ff070d562f6`：`Refs=[stage1-mvp-plan-v1] Phase=[stage1-mvp-p4]`
+  - `a412488b845fbe8744bbfcfd087762b45364a053`：`Refs=[stage1-mvp-plan-v1] Phase=[stage1-mvp-p4]`
 
 ---
 
