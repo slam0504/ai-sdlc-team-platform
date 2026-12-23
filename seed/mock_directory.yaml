@@ -1,0 +1,139 @@
+schema_version: "1.0"
+seed_id: stage1-mvp-mock-directory
+description: >-
+  第一階段測試與試跑用員工目錄假資料（7 角色完整覆蓋、跨 BU 隔離與 1 位停用帳號）。
+  待與 Uria 確認真實公司帳號群組方案後，僅需抽換 ports/directory.Store 實作。
+
+business_units:
+  - bu_id: bu-alpha
+    name: Alpha 事業部（核心產品線）
+    description: 核心客戶交付與對外承諾事業部
+    visibility_group: grp-alpha-core
+  - bu_id: bu-beta
+    name: Beta 事業部（新業務研發線）
+    description: 獨立機密研發與新產品事業部
+    visibility_group: grp-beta-core
+
+users:
+  - user_id: usr-eason-seller
+    email: eason.seller@example.com
+    display_name: Eason (Seller)
+    roles:
+      - seller
+    bu_ids:
+      - bu-alpha
+    groups:
+      - grp-sales
+      - grp-alpha-core
+    disabled: false
+
+  - user_id: usr-uria-owner
+    email: uria.buowner@example.com
+    display_name: Uria (BU Owner)
+    roles:
+      - bu_owner
+    bu_ids:
+      - bu-alpha
+      - bu-beta
+    groups:
+      - grp-exec
+      - grp-alpha-core
+      - grp-beta-core
+    disabled: false
+
+  - user_id: usr-alpha-builder
+    email: dev.builder@example.com
+    display_name: Alex (Alpha Builder)
+    roles:
+      - builder
+    bu_ids:
+      - bu-alpha
+    groups:
+      - grp-eng
+      - grp-alpha-core
+    disabled: false
+
+  - user_id: usr-alpha-builder-2
+    email: dev2.builder@example.com
+    display_name: Blair (Alpha Peer Builder)
+    roles:
+      - builder
+    bu_ids:
+      - bu-alpha
+    groups:
+      - grp-eng
+      - grp-alpha-core
+    disabled: false
+
+  - user_id: usr-beta-builder
+    email: beta.builder@example.com
+    display_name: Casey (Beta Builder)
+    roles:
+      - builder
+    bu_ids:
+      - bu-beta
+    groups:
+      - grp-beta-core
+    disabled: false
+
+  - user_id: usr-ops-release
+    email: ops.release@example.com
+    display_name: Morgan (Operations)
+    roles:
+      - operations
+    bu_ids:
+      - bu-alpha
+      - bu-beta
+    groups:
+      - grp-ops
+      - grp-alpha-core
+      - grp-beta-core
+    disabled: false
+
+  - user_id: usr-audit-viewer
+    email: audit.viewer@example.com
+    display_name: Riley (Auditor)
+    roles:
+      - auditor
+    bu_ids:
+      - bu-alpha
+      - bu-beta
+    groups:
+      - grp-audit
+      - grp-alpha-core
+      - grp-beta-core
+    disabled: false
+
+  - user_id: usr-platform-admin
+    email: sys.admin@example.com
+    display_name: Taylor (Platform Admin)
+    roles:
+      - platform_admin
+    bu_ids:
+      - bu-alpha
+      - bu-beta
+    groups:
+      - grp-platform
+      - grp-alpha-core
+      - grp-beta-core
+    disabled: false
+
+  - user_id: usr-no-bu-guest
+    email: nobu.guest@example.com
+    display_name: Jordan (Zero BU Scope)
+    roles:
+      - builder
+    bu_ids: []
+    groups: []
+    disabled: false
+
+  - user_id: usr-disabled-former
+    email: former.emp@example.com
+    display_name: Former Employee (Disabled)
+    roles:
+      - builder
+    bu_ids:
+      - bu-alpha
+    groups:
+      - grp-alpha-core
+    disabled: true

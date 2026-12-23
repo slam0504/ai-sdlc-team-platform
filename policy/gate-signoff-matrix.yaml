@@ -1,0 +1,260 @@
+schema_version: "1.0"
+policy_id: gate-signoff-matrix
+evidence_level: 決策
+description: >-
+  跨部門 AI-Native SDLC 團隊協作平台高風險 Gate 簽核權限與職責分離（SoD）策略檔。
+  對應 docs/03-architecture/gate-authorization-matrix.md、ADR-0010 與 ADR-0011，
+  嚴格鎖定 8 個核定 Gate ID 與 7 個共用角色枚舉。
+
+# 全域身分與授權不變量（不可於單一專案或單次請求降級）
+default_decision: deny
+agent_inherits_owner_cap: true
+agent_can_approve_gate: false
+platform_admin_business_signoff: false
+auditor_read_only: true
+revoke_on_identity_disable: immediate
+revalidate_authz_on_idempotent_replay: true
+
+# 共用角色枚舉（對齊 docs/glossary.md，禁止擅自擴充）
+roles:
+  business:
+    - seller
+    - builder
+    - operations
+    - bu_owner
+  system:
+    - auditor
+    - platform_admin
+  agent:
+    - agent
+
+# 8 個核定高風險 Gate 簽核矩陣
+gates:
+  Gate1:
+    category: business_engineering
+    display_name: 規格核准（Spec Manifest Sign-off）
+    description: 鎖定高風險 spec、api、database、integration 之 spec_manifest 與 base_commit 摘要。
+    risk_tier: high
+    required_roles:
+      - builder
+      - bu_owner
+    min_approvers: 1
+    forbid_author_approval: true
+    expiry: 72h
+    bindings:
+      - spec_manifest
+      - base_commit
+    break_glass:
+      allowed: true
+      required_roles:
+        - bu_owner
+      forbid_author_approval: true
+      audit_event: gate.break_glass.gate1
+      post_review_within: 24h
+      notify_roles:
+        - auditor
+        - bu_owner
+
+  Gate2:
+    category: business_engineering
+    display_name: 執行計畫與風險底線核准（Plan & Risk Policy Sign-off）
+    description: 驗證執行計畫符合 ComputeMinimum 風險底線、工具權限清單（permission_manifest）與 plan/** 血統邊界。
+    risk_tier: high
+    required_roles:
+      - builder
+      - bu_owner
+    min_approvers: 1
+    forbid_author_approval: true
+    expiry: 72h
+    bindings:
+      - spec_manifest
+      - plan
+      - base_commit
+      - risk_policy
+      - permission_manifest
+    break_glass:
+      allowed: true
+      required_roles:
+        - bu_owner
+      forbid_author_approval: true
+      audit_event: gate.break_glass.gate2
+      post_review_within: 24h
+      notify_roles:
+        - auditor
+        - bu_owner
+
+  TCA:
+    category: business_engineering
+    display_name: 獨立測試契約核准（Test Contract Approval）
+    description: 對治 G1 同源自我驗證，鎖定 expected_red、negative_control、mutation 與受保護 oracle_surface 摘要。
+    risk_tier: high
+    required_roles:
+      - builder
+    min_approvers: 1
+    forbid_author_approval: true
+    expiry: 48h
+    bindings:
+      - gate2_approval
+      - base_commit
+      - oracle_surface
+      - expected_red
+      - negative_control
+      - mutation
+    break_glass:
+      allowed: true
+      required_roles:
+        - bu_owner
+        - operations
+      forbid_author_approval: true
+      audit_event: gate.break_glass.tca
+      post_review_within: 24h
+      notify_roles:
+        - auditor
+        - bu_owner
+
+  Gate3:
+    category: business_engineering
+    display_name: 晉升與正式發布前核准（Promotion & Release Sign-off）
+    description: 驗證獨立 CI 實作證據集、RequiredCheckManifest 與 ReviewSection 三重重驗（禁止自動合併 PR）。
+    risk_tier: high
+    required_roles:
+      - builder
+      - operations
+    min_approvers: 1
+    forbid_author_approval: true
+    expiry: 48h
+    bindings:
+      - taskrun_snapshot
+      - implementation_evidence_set
+      - required_check_manifest
+      - review_section
+      - oracle_surface
+    break_glass:
+      allowed: true
+      required_roles:
+        - bu_owner
+        - operations
+      forbid_author_approval: true
+      audit_event: gate.break_glass.gate3
+      post_review_within: 24h
+      notify_roles:
+        - auditor
+        - bu_owner
+
+  promise_change:
+    category: business_commercial
+    display_name: 對外商業承諾新增／修訂核准（External Promise Change）
+    description: 新增、改寫或取代任何對外 promise、offer 或 segment 定義，須附並排 Why 脈絡與衝擊範圍。
+    risk_tier: high
+    required_roles:
+      - seller
+      - bu_owner
+    min_approvers: 1
+    forbid_author_approval: true
+    expiry: 72h
+    bindings:
+      - promise_version_digest
+      - impact_graph_digest
+      - why_context_snapshot
+    break_glass:
+      allowed: true
+      required_roles:
+        - seller
+        - bu_owner
+      forbid_author_approval: true
+      audit_event: gate.break_glass.promise_change
+      post_review_within: 24h
+      notify_roles:
+        - auditor
+        - bu_owner
+
+  drop_paying_customer:
+    category: business_commercial
+    display_name: 付費客戶承諾／功能下架核准（Paying Customer Drop Protection）
+    description: 對應 AllWill Ch 9 與 G3；凡棄用涉及活躍付費客戶之功能或承諾，強制須含 seller 簽核並附客戶溝通遷移計畫。
+    risk_tier: high
+    required_roles:
+      - seller
+      - bu_owner
+    mandatory_roles:
+      - seller
+    min_approvers: 2
+    forbid_author_approval: true
+    expiry: 48h
+    bindings:
+      - promise_version_digest
+      - affected_paying_customer_count
+      - customer_migration_plan_digest
+      - why_context_snapshot
+    break_glass:
+      allowed: true
+      required_roles:
+        - seller
+        - bu_owner
+      forbid_author_approval: true
+      audit_event: gate.break_glass.drop_paying_customer
+      post_review_within: 24h
+      notify_roles:
+        - auditor
+        - bu_owner
+
+  data_erasure:
+    category: business_compliance
+    display_name: 個資加密抹除核准（Per-Subject Crypto-Shredding）
+    description: 銷毀特定主體之 KMS 資料加密金鑰（DEK）並寫入永久墓碑；因不可逆轉，強制 operations 與 bu_owner 雙簽且禁止 break_glass 繞過。
+    risk_tier: high
+    required_roles:
+      - operations
+      - bu_owner
+    mandatory_roles:
+      - operations
+      - bu_owner
+    min_approvers: 2
+    forbid_author_approval: true
+    expiry: 24h
+    bindings:
+      - erasure_request_id
+      - subject_key_id
+      - legal_basis_digest
+    break_glass:
+      allowed: false
+      required_roles:
+        - operations
+        - bu_owner
+      forbid_author_approval: true
+      audit_event: gate.break_glass.data_erasure_blocked
+      post_review_within: 24h
+      notify_roles:
+        - auditor
+        - bu_owner
+
+  role_grant:
+    category: platform_governance
+    display_name: 角色授權與 Agent 範圍核准（Role & Agent Scope Grant）
+    description: 授予、升級或跨 BU 變更人員角色與 Agent 綁定範圍；強制 bu_owner 與 platform_admin 雙簽，platform_admin 不得片面核發業務簽核權。
+    risk_tier: high
+    required_roles:
+      - bu_owner
+      - platform_admin
+    mandatory_roles:
+      - bu_owner
+      - platform_admin
+    min_approvers: 2
+    forbid_author_approval: true
+    expiry: 24h
+    bindings:
+      - target_principal_id
+      - requested_role_diff
+      - requested_bu_scopes
+      - justification_digest
+    break_glass:
+      allowed: true
+      required_roles:
+        - bu_owner
+        - platform_admin
+      forbid_author_approval: true
+      audit_event: gate.break_glass.role_grant
+      post_review_within: 12h
+      notify_roles:
+        - auditor
+        - bu_owner
