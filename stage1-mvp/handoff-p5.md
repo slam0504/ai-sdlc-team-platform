@@ -1,11 +1,25 @@
 # 交接紀錄：stage1-mvp-p5-web-docker
 
-- **一句話結論**：已完成 Stage 1 MVP P5「React + TypeScript + Vite Web 控制面、Nginx 反向代理、Docker Compose 本地部署與真實入口端到端驗收（`S1MVP_S07_1`、`S1MVP_S07_2`）」實作與第 1 輪審查紀錄（`review-p5-r1.md`）全數 5 項阻塞（B1–B5）＋ 2 項建議（S1–S2）修正；`cd frontend && npx tsc --noEmit && npm run build` exit 0、`bash scripts/verify-phase.sh`（`gofmt`、`go vet`、`go test -race -count=1 ./...` 含新增 B2/B3/B4 回歸測試）exit 0、Playwright 全套（`stage1-mvp.spec.ts` + 新增 B5 `race-isolation.spec.ts` 共 3 案）exit 0、不帶 `--cases` 之完整 **19/19 案例** `ac_trace.py --run` exit 0（`結論：通過`，0 失敗、0 錯誤、0 跳過），並已推送至 `origin/feat/stage1-mvp-p5-web-docker`（HEAD：`a069d72d37ee48f396991e3c16d3c194df3898b5`；紅燈 SHA：`7e25ed517e40ae47a3fd68bdb271017cb7cd186b`，初版紅燈骨架：`d39fda0c56df54426ec5fbc52465271e3ca33966`）。
+- **一句話結論**：已完成 Stage 1 MVP P5「React + TypeScript + Vite Web 控制面、Nginx 反向代理、Docker Compose 本地部署與真實入口端到端驗收（`S1MVP_S07_1`、`S1MVP_S07_2`）」實作與第 1 輪（`review-p5-r1.md` B1–B5、S1–S2）及第 2 輪（`review-p5-r2.md` B6–B7、S3–S4）審查全數修正；`cd frontend && npx tsc --noEmit && npm run build` exit 0、`bash scripts/verify-phase.sh`（`gofmt`、`go vet`、`go test -race -count=1 ./...` 含 B2/B3/B4 回歸測試）exit 0、Playwright 全套（`stage1-mvp.spec.ts` + `race-isolation.spec.ts` 共 5 案）exit 0、不帶 `--cases` 之完整 **19/19 案例** `ac_trace.py --run` exit 0（`結論：通過`，0 失敗、0 錯誤、0 跳過），並已推送至 `origin/feat/stage1-mvp-p5-web-docker`（HEAD：`a408a9a3c88b06780c45d361314abf90e4e039c9`；紅燈 SHA：`7e25ed517e40ae47a3fd68bdb271017cb7cd186b`，初版紅燈骨架：`d39fda0c56df54426ec5fbc52465271e3ca33966`）。
 
-- **目前狀態**：待第 2 輪審查（分支：`feat/stage1-mvp-p5-web-docker`，最新 SHA：`a069d72d37ee48f396991e3c16d3c194df3898b5`）
+- **目前狀態**：待第 3 輪審查（分支：`feat/stage1-mvp-p5-web-docker`，最新 SHA：`a408a9a3c88b06780c45d361314abf90e4e039c9`）
 - **基準起點**：`stage1-mvp-base-v6`（`45946951de832467899917faa0e05f07e04c559f`）
 - **紅燈證據**：`/Users/eason/playground/project/ai-sdlc-team-platform-records/stage1-mvp/red-p5.md`（HEAD：`7e25ed517e40ae47a3fd68bdb271017cb7cd186b`）
-- **完整驗收報告（19/19）**：`/Users/eason/playground/project/ai-sdlc-team-platform-records/stage1-mvp/acceptance-run-p5.md`（HEAD：`a069d72d37ee48f396991e3c16d3c194df3898b5`）
+- **完整驗收報告（19/19）**：`/Users/eason/playground/project/ai-sdlc-team-platform-records/stage1-mvp/acceptance-run-p5.md`（HEAD：`a408a9a3c88b06780c45d361314abf90e4e039c9`）
+
+---
+
+## 一（補）、R2 審查修正摘要（B6–B7 與 S3–S4，對應 R3 送審版本 `a408a9a3c88b06780c45d361314abf90e4e039c9`）
+
+1. **B6（過期／無效憑證初始化遭 401 拒絕時立即結束 `bootstrapping` 並恢復可操作登入頁）**：
+   - `frontend/src/App.tsx`：於 `handleLogout`（兼任 `registerUnauthorizedHandler` 401 回呼）與 `handleAuthenticated` 一律呼叫 `setBootstrapping(false)`（並重置 `setAuthError(null)`），確保啟動期 `/api/v1/me` 回傳 401 觸發登出清理後，畫面立即退出「驗證連線狀態中...」並呈現可操作 `LoginView`。
+   - 新增 Playwright 瀏覽器回歸測試 `B6: expired session token recovers to interactive login without reload`（`frontend/e2e/race-isolation.spec.ts`）：注入 `expired.invalid.jwt` 至 `sessionStorage` 並重整觸發 `/api/v1/me` 回傳 401，驗證無須再次重新整理即可直接操作登入表單並以 `dev.builder@example.com` 成功登入顯示 `usr-alpha-builder` 與 `bu-alpha`（零 uncaught `pageerror`）。
+2. **B7 & S4（拆分 `AgentBridgeView` 獨立忙碌狀態、取消交接包立即解除 `handoffBusy`，並於切換節點／儲存偏好時清除舊交接包）**：
+   - `frontend/src/components/AgentBridgeView.tsx`：將共用 `busy` 與 `actionAbortRef` 拆分為獨立的 `profileBusy`/`profileAbortRef`/`profileEpochRef`、`tokenBusy`/`tokenAbortRef`/`tokenEpochRef` 與 `handoffBusy`/`handoffAbortRef`/`handoffEpochRef`；抽離 `cancelAndClearHandoff` 於切換 `buId`、切換 `effectiveNodeId`/`selectedNodeId`（S4）或成功儲存 Agent 偏好設定（S4）時立即遞增 `handoffEpochRef`、abort 進行中的交接包請求、呼叫 `setHandoffBusy(false)` 與 `setHandoff(null)`，互不干擾偏好儲存與 PAT 核發／撤銷。
+   - 同步排查 `CollabAIView.tsx`、`AuditChainView.tsx`、`DecisionBoardView.tsx`、`GateInboxView.tsx`，均無 abort 後殘留卡死 `busy`/`loading` 風險。
+   - 新增 Playwright 瀏覽器回歸測試 `B7: switching BU during delayed handoff clears busy state and prevents stale handoff leak`（`frontend/e2e/race-isolation.spec.ts`）：以 `uria.buowner@example.com` 觸發延遲之 `bu-alpha` 交接包請求，尚未完成前切換至 `bu-beta`，驗證 `save-agent-profile-btn`、`issue-pat-btn`、`generate-handoff-btn` 維持可點擊、釋放延遲回應後無 `bu-alpha` 交接包殘留、可正常產生 `bu-beta` 交接包並於同頁核發且立即撤銷測試 PAT（0 console/page error）。
+3. **S3（`p5_docker_compose_regression_test.go` 使用隔離環境且不印出整份設定）**：
+   - `backend/internal/e2e/p5_docker_compose_regression_test.go`：新增 `minimalComposeEnv` 僅保留最小安全 OS/Docker 執行環境變數，過濾宿主機 `DATABASE_URL`、`POSTGRES_*`、`JWT_SECRET`、`COOKIE_SECRET`、`OIDC_*`、`LLM_*` 等變數供 `TestP5_B2_ComposeProductionAndStagingFailFastWithoutSecrets` 與 `TestP5_B3_ComposeDefaultPortBindsLoopbackOnly` 使用；所有失敗斷言改為僅輸出必要欄位或長度，絕不印出整份 `cfgOut`。
 
 ---
 
@@ -65,25 +79,26 @@
 
 ---
 
-## 四、實測與驗收結果（全部於 `a069d72d37ee48f396991e3c16d3c194df3898b5` 實測）
+## 四、實測與驗收結果（全部於 `a408a9a3c88b06780c45d361314abf90e4e039c9` 實測）
 
 1. **紅燈測試與清單零弱化檢查**：
    - `git diff --quiet 7e25ed517e40ae47a3fd68bdb271017cb7cd186b -- frontend/e2e/stage1-mvp.spec.ts docs/acceptance/stage1-mvp.tests.md` → exit 0。
+   - `git diff --quiet a069d72d37ee48f396991e3c16d3c194df3898b5 -- backend/internal/e2e/p5_docker_compose_test.go docker-compose.yml` → exit 0。
 2. **越界修改檢查**：
    - `git diff --quiet origin/feat/stage1-mvp -- backend/cmd backend/internal/domain backend/internal/application backend/internal/adapters backend/internal/ports backend/migrations scripts policy seed docs/acceptance/stage1-mvp.md docs/plan` → exit 0。
 3. **Commit Trailer 檢查（`4594695..HEAD`）**：
-   - 4 筆 commit（`d39fda0`、`7e25ed5`、`f5dabdf`、`a069d72`）之 trailer 皆為 `Refs=[stage1-mvp-plan-v1] Phase=[stage1-mvp-p5]`。
+   - 5 筆 commit（`d39fda0`、`7e25ed5`、`f5dabdf`、`a069d72`、`a408a9a`）之 trailer 皆為 `Refs=[stage1-mvp-plan-v1] Phase=[stage1-mvp-p5]`。
 4. **安全關鍵字靜態檢查**：
    - `grep -rn "localStorage\|console\.log" frontend/src` → 零筆命中。
 5. **前端型別與建置**：
    - `cd frontend && npx tsc --noEmit && npm run build` → exit 0。
-6. **Playwright 瀏覽器端到端（3 案）**：
-   - `cd frontend && npx playwright test`（含 `global-setup.ts` 自動執行 `npm run build`）→ 3 passed（6.1s），含 `stage1-mvp.spec.ts`（`S1MVP_S07_1`）與 `race-isolation.spec.ts`（B5 跨帳號與跨 BU 競態回歸 2 案），皆為 0 console/page error。
+6. **Playwright 瀏覽器端到端（5 案）**：
+   - `cd frontend && npx playwright test`（含 `global-setup.ts` 自動執行 `npm run build`）→ 5 passed（8.5s），含 `stage1-mvp.spec.ts`（`S1MVP_S07_1`）與 `race-isolation.spec.ts`（B5 跨帳號與跨 BU 競態回歸 2 案 + B6 過期憑證恢復登入 1 案 + B7 跨 BU 延遲交接包隔離與忙碌狀態解除 1 案），皆為 0 uncaught `pageerror`。
 7. **Go 全套驗證（`bash scripts/verify-phase.sh`）**：
    - `gofmt -l backend` 無輸出、`go vet ./...` exit 0、`go test -race -count=1 ./...` 全部套件 exit 0（含 `backend/internal/e2e` 之 `S1MVP_S07_2` 與 B2/B3/B4 回歸測試）。
 8. **BDD 完整 19/19 案例驗收（`ac_trace.py --run`，無 `--cases`、無 `--regression`）**：
-   - Exit 0（`結論：通過`，**必驗案例 19/19 通過**、0 未通過、0 核准例外，執行目錄 `.scratch/ac-runs/97600e91`）。
-   - JUnit 統計：`go-junit.xml` 共 17 suites / 125 tests（0 failures / 0 errors / 0 skipped）；`playwright-junit.xml` 共 3 tests（0 failures / 0 errors / 0 skipped）。
+   - Exit 0（`結論：通過`，**必驗案例 19/19 通過**、0 未通過、0 核准例外，執行目錄 `.scratch/ac-runs/bd74b70b`）。
+   - JUnit 統計：`go-junit.xml` 共 17 suites / 125 tests（0 failures / 0 errors / 0 skipped）；`playwright-junit.xml` 共 5 tests（0 failures / 0 errors / 0 skipped）。
 9. **容器與工作目錄清理**：
    - `docker ps -a --filter name=sdlc-e2e` 無殘留容器；`git status --porcelain --untracked-files=all` 完全乾淨。
 

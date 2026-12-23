@@ -6,10 +6,10 @@
 
 - 必驗案例 19 個（規格共 19 個案例，核准例外 0 個）：通過 19 個、未通過 0 個
 - 指令：bash scripts/run-acceptance-tests.sh {junit_dir}
-- 開始：2026-12-23T16:57:31.568+08:00
-- 結束：2026-12-23T16:57:59.340+08:00
+- 開始：2026-12-23T17:07:58.392+08:00
+- 結束：2026-12-23T17:08:32.687+08:00
 - 測試指令結束碼：0
-- HEAD：a069d72d37ee48f396991e3c16d3c194df3898b5
+- HEAD：a408a9a3c88b06780c45d361314abf90e4e039c9
 - 規格：docs/acceptance/stage1-mvp.md
 - 規格雜湊：460bb5bb1ae9951a887c8eacf29436fa33e394b2
 - 核准紀錄版本：v1
@@ -17,10 +17,10 @@
 - 作業系統：Darwin
 - ac_trace.py 路徑：/Users/eason/playground/workflow/bdd-acceptance/tools/ac_trace.py
 - ac_trace.py 內容雜湊：2387219ccdf6e7a71a1372792325d8b18cc9857d
-- ac_trace.py 所在 commit：1aa1438b3a7ccee3f57a9d758a4f7856f65bccb7
+- ac_trace.py 所在 commit：d4d3b564e6a329065244dd87d438892330a3656e
 - ac_trace.py 位於受測工作目錄之外：是
 - 執行型態：事後回放
-- 執行目錄：/Users/eason/playground/project/ai-sdlc-team-platform-p5/.scratch/ac-runs/97600e91
+- 執行目錄：/Users/eason/playground/project/ai-sdlc-team-platform-p5/.scratch/ac-runs/bd74b70b
 
 ## 未通過案例
 
