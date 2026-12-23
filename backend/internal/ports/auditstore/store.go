@@ -191,6 +191,7 @@ type DecisionRepository interface {
 
 // GateRepository manages CQRS projections for GateDecisions.
 type GateRepository interface {
+	LockTargetForDecision(ctx context.Context, targetAggregateType, targetAggregateID string) error
 	UpsertGate(ctx context.Context, gd GateDecisionView) error
 	GetGate(ctx context.Context, buID string, gateDecisionID gate.GateDecisionID) (GateDecisionView, error)
 	ListGates(ctx context.Context, buID string) ([]GateDecisionView, error)
