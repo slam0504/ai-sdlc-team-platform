@@ -1,0 +1,15 @@
+DROP TABLE IF EXISTS agent_profiles;
+DROP TABLE IF EXISTS agent_tokens;
+DROP TABLE IF EXISTS directory_users;
+DROP TABLE IF EXISTS gate_decisions_projection;
+DROP TABLE IF EXISTS impact_edges_projection;
+DROP TABLE IF EXISTS decision_nodes_projection;
+DROP TABLE IF EXISTS business_units_projection;
+DROP TABLE IF EXISTS idempotency_records;
+DROP TRIGGER IF EXISTS trg_events_prevent_truncate ON events;
+DROP TRIGGER IF EXISTS trg_events_prevent_mutation ON events;
+DROP FUNCTION IF EXISTS prevent_events_mutation();
+DROP TABLE IF EXISTS events;
+DROP TRIGGER IF EXISTS trg_audit_chain_head_prevent_delete ON audit_chain_head;
+DROP FUNCTION IF EXISTS prevent_audit_chain_head_delete();
+DROP TABLE IF EXISTS audit_chain_head;
