@@ -1,8 +1,8 @@
 # 交接紀錄：stage1-mvp-p4-agent-mcp
 
-- **一句話結論**：已完成 Stage 1 MVP P4「員工個人 AI Agent 設定與 `/goal` 交接包（`S1MVP_S05_1`、`S1MVP_S05_2`）、個人 Agent Streamable HTTP `/mcp` 6 大工具（`S1MVP_S06_1`、`S1MVP_S06_2`）以及完整可執行 `backend/cmd/server/main.go`（`go-ddd-core/bootstrap.App` 組合根）」實作，歷經 R2～R5 修正後，再於 R6 修正完成 `review-p4-r5.md` 唯一阻塞（B1：`spec.propose` 鎖內強制要求 `Active` Promise）與兩項建議（S1：Gate3 鎖後重核 `task_run` 版本；S2：Agent PAT 存取 HTTP 交接包／BU 清單／設定檔同步強制 `mcp:read` scope）；`go build ./cmd/server`、`bash scripts/verify-phase.sh`（`gofmt`、`go vet`、`go test -race -count=1 ./...` 全數通過）exit 0，`ac_trace.py --run --cases S1MVP_S05_1 S1MVP_S05_2 S1MVP_S06_1 S1MVP_S06_2` exit 3（4/4 P4 案例通過，測試指令 exit 0），已推送至 `origin/feat/stage1-mvp-p4-agent-mcp`（HEAD：`df51c7d0fd29b5caee0de312cd38268253f15678`，紅燈 SHA：`ab45453c6415b73fec81d85abc7cb91a1a0f17ed`）。
+- **一句話結論**：已完成 Stage 1 MVP P4「員工個人 AI Agent 設定與 `/goal` 交接包（`S1MVP_S05_1`、`S1MVP_S05_2`）、個人 Agent Streamable HTTP `/mcp` 6 大工具（`S1MVP_S06_1`、`S1MVP_S06_2`）以及完整可執行 `backend/cmd/server/main.go`（`go-ddd-core/bootstrap.App` 組合根）」實作，歷經 R2～R6 修正後，再於 R7 修正完成 `review-p4-r6.md` 唯一阻塞（B1：正式伺服器 `cmd/server/main.go` 拆分 `humanControlPlaneMux` 與 `agentAwareMux`，以 `rejectAgentOnHumanControlPlane` 中介層拒絕 Agent PAT 存取一般 Decision／Gate／Collab／Audit HTTP 控制面路由，阻斷繞過 `mcp:read` scope 與 `visibility_group` ACL）；`go build ./cmd/server`、`bash scripts/verify-phase.sh`（`gofmt`、`go vet`、`go test -race -count=1 ./...` 全數通過）exit 0，`ac_trace.py --run --cases S1MVP_S05_1 S1MVP_S05_2 S1MVP_S06_1 S1MVP_S06_2` exit 3（4/4 P4 案例通過，測試指令 exit 0），已推送至 `origin/feat/stage1-mvp-p4-agent-mcp`（HEAD：`f71178ce96e06f952ed1449ad61f0ff070d562f6`，紅燈 SHA：`ab45453c6415b73fec81d85abc7cb91a1a0f17ed`）。
 
-- **目前狀態**：待審查（R6）（分支：`feat/stage1-mvp-p4-agent-mcp`，最新 SHA：`df51c7d0fd29b5caee0de312cd38268253f15678`）
+- **目前狀態**：待審查（R7）（分支：`feat/stage1-mvp-p4-agent-mcp`，最新 SHA：`f71178ce96e06f952ed1449ad61f0ff070d562f6`）
 - **基準起點**：`origin/feat/stage1-mvp`（`28d6e7c11f36b3b5a7e492d54a1d059e658bdd75`，已於 `4c27afb35a69e7d234ee22afc148111efe2f6c54` 同步整合分支規劃書對 `backend/cmd/server/` 之範圍授權與 base tag 修正；原始起點為 `stage1-mvp-base-v5` `374407caec19ab26be26feb25c7c745aeb429108`）
 - **紅燈證據**：`red-p4.md`（紅燈 commit：`ab45453c6415b73fec81d85abc7cb91a1a0f17ed`）
 - **部分驗收報告**：`acceptance-run-p4.md`
@@ -40,7 +40,13 @@
 
 ---
 
-## 二、R1／R2／R3／R4／R5 問題修正對照與實測結果
+## 二、R1／R2／R3／R4／R5／R6 問題修正對照與實測結果
+
+### R7 修正（對照 `review-p4-r6.md`）
+
+| 編號 | 修正摘要 | 回歸測試與驗證結果 |
+|---|---|---|
+| B1 | `backend/cmd/server/main.go` 新增 `rejectAgentOnHumanControlPlane(next http.Handler) http.Handler`（從 `httpapi.PrincipalFromContext` 取得 `principal`，若 `principal.IsAgent` 為真即呼叫 `httpapi.WriteProblem` 回傳 HTTP 403 `application/problem+json` `"agent tokens must access project data via /mcp or authorized handoff endpoints"`），並於 `BuildServerHandler` 將路由拆分為 `humanControlPlaneMux`（`DecisionHandler`、`GateHandler`、`CollabHandler` 掛 `authHandler.AuthMiddleware(rejectAgentOnHumanControlPlane(humanControlPlaneMux))`，服務 `/api/v1/business-units/`、`/api/v1/audit/`、`/api/v1/collab/`）與 `agentAwareMux`（`AgentHandler` 明確註冊 `GET /api/v1/business-units`、`GET /api/v1/me/agent-profile`、`PUT /api/v1/me/agent-profile`、`GET /api/v1/business-units/{bu_id}/decision-nodes/{node_id}/handoff`，利用 Go 1.22+ `http.ServeMux` 具體路徑優先權精確分流），同時維持 `/api/v1/me` 與 `/mcp` 既有行為 | `TestBuildServerHandler_AgentPATCannotBypassDecisionHTTPAndRespectsGroupACL`（`backend/cmd/server/main_test.go`，真實 PG16 + `BuildServerHandler`：建立 `bu-alpha` 兩個 Active Promise 節點 `alphaNode`（`grp-alpha-core`）與 `execNode`（`grp-exec`），以無 `grp-exec` 之 `usr-alpha-builder-2` 核發 `patEmpty`、`patWriteOnly`、`patReadWrite` 三把 PAT，實測全數 3 把 PAT 呼叫一般控制面 HTTP 路由 `/decision-nodes`、`/decision-nodes/{execNode}`、`/decision-nodes/{alphaNode}`、`/gates`、`/audit/verify-chain`、`/collab/ask` 一律回 HTTP 403 `application/problem+json` 且零洩漏標題；`execNode/handoff` 全數 403；`alphaNode/handoff` 僅 `patReadWrite` 回 200；`POST /mcp` `promise.read` 僅回 `alphaNode`；人類 JWT 正常 200 存取一般控制面且 `execNode/handoff` 仍強制 403）通過 |
 
 ### R6 修正（對照 `review-p4-r5.md`）
 
@@ -108,8 +114,8 @@
 - **格式化與空白檢查**：`gofmt -l backend` 無輸出；`git diff --check` → exit 0。
 - **二進位建置**：`cd backend && go build -o /tmp/sdlc-server ./cmd/server && rm -f /tmp/sdlc-server` → exit 0。
 - **全套驗證**：`bash scripts/verify-phase.sh`（`gofmt`、`go vet ./...`、`go test -race -count=1 ./...`）→ exit 0（含 `cmd/server`、`domain/agent`、`application/agentbridge`、`adapters/agentbridge`、`adapters/postgres`、`adapters/mcp`、`adapters/httpapi` 等全部套件通過）。
-- **部分 BDD 驗收**：`ac_trace.py --run --cases S1MVP_S05_1 S1MVP_S05_2 S1MVP_S06_1 S1MVP_S06_2`（於 HEAD `df51c7d0fd29b5caee0de312cd38268253f15678` 重跑）→ exit 3（4/4 P4 案例通過，測試指令 exit 0，紅燈證據綁定通過）。
-- **Commit Trailer 檢查（基準 `28d6e7c11f36b3b5a7e492d54a1d059e658bdd75` 後全部 8 筆 P4 commit）**：
+- **部分 BDD 驗收**：`ac_trace.py --run --cases S1MVP_S05_1 S1MVP_S05_2 S1MVP_S06_1 S1MVP_S06_2`（於 HEAD `f71178ce96e06f952ed1449ad61f0ff070d562f6` 重跑）→ exit 3（4/4 P4 案例通過，測試指令 exit 0，紅燈證據綁定通過）。
+- **Commit Trailer 檢查（基準 `28d6e7c11f36b3b5a7e492d54a1d059e658bdd75` 後全部 9 筆 P4 commit）**：
   - `ab45453c6415b73fec81d85abc7cb91a1a0f17ed`：`Refs=[stage1-mvp-plan-v1] Phase=[stage1-mvp-p4]`
   - `2428d9f8e416beccc0c34aa860b0f32b7ab76e3f`：`Refs=[stage1-mvp-plan-v1] Phase=[stage1-mvp-p4]`
   - `4c27afb35a69e7d234ee22afc148111efe2f6c54`：`Refs=[stage1-mvp-plan-v1] Phase=[stage1-mvp-p4]`
@@ -118,6 +124,7 @@
   - `28c38e0b9117241622490e73486a1683c7eb4226`：`Refs=[stage1-mvp-plan-v1] Phase=[stage1-mvp-p4]`
   - `e2174f16c555ff4af2ec1105859ca96e677f0e8c`：`Refs=[stage1-mvp-plan-v1] Phase=[stage1-mvp-p4]`
   - `df51c7d0fd29b5caee0de312cd38268253f15678`：`Refs=[stage1-mvp-plan-v1] Phase=[stage1-mvp-p4]`
+  - `f71178ce96e06f952ed1449ad61f0ff070d562f6`：`Refs=[stage1-mvp-plan-v1] Phase=[stage1-mvp-p4]`
 
 ---
 
