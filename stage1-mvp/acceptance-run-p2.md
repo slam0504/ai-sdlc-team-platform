@@ -9,10 +9,10 @@
 - 指定案例（7 個）：S1MVP_S01_1、S1MVP_S01_2、S1MVP_S01_3、S1MVP_S01_4、S1MVP_S03_1、S1MVP_S03_2、S1MVP_S03_3
 - 必驗案例 7 個（指定共 7 個案例，核准例外 0 個；規格共 19 個案例）：通過 7 個、未通過 0 個
 - 指令：bash scripts/run-acceptance-tests.sh {junit_dir}
-- 開始：2026-12-23T13:29:07.106+08:00
-- 結束：2026-12-23T13:29:17.335+08:00
+- 開始：2026-12-23T13:41:43.562+08:00
+- 結束：2026-12-23T13:41:53.314+08:00
 - 測試指令結束碼：0
-- HEAD：fba9d577ccc58970323e306623b33f26682229df
+- HEAD：e462392b2cfaa47e2a0abb5290fdba0bb0df7482
 - 規格：docs/acceptance/stage1-mvp.md
 - 規格雜湊：460bb5bb1ae9951a887c8eacf29436fa33e394b2
 - 核准紀錄版本：v1
@@ -23,7 +23,7 @@
 - ac_trace.py 所在 commit：b52b0ad4f05c39ead696d52f5f0808efad23b1ac
 - ac_trace.py 位於受測工作目錄之外：是
 - 執行型態：事後回放
-- 執行目錄：/Users/eason/playground/project/ai-sdlc-team-platform-p2/.scratch/ac-runs/9634ea31
+- 執行目錄：/Users/eason/playground/project/ai-sdlc-team-platform-p2/.scratch/ac-runs/a02a8b68
 
 ## 未通過案例
 
