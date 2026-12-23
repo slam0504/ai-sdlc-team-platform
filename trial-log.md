@@ -14,3 +14,4 @@
 | 日期 | 角色 | 草案小節 | 發生什麼事 | 怎麼處理 |
 |---|---|---|---|---|
 | 2026-12-23 | 整合者 | 2.3 / 3 | 新建專案尚無遠端，依規範停下詢問使用者 `origin` 設定 | 使用者選擇本機 bare repo `/Users/eason/playground/project/ai-sdlc-team-platform.git` 作為 `origin`，完整套用 `git-branch-workflow` |
+| 2026-12-23 | 整合者 | 4.3 / 5.1 | P3 階段分支前兩筆已推送 commit（`1e03db3`、`d070bdf`）因以多組 `-m` 傳入 `Refs:` 與 `Phase:` 致中間夾有空行，Git 未辨識 `Refs` trailer（`review-p3-r1.md` B3） | 依草案不改寫已推送歷史以保留 `red-p3.md` 紅燈祖先綁定；於試跑紀錄與 `handoff-p3.md` 留痕，要求 R2 及後續所有階段 commit 一律使用 `--trailer "Refs: stage1-mvp-plan-v1" --trailer "Phase: ..."` 並以 `git log --format` 實測驗證，4.5 squash commit 亦由 `verify-trailers.sh --msg-file` 把關 |
