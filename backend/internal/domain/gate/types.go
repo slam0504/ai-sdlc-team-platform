@@ -17,14 +17,14 @@ type GateDecisionID string
 type GateID string
 
 const (
-	Gate1              GateID = "Gate1"
-	Gate2              GateID = "Gate2"
-	GateTCA            GateID = "TCA"
-	Gate3              GateID = "Gate3"
-	GatePromiseChange  GateID = "promise_change"
-	GateDropCustomer   GateID = "drop_paying_customer"
-	GateDataErasure    GateID = "data_erasure"
-	GateRoleGrant      GateID = "role_grant"
+	Gate1             GateID = "Gate1"
+	Gate2             GateID = "Gate2"
+	GateTCA           GateID = "TCA"
+	Gate3             GateID = "Gate3"
+	GatePromiseChange GateID = "promise_change"
+	GateDropCustomer  GateID = "drop_paying_customer"
+	GateDataErasure   GateID = "data_erasure"
+	GateRoleGrant     GateID = "role_grant"
 )
 
 var validGateIDs = []GateID{

@@ -4,10 +4,10 @@ import "time"
 
 // ACLScope captures the exact BU and Group filter enforced before LLM prompting.
 type ACLScope struct {
-	UserID           string
-	PermittedBUIDs   []string
-	PermittedGroups  []string
-	RequestedBUIDs   []string
+	UserID          string
+	PermittedBUIDs  []string
+	PermittedGroups []string
+	RequestedBUIDs  []string
 }
 
 // KnowledgeChunk is a single ACL-filtered company knowledge item eligible for prompt injection.

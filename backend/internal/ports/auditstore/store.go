@@ -48,19 +48,19 @@ type EventEnvelope struct {
 
 // AppendInput defines the input to append a single event with optimistic concurrency verification.
 type AppendInput struct {
-	EventID          string
-	BUID             string
-	AggregateType    string
-	AggregateID      string
-	ExpectedVersion  int64
-	EventType        string
-	SchemaVersion    int
-	OccurredAt       time.Time
-	Actor            identity.Actor
-	CausationID      string
-	CorrelationID    string
-	PIIClass         string
-	Payload          json.RawMessage
+	EventID         string
+	BUID            string
+	AggregateType   string
+	AggregateID     string
+	ExpectedVersion int64
+	EventType       string
+	SchemaVersion   int
+	OccurredAt      time.Time
+	Actor           identity.Actor
+	CausationID     string
+	CorrelationID   string
+	PIIClass        string
+	Payload         json.RawMessage
 }
 
 // ChainHead represents the single-row audit_chain_head state.

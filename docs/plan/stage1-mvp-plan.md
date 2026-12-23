@@ -33,7 +33,7 @@
      - `ports/agentbridge`：`ProfileStore`、`TokenStore`、`HandoffRenderer`。
 
 3. **Application 層（`backend/internal/application/`）** — 用例與 CQRS 編排：
-   - 依賴 `internal/domain`、`internal/ports` 與 `go-ddd-core/{application,pkg/errorsx,ports}`。
+   - 依賴 `internal/domain`、`internal/ports` 與 `go-ddd-core/{application,domain,pkg/errorsx,pkg/idgen,ports}`。
    - 全部採建構子注入（嚴禁 Service Locator 或靜態 Facade）；查詢與修訂全採強型別結構（嚴禁 `map[string]any`）。
    - 統一錯誤模型：`go-ddd-core/pkg/errorsx.Error`（含 `WithDetail("current_version", ...)` 供 RFC 9457 `409 Conflict` 映射）。
    - 子模組：`application/decision`、`application/gate`、`application/authsvc`、`application/collab`、`application/agentbridge`。
@@ -64,7 +64,7 @@
 - **高風險獨立切片**：`P2` 單獨承載所有身分驗證（Google OIDC PKCE）、假目錄、Web JWT / Agent PAT 派發與即時撤銷、RBAC 與 8 Gate 職責分離（SoD）簽核引擎，獨立送審與整合驗證。
 - **共用契約（4.2 `stage1-mvp-base-v1`）**：由整合者先定稿並 commit `backend/go.mod`、`backend/migrations/`、`policy/gate-signoff-matrix.yaml`、`seed/mock_directory.yaml`、`backend/internal/domain/` 基礎值物件、`backend/internal/ports/` 全部 Port 介面、`backend/internal/testutil/`（`RecordDataSource` + PostgreSQL 測試 helper）、`scripts/run-acceptance-tests.sh`（Go + Playwright JUnit XML 轉換器），打 `stage1-mvp-base-v1` tag。
 - **完整驗證指令（`<驗證指令>`）**：
-  - 階段 P1–P4 整合驗證：`PYTHONDONTWRITEBYTECODE=1 python3 /Users/eason/playground/workflow/bdd-acceptance/tools/ac_trace.py --verify-chain ../ai-sdlc-team-platform-records/stage1-mvp/acceptance-approval-v1.md && bash scripts/verify-phase.sh`（執行 `go vet ./...`、`go test -race ./...` 與對該階段負責案例之驗證；4.6 完整驗收時於所有階段完成後執行不帶 `--cases`/`--regression` 的完整 `ac_trace.py --run`）。
+  - 階段 P1–P4 整合驗證：`PYTHONDONTWRITEBYTECODE=1 python3 /Users/eason/playground/workflow/bdd-acceptance/tools/ac_trace.py --verify-chain ../ai-sdlc-team-platform-records/stage1-mvp/acceptance-approval-v1.md && bash scripts/verify-phase.sh`（執行 `gofmt`、`go vet ./...`、`go test -race -count=1 ./...`，並輔以 `ac_trace.py --run --cases ...` 確認階段案例綠燈；4.6 完整驗收時於所有階段完成後執行不帶 `--cases`/`--regression` 的完整 `ac_trace.py --run`）。
   - 最終完整驗收（4.6 / 4.7）：
     ```bash
     PYTHONDONTWRITEBYTECODE=1 python3 /Users/eason/playground/workflow/bdd-acceptance/tools/ac_trace.py \

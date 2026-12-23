@@ -94,11 +94,11 @@ type GateStatusSummary struct {
 
 // EdgeSummary summarizes an adjacent ImpactEdge in a work handoff package.
 type EdgeSummary struct {
-	Direction    string // "upstream" | "downstream"
-	EdgeType     string
-	PeerNodeID   string
-	PeerTitle    string
-	PeerState    string
+	Direction  string // "upstream" | "downstream"
+	EdgeType   string
+	PeerNodeID string
+	PeerTitle  string
+	PeerState  string
 }
 
 // HandoffPackage is the structured work-parameter bundle generated for an employee's local AI agent.
