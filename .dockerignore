@@ -1,0 +1,12 @@
+.git
+.scratch
+.env
+.env.*
+!.env.example
+backend/bin
+*.exe
+coverage.out
+frontend/node_modules
+frontend/dist
+frontend/test-results
+frontend/playwright-report

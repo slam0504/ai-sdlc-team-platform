@@ -19,3 +19,5 @@
 | S1MVP_S05_2 | github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/httpapi::TestS1MVP_S05_2_InvalidAgentType422AndCrossBUHandoff403 | backend/internal/adapters/httpapi/p4_agent_mcp_test.go |
 | S1MVP_S06_1 | github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/httpapi::TestS1MVP_S06_1_MCPReadToolsAndSpecProposeWithOwnerAttribution | backend/internal/adapters/httpapi/p4_agent_mcp_test.go |
 | S1MVP_S06_2 | github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/httpapi::TestS1MVP_S06_2_MCPFailClosedCrossBUApproveGateMissingGate2AndStaleEvidence | backend/internal/adapters/httpapi/p4_agent_mcp_test.go |
+| S1MVP_S07_1 | stage1-mvp.spec.ts::S1MVP_S07_1_WebControlPlaneE2E | frontend/e2e/stage1-mvp.spec.ts |
+| S1MVP_S07_2 | github.com/slam0504/ai-sdlc-team-platform/backend/internal/e2e::TestS1MVP_S07_2_DockerComposeStackHealthAndRouting | backend/internal/e2e/p5_docker_compose_test.go |
