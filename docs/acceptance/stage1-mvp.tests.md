@@ -12,3 +12,6 @@
 | S1MVP_S03_1 | github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/httpapi::TestS1MVP_S03_1_LowRiskSellerConfirmAndUpstreamStalePropagation | backend/internal/adapters/httpapi/p2_auth_gate_test.go |
 | S1MVP_S03_2 | github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/httpapi::TestS1MVP_S03_2_HighRiskGateSoDAndDropPayingCustomerApproval | backend/internal/adapters/httpapi/p2_auth_gate_test.go |
 | S1MVP_S03_3 | github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/gate::TestS1MVP_S03_3_DropPayingCustomerBoundary | backend/internal/domain/gate/p2_drop_boundary_test.go |
+| S1MVP_S04_1 | github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/httpapi::TestS1MVP_S04_1_CrossBUAndGroupPrePromptACLIsolation | backend/internal/adapters/httpapi/p3_collab_ai_test.go |
+| S1MVP_S04_2 | github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/httpapi::TestS1MVP_S04_2_SwappableProviderMockToOpenAICompatible | backend/internal/adapters/httpapi/p3_collab_ai_test.go |
+| S1MVP_S04_3 | github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/httpapi::TestS1MVP_S04_3_UpstreamLLMFailure503AndZeroBUForbidden403 | backend/internal/adapters/httpapi/p3_collab_ai_test.go |
