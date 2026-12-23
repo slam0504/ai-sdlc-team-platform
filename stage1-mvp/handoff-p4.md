@@ -1,8 +1,8 @@
 # 交接紀錄：stage1-mvp-p4-agent-mcp
 
-- **一句話結論**：已完成 Stage 1 MVP P4「員工個人 AI Agent 設定與 `/goal` 交接包（`S1MVP_S05_1`、`S1MVP_S05_2`）、個人 Agent Streamable HTTP `/mcp` 6 大工具（`S1MVP_S06_1`、`S1MVP_S06_2`）以及完整可執行 `backend/cmd/server/main.go`（`go-ddd-core/bootstrap.App` 組合根）」實作，並於 R2 修正完成 `review-p4-r1.md` 全部阻塞項目（B1、B2、B3、B4）與建議項目（S1、S2、S3）；`go build ./cmd/server`、`bash scripts/verify-phase.sh`（`gofmt`、`go vet`、`go test -race -count=1 ./...` 全數通過）exit 0，`ac_trace.py --run --cases S1MVP_S05_1 S1MVP_S05_2 S1MVP_S06_1 S1MVP_S06_2` exit 3（4/4 P4 案例通過，測試指令 exit 0），已推送至 `origin/feat/stage1-mvp-p4-agent-mcp`（HEAD：`776fb846d53b0f1baab171213389b61bce967ff4`，紅燈 SHA：`ab45453c6415b73fec81d85abc7cb91a1a0f17ed`）。
+- **一句話結論**：已完成 Stage 1 MVP P4「員工個人 AI Agent 設定與 `/goal` 交接包（`S1MVP_S05_1`、`S1MVP_S05_2`）、個人 Agent Streamable HTTP `/mcp` 6 大工具（`S1MVP_S06_1`、`S1MVP_S06_2`）以及完整可執行 `backend/cmd/server/main.go`（`go-ddd-core/bootstrap.App` 組合根）」實作，於 R2 修正完成 `review-p4-r1.md` 項目後，再於 R3 修正完成 `review-p4-r2.md` 全部阻塞（B1、B2）與建議（S1）；`go build ./cmd/server`、`bash scripts/verify-phase.sh`（`gofmt`、`go vet`、`go test -race -count=1 ./...` 全數通過）exit 0，`ac_trace.py --run --cases S1MVP_S05_1 S1MVP_S05_2 S1MVP_S06_1 S1MVP_S06_2` exit 3（4/4 P4 案例通過，測試指令 exit 0），已推送至 `origin/feat/stage1-mvp-p4-agent-mcp`（HEAD：`9cf07cd0517b41d35d032d9b4b83a3dcc9c0fb03`，紅燈 SHA：`ab45453c6415b73fec81d85abc7cb91a1a0f17ed`）。
 
-- **目前狀態**：待審查（R2）（分支：`feat/stage1-mvp-p4-agent-mcp`，最新 SHA：`776fb846d53b0f1baab171213389b61bce967ff4`）
+- **目前狀態**：待審查（R3）（分支：`feat/stage1-mvp-p4-agent-mcp`，最新 SHA：`9cf07cd0517b41d35d032d9b4b83a3dcc9c0fb03`）
 - **基準起點**：`origin/feat/stage1-mvp`（`28d6e7c11f36b3b5a7e492d54a1d059e658bdd75`，已於 `4c27afb35a69e7d234ee22afc148111efe2f6c54` 同步整合分支規劃書對 `backend/cmd/server/` 之範圍授權與 base tag 修正；原始起點為 `stage1-mvp-base-v5` `374407caec19ab26be26feb25c7c745aeb429108`）
 - **紅燈證據**：`red-p4.md`（紅燈 commit：`ab45453c6415b73fec81d85abc7cb91a1a0f17ed`）
 - **部分驗收報告**：`acceptance-run-p4.md`
@@ -12,11 +12,11 @@
 ## 一、關鍵實作與安全設計摘要
 
 1. **Domain 層（`backend/internal/domain/agent/`）**：
-   - `profile.go` 定義 6 個法定 MCP 工具常數與 `ValidToolNames()`，實作 `ValidateProfile`（驗證 `user_id`、`agent_type`、`output_format`、不含控制字元與長度 `<= 256` 之 `workspace_path_template`、合法去重 `enabled_tools`、`custom_config` 最多 20 項且不含控制字元）與 `ParsePlanLink`（支援 `node-<id>`、`bu://<bu>/nodes/<id>`、`bu://<bu>/specs/<id>`，跨 BU 回傳 `PLAN_LINK_BU_MISMATCH`）。
-   - **全欄位明文 PAT 阻擋（B2 修正）**：統一透過 `containsPlaintextPAT`（正則 `(?i)(?:^|[^a-z0-9])pat_[a-z0-9]`）檢查 `workspace_path_template` 及 `custom_config` 的每一個 key 與 value，攔截空格、冒號、`=`、`/`、引號、底線前綴及大小寫變化（如 `pat_abc`、`token=pat_TEST_ONLY`、`key:pat_123`、`Bearer pat_123`、`~/work/pat_secret`、`"pat_123"`、`my_pat_123`、`PAT_ABC123`），違反時一律回傳 `SECRET_IN_PROFILE`（HTTP 422 `application/problem+json`）且絕不於錯誤訊息回顯原始輸入；同時正常放行環境變數佔位符 `SDLC_AGENT_PAT`、`${SDLC_AGENT_PAT}` 及一般字詞 `compat_mode`、`~/workspace/{bu_id}`。
+   - `types.go` 與 `profile.go` 定義 6 個法定 MCP 工具常數與 `ValidToolNames()`，實作 `ParseAgentType`、`ValidateProfile`（驗證 `user_id`、`agent_type`、`output_format`、不含控制字元與長度 `<= 256` 之 `workspace_path_template`、合法去重 `enabled_tools`、`custom_config` 最多 20 項且不含控制字元）與 `ParsePlanLink`（支援 `node-<id>`、`bu://<bu>/nodes/<id>`、`bu://<bu>/specs/<id>`，跨 BU 回傳 `PLAN_LINK_BU_MISMATCH`）。
+   - **全欄位明文 PAT 阻擋與錯誤訊息零回顯（R2 B2 ＋ R3 B1/B2 修正）**：`containsPlaintextPAT` 同時以 `fullIssuedPATPattern`（`(?i)pat_[0-9a-f]{32,}`，不依賴前方分隔字元，可攔截如 `prefixpat_<64 hex>` 之完整核發格式）與 `plaintextPATPattern`（`(?i)(?:^|[^a-z0-9])pat_[a-z0-9]`，保留縮短測試 token 防護）檢查 `workspace_path_template` 及 `custom_config` 的每一個 key 與 value，違反時一律回傳 `SECRET_IN_PROFILE`（HTTP 422 `application/problem+json`）且絕不回顯原始輸入；同時正常放行環境變數佔位符 `SDLC_AGENT_PAT`、`${SDLC_AGENT_PAT}` 及一般字詞 `compat_mode`、`~/workspace/{bu_id}`。所有 Domain `RuleViolation` 錯誤訊息（包含 `INVALID_AGENT_TYPE`、`INVALID_MCP_TOOL`、`INVALID_CUSTOM_CONFIG`、`INVALID_PLAN_LINK`、`PLAN_LINK_BU_MISMATCH`）皆改為固定字串，嚴格不串接未遮蔽的使用者輸入（涵蓋 `agent_type`、`enabled_tools` 及 `handoff?agent_type=` 查詢參數）。
 2. **PostgreSQL & Handoff Renderer Adapters**：
    - `backend/internal/adapters/postgres/agent_store.go`：實作 `agentbridge.ProfileStore`（`Get` 查無資料回傳 `ErrNotFound`；`Upsert` 透過 `ON CONFLICT (user_id) DO UPDATE` 寫入 `agent_profiles`）。
-   - `backend/internal/adapters/agentbridge/renderer.go`：實作 `agentbridge.HandoffRenderer`，支援 `claude_code`（`.mcp.json`）、`codex`（`config.toml`，`bearer_token_env_var = "SDLC_AGENT_PAT"`）、`gemini_cli`（`settings.json`）、`cursor`（`.cursor/mcp.json`，以 `posixShellQuote` 對 `CommandTemplate` 內的工作目錄路徑進行安全 POSIX shell 引號跳脫，回應 S2）、`custom_mcp`（`mcp-client-config.json`），僅內嵌 `SDLC_AGENT_PAT` 環境變數佔位符（嚴禁 `pat_` 明文），依 `markdown`/`json` 輸出含節點標題、Summary、LifecycleState、`aggregate_version`、Why、Rules、Corner Cases、關聯 Edge 與 Gate 狀態之 `WorkBrief`。
+   - `backend/internal/adapters/agentbridge/renderer.go`：實作 `agentbridge.HandoffRenderer`，支援 `claude_code`（`.mcp.json`）、`codex`（`config.toml`，`bearer_token_env_var = "SDLC_AGENT_PAT"`）、`gemini_cli`（`settings.json`）、`cursor`（`.cursor/mcp.json`，以 `posixShellPathExpr` 搭配 `posixShellQuote` 對 `CommandTemplate` 內的工作目錄路徑進行處理：`~/` 前綴保留開頭未引號 `~/` 讓 POSIX shell 展開 `$HOME` 並安全引號保護其餘字元，非家目錄路徑則完整單引號跳脫，回應 R2 S2 與 R3 S1）、`custom_mcp`（`mcp-client-config.json`），僅內嵌 `SDLC_AGENT_PAT` 環境變數佔位符（嚴禁 `pat_` 明文），依 `markdown`/`json` 輸出含節點標題、Summary、LifecycleState、`aggregate_version`、Why、Rules、Corner Cases、關聯 Edge 與 Gate 狀態之 `WorkBrief`。
 3. **PAT Scopes 定義與權限邊界（`backend/internal/application/agentbridge/service.go`、`backend/internal/adapters/mcp/`）**：
    - **PAT-only `/mcp` 認證**：`adapters/mcp/handler.go` 僅接受單一 `Authorization: Bearer pat_...`；缺漏、格式錯誤或傳入人類 JWT 一律回傳 HTTP 401 `application/problem+json` + `WWW-Authenticate: Bearer`；撤銷 PAT 或停用 owner 立即回傳 401；`platform_admin`-owned PAT 回傳 HTTP 403。設定 `principal.Via = identity.ViaMCP`。
    - **PAT Scopes 矩陣（default-deny）**：
@@ -39,7 +39,17 @@
 
 ---
 
-## 二、R1 問題修正對照與實測結果
+## 二、R1／R2 問題修正對照與實測結果
+
+### R3 修正（對照 `review-p4-r2.md`）
+
+| 編號 | 修正摘要 | 回歸測試與驗證結果 |
+|---|---|---|
+| B1 | `domain/agent/profile.go` 新增 `fullIssuedPATPattern`（`(?i)pat_[0-9a-f]{32,}`），使 `containsPlaintextPAT` 不依賴前方分隔字元即攔截完整核發格式，同時保留縮短測試 token 防護並放行 `SDLC_AGENT_PAT`/`${SDLC_AGENT_PAT}`/`compat_mode` | `profile_test.go` ＋ `TestP4_B2_AgentProfileRejectsPlaintextPATInAllFields`（PG16 整合：驗證 `prefixpat_` + 64 hex 置於 `workspace_path_template`、`custom_config` key、`custom_config` value 皆回 HTTP 422 `application/problem+json` `SECRET_IN_PROFILE`、body 不含原字串、DB `agent_profiles` 未被覆寫）通過 |
+| B2 | `domain/agent/types.go` `ParseAgentType`、`domain/agent/profile.go` 全部 `RuleViolation`（含 `INVALID_MCP_TOOL`、`INVALID_CUSTOM_CONFIG`、`INVALID_PLAN_LINK`、`PLAN_LINK_BU_MISMATCH`）及 `renderer.go` 皆改為固定錯誤訊息，絕不串接未遮蔽的使用者輸入 | `profile_test.go` ＋ `TestP4_B2_AgentProfileRejectsPlaintextPATInAllFields`（驗證 `PUT /api/v1/me/agent-profile` 帶 `agent_type: "pat_<64 hex>"`、`enabled_tools: ["pat_<64 hex>"]` 與 `GET .../handoff?agent_type=pat_<64 hex>` 皆回 HTTP 422、對應業務碼、body 不含該 token 且 DB 未被覆寫）通過 |
+| S1 | `adapters/agentbridge/renderer.go` 新增 `posixShellPathExpr` 處理 `~` 與 `~/` 前綴安全家目錄展開，其餘路徑與子路徑維持單引號跳脫，並套用於 `cursor` 指令範本 | `TestRenderer_CursorCommandQuotesSpacesAndSingleQuotes`（驗證 `~/workspace/bu-alpha` 產出 `~/'workspace/bu-alpha'`、`~/my workspace/team's repo/bu-alpha` 產出 `~/'my workspace/team'"'"'s repo/bu-alpha'`，並以 `/bin/sh -c "printf '%s' ..."` 搭配 `HOME=/tmp/test-home` 實測取得精確展開路徑）通過 |
+
+### R2 修正（對照 `review-p4-r1.md`）
 
 | 編號 | 修正摘要 | 回歸測試與驗證結果 |
 |---|---|---|
@@ -55,7 +65,7 @@
 
 ## 三、變更檔案清單
 
-- `backend/internal/domain/agent/profile.go`、`backend/internal/domain/agent/profile_test.go`
+- `backend/internal/domain/agent/types.go`、`backend/internal/domain/agent/profile.go`、`backend/internal/domain/agent/profile_test.go`
 - `backend/internal/adapters/postgres/agent_store.go`、`backend/internal/adapters/postgres/agent_store_test.go`
 - `backend/internal/adapters/agentbridge/renderer.go`、`backend/internal/adapters/agentbridge/renderer_test.go`
 - `backend/internal/application/agentbridge/service.go`、`backend/internal/application/agentbridge/service_test.go`
@@ -74,12 +84,13 @@
 - **格式化與空白檢查**：`gofmt -l backend` 無輸出；`git diff --check` → exit 0。
 - **二進位建置**：`cd backend && go build -o /tmp/sdlc-server ./cmd/server && rm -f /tmp/sdlc-server` → exit 0。
 - **全套驗證**：`bash scripts/verify-phase.sh`（`gofmt`、`go vet ./...`、`go test -race -count=1 ./...`）→ exit 0（含 `cmd/server`、`domain/agent`、`application/agentbridge`、`adapters/agentbridge`、`adapters/postgres`、`adapters/mcp`、`adapters/httpapi` 等全部套件通過）。
-- **部分 BDD 驗收**：`ac_trace.py --run --cases S1MVP_S05_1 S1MVP_S05_2 S1MVP_S06_1 S1MVP_S06_2`（於 HEAD `776fb846d53b0f1baab171213389b61bce967ff4` 重跑）→ exit 3（4/4 P4 案例通過，測試指令 exit 0，紅燈證據綁定通過）。
-- **Commit Trailer 檢查（基準 `28d6e7c11f36b3b5a7e492d54a1d059e658bdd75` 後全部 4 筆 P4 commit）**：
+- **部分 BDD 驗收**：`ac_trace.py --run --cases S1MVP_S05_1 S1MVP_S05_2 S1MVP_S06_1 S1MVP_S06_2`（於 HEAD `9cf07cd0517b41d35d032d9b4b83a3dcc9c0fb03` 重跑）→ exit 3（4/4 P4 案例通過，測試指令 exit 0，紅燈證據綁定通過）。
+- **Commit Trailer 檢查（基準 `28d6e7c11f36b3b5a7e492d54a1d059e658bdd75` 後全部 5 筆 P4 commit）**：
   - `ab45453c6415b73fec81d85abc7cb91a1a0f17ed`：`Refs=[stage1-mvp-plan-v1] Phase=[stage1-mvp-p4]`
   - `2428d9f8e416beccc0c34aa860b0f32b7ab76e3f`：`Refs=[stage1-mvp-plan-v1] Phase=[stage1-mvp-p4]`
   - `4c27afb35a69e7d234ee22afc148111efe2f6c54`：`Refs=[stage1-mvp-plan-v1] Phase=[stage1-mvp-p4]`
   - `776fb846d53b0f1baab171213389b61bce967ff4`：`Refs=[stage1-mvp-plan-v1] Phase=[stage1-mvp-p4]`
+  - `9cf07cd0517b41d35d032d9b4b83a3dcc9c0fb03`：`Refs=[stage1-mvp-plan-v1] Phase=[stage1-mvp-p4]`
 
 ---
 
