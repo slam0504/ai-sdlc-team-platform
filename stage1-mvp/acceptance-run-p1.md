@@ -9,21 +9,21 @@
 - 指定案例（3 個）：S1MVP_S02_1、S1MVP_S02_2、S1MVP_S02_3
 - 必驗案例 3 個（指定共 3 個案例，核准例外 0 個；規格共 19 個案例）：通過 3 個、未通過 0 個
 - 指令：bash scripts/run-acceptance-tests.sh {junit_dir}
-- 開始：2026-12-23T11:28:52.181+08:00
-- 結束：2026-12-23T11:28:55.641+08:00
+- 開始：2026-12-23T11:38:13.413+08:00
+- 結束：2026-12-23T11:38:17.067+08:00
 - 測試指令結束碼：0
-- HEAD：8a4c67896defe8d612253a8aaa3be537da72d732
+- HEAD：cddc7f317c6615b6c3a935757480ac621b244da7
 - 規格：docs/acceptance/stage1-mvp.md
 - 規格雜湊：460bb5bb1ae9951a887c8eacf29436fa33e394b2
 - 核准紀錄版本：v1
-- Python 版本：3.9.6
+- Python 版本：3.15.2
 - 作業系統：Darwin
 - ac_trace.py 路徑：/Users/eason/playground/workflow/bdd-acceptance/tools/ac_trace.py
 - ac_trace.py 內容雜湊：2387219ccdf6e7a71a1372792325d8b18cc9857d
 - ac_trace.py 所在 commit：b52b0ad4f05c39ead696d52f5f0808efad23b1ac
 - ac_trace.py 位於受測工作目錄之外：是
 - 執行型態：事後回放
-- 執行目錄：/Users/eason/playground/project/ai-sdlc-team-platform-p1/.scratch/ac-runs/43703d98
+- 執行目錄：/Users/eason/playground/project/ai-sdlc-team-platform-p1/.scratch/ac-runs/32718f7e
 
 ## 未通過案例
 
@@ -40,8 +40,8 @@
 ### 紅燈證據綁定
 
 - 紅燈 commit 51787fa5ef06e043d66415c71868bfe21330f27a 是 HEAD 的祖先；測試檔 git diff --stat（紅燈 commit 到 HEAD）：
-     .../adapters/httpapi/p1_eventstore_test.go         | 47 +++++++++++++++++++---
-     1 file changed, 42 insertions(+), 5 deletions(-)
+     .../adapters/httpapi/p1_eventstore_test.go         | 56 ++++++++++++++++++++--
+     1 file changed, 51 insertions(+), 5 deletions(-)
 
 ### 以 fake 通過
 
