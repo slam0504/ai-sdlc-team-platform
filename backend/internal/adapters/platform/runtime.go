@@ -13,6 +13,7 @@ import (
 	mcpSDK "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/oklog/ulid"
 
+	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/oidc"
 	authjwt "github.com/slam0504/go-ddd-adapters/auth/jwt"
 	httpclientstd "github.com/slam0504/go-ddd-adapters/httpclient/std"
 	"github.com/slam0504/go-ddd-adapters/logger/slogger"
@@ -72,6 +73,34 @@ func NewHMACJWTVerifier(secret []byte, issuer string) (auth.TokenVerifier, error
 func SignHS256Token(secret []byte, claims jwt.MapClaims) (string, error) {
 	tok := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 	return tok.SignedString(secret)
+}
+
+type hmacSessionSigner struct {
+	secret []byte
+	issuer string
+}
+
+// NewHMACSessionSigner returns an oidc.SessionTokenSigner backed by HS256 JWT.
+func NewHMACSessionSigner(secret []byte, issuer string) oidc.SessionTokenSigner {
+	cp := append([]byte(nil), secret...)
+	return &hmacSessionSigner{secret: cp, issuer: issuer}
+}
+
+func (s *hmacSessionSigner) SignSession(c oidc.SessionClaims) (string, error) {
+	iss := c.Issuer
+	if iss == "" {
+		iss = s.issuer
+	}
+	claims := jwt.MapClaims{
+		"sub":   c.Subject,
+		"email": c.Email,
+		"roles": c.Roles,
+		"epoch": c.RevocationEpoch,
+		"iss":   iss,
+		"iat":   c.IssuedAt.UTC().Unix(),
+		"exp":   c.ExpiresAt.UTC().Unix(),
+	}
+	return SignHS256Token(s.secret, claims)
 }
 
 // NewULID generates a 26-char Crockford Base32 ULID matching chk_events_event_id_ulid.

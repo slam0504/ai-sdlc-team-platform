@@ -25,6 +25,7 @@ type TokenStore interface {
 	LookupByHash(ctx context.Context, tokenHash string) (identity.AgentTokenMeta, error)
 	ListByOwner(ctx context.Context, ownerUserID string) ([]identity.AgentTokenMeta, error)
 	Revoke(ctx context.Context, ownerUserID, tokenID string, revokedAt time.Time) error
+	RevokeAllByOwner(ctx context.Context, ownerUserID string, revokedAt time.Time) error
 }
 
 // ProfileStore persists each employee's configurable local AI Agent profile.

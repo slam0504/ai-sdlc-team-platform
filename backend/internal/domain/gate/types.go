@@ -86,6 +86,22 @@ type ApprovalRecord struct {
 	DecidedAt      time.Time
 }
 
+// BindingKind identifies the typed value kind of a Gate binding entry.
+type BindingKind string
+
+const (
+	BindingKindString BindingKind = "string"
+	BindingKindInt    BindingKind = "int"
+)
+
+// BindingEntry is a strongly-typed immutable resource binding attached to a Gate.
+type BindingEntry struct {
+	Key         string
+	Kind        BindingKind
+	StringValue string
+	IntValue    int
+}
+
 // PolicyRule defines the authorization & SoD matrix for one GateID.
 type PolicyRule struct {
 	GateID               GateID
@@ -93,6 +109,7 @@ type PolicyRule struct {
 	DisplayName          string
 	RequiredRoles        []identity.Role
 	MandatoryRoles       []identity.Role
+	RequiredBindings     []string
 	MinApprovers         int
 	ForbidAuthorApproval bool
 	Expiry               time.Duration

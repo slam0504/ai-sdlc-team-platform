@@ -1,6 +1,9 @@
 package oidc
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // OIDCClaims represents verified identity claims extracted from an OIDC ID Token.
 type OIDCClaims struct {
@@ -22,4 +25,21 @@ type AuthStartResult struct {
 type Client interface {
 	StartAuth(ctx context.Context, state, codeVerifier string) (AuthStartResult, error)
 	ExchangeAndVerify(ctx context.Context, code, codeVerifier string) (OIDCClaims, error)
+}
+
+// SessionClaims carries the strongly-typed claims minted into a Web Session token.
+type SessionClaims struct {
+	Subject         string
+	Email           string
+	Roles           []string
+	RevocationEpoch int64
+	Issuer          string
+	IssuedAt        time.Time
+	ExpiresAt       time.Time
+}
+
+// SessionTokenSigner abstracts signing Web Session tokens so application/authsvc
+// never imports concrete JWT libraries.
+type SessionTokenSigner interface {
+	SignSession(claims SessionClaims) (string, error)
 }

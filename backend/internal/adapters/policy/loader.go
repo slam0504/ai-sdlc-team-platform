@@ -24,6 +24,7 @@ type rawRule struct {
 	DisplayName          string   `yaml:"display_name"`
 	RequiredRoles        []string `yaml:"required_roles"`
 	MandatoryRoles       []string `yaml:"mandatory_roles"`
+	Bindings             []string `yaml:"bindings"`
 	MinApprovers         int      `yaml:"min_approvers"`
 	ForbidAuthorApproval bool     `yaml:"forbid_author_approval"`
 	Expiry               string   `yaml:"expiry"`
@@ -85,6 +86,7 @@ func ParseGateMatrix(data []byte) (gate.PolicyMatrix, error) {
 			DisplayName:          r.DisplayName,
 			RequiredRoles:        reqRoles,
 			MandatoryRoles:       mandRoles,
+			RequiredBindings:     append([]string(nil), r.Bindings...),
 			MinApprovers:         minApp,
 			ForbidAuthorApproval: r.ForbidAuthorApproval,
 			Expiry:               exp,
