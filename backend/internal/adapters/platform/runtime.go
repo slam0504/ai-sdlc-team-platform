@@ -19,6 +19,7 @@ import (
 	pgxdb "github.com/slam0504/go-ddd-adapters/ports/database/pgx"
 	httpstdlib "github.com/slam0504/go-ddd-adapters/transport/http/stdlib"
 	"github.com/slam0504/go-ddd-adapters/transport/http/stdlib/health"
+	"github.com/slam0504/go-ddd-core/pkg/idgen"
 	"github.com/slam0504/go-ddd-core/ports/auth"
 	"github.com/slam0504/go-ddd-core/ports/database"
 	corehealth "github.com/slam0504/go-ddd-core/ports/health"
@@ -76,6 +77,13 @@ func SignHS256Token(secret []byte, claims jwt.MapClaims) (string, error) {
 // NewULID generates a 26-char Crockford Base32 ULID matching chk_events_event_id_ulid.
 func NewULID(now time.Time) string {
 	return ulid.MustNew(ulid.Timestamp(now.UTC()), rand.Reader).String()
+}
+
+// NewULIDGenerator adapts NewULID to go-ddd-core/pkg/idgen.Generator for constructor injection.
+func NewULIDGenerator() idgen.Generator {
+	return idgen.GeneratorFunc(func() string {
+		return NewULID(time.Now().UTC())
+	})
 }
 
 // NewUUID returns a random UUIDv4 string.

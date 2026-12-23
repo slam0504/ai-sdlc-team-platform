@@ -48,6 +48,7 @@ type EventEnvelope struct {
 
 // AppendInput defines the input to append a single event with optimistic concurrency verification.
 type AppendInput struct {
+	EventID          string
 	BUID             string
 	AggregateType    string
 	AggregateID      string
@@ -166,8 +167,9 @@ type EventStore interface {
 	VerifyHashChain(ctx context.Context) (ChainVerificationResult, error)
 }
 
-// IdempotencyStore manages scoped inbound write idempotency.
+// IdempotencyStore manages scoped inbound write idempotency inside the same DB transaction.
 type IdempotencyStore interface {
+	LockScope(ctx context.Context, key IdempotencyKey) error
 	Get(ctx context.Context, key IdempotencyKey) (IdempotencyRecord, bool, error)
 	Save(ctx context.Context, rec IdempotencyRecord) error
 }

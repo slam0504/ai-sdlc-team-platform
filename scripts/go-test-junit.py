@@ -72,7 +72,13 @@ def main() -> int:
             )
             log_text = "".join(outputs.get((pkg, test), []))
             if status == "fail":
-                fail_el = ET.SubElement(tc, "failure", type="fail", message=f"{test} failed")
+                summary = f"{test} failed"
+                for ln in log_text.splitlines():
+                    stripped = ln.strip()
+                    if stripped and not stripped.startswith("=== RUN") and not stripped.startswith("--- FAIL"):
+                        summary = stripped[:240]
+                        break
+                fail_el = ET.SubElement(tc, "failure", type="fail", message=summary)
                 fail_el.text = log_text
             elif status == "skip":
                 skip_el = ET.SubElement(tc, "skipped", type="skip", message=log_text.strip()[:300])
