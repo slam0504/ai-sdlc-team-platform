@@ -1,8 +1,8 @@
 # 交接紀錄：stage1-mvp-p4-agent-mcp
 
-- **一句話結論**：已完成 Stage 1 MVP P4「員工個人 AI Agent 設定與 `/goal` 交接包（`S1MVP_S05_1`、`S1MVP_S05_2`）、個人 Agent Streamable HTTP `/mcp` 6 大工具（`S1MVP_S06_1`、`S1MVP_S06_2`）以及完整可執行 `backend/cmd/server/main.go`（`go-ddd-core/bootstrap.App` 組合根）」實作，於 R2 修正 `review-p4-r1.md`、R3 修正 `review-p4-r2.md`、R4 修正 `review-p4-r3.md` 後，再於 R5 修正完成 `review-p4-r4.md` 唯一阻塞（B1）與兩項建議（S1、S2）；`go build ./cmd/server`、`bash scripts/verify-phase.sh`（`gofmt`、`go vet`、`go test -race -count=1 ./...` 全數通過）exit 0，`ac_trace.py --run --cases S1MVP_S05_1 S1MVP_S05_2 S1MVP_S06_1 S1MVP_S06_2` exit 3（4/4 P4 案例通過，測試指令 exit 0），已推送至 `origin/feat/stage1-mvp-p4-agent-mcp`（HEAD：`e2174f16c555ff4af2ec1105859ca96e677f0e8c`，紅燈 SHA：`ab45453c6415b73fec81d85abc7cb91a1a0f17ed`）。
+- **一句話結論**：已完成 Stage 1 MVP P4「員工個人 AI Agent 設定與 `/goal` 交接包（`S1MVP_S05_1`、`S1MVP_S05_2`）、個人 Agent Streamable HTTP `/mcp` 6 大工具（`S1MVP_S06_1`、`S1MVP_S06_2`）以及完整可執行 `backend/cmd/server/main.go`（`go-ddd-core/bootstrap.App` 組合根）」實作，歷經 R2～R5 修正後，再於 R6 修正完成 `review-p4-r5.md` 唯一阻塞（B1：`spec.propose` 鎖內強制要求 `Active` Promise）與兩項建議（S1：Gate3 鎖後重核 `task_run` 版本；S2：Agent PAT 存取 HTTP 交接包／BU 清單／設定檔同步強制 `mcp:read` scope）；`go build ./cmd/server`、`bash scripts/verify-phase.sh`（`gofmt`、`go vet`、`go test -race -count=1 ./...` 全數通過）exit 0，`ac_trace.py --run --cases S1MVP_S05_1 S1MVP_S05_2 S1MVP_S06_1 S1MVP_S06_2` exit 3（4/4 P4 案例通過，測試指令 exit 0），已推送至 `origin/feat/stage1-mvp-p4-agent-mcp`（HEAD：`df51c7d0fd29b5caee0de312cd38268253f15678`，紅燈 SHA：`ab45453c6415b73fec81d85abc7cb91a1a0f17ed`）。
 
-- **目前狀態**：待審查（R5）（分支：`feat/stage1-mvp-p4-agent-mcp`，最新 SHA：`e2174f16c555ff4af2ec1105859ca96e677f0e8c`）
+- **目前狀態**：待審查（R6）（分支：`feat/stage1-mvp-p4-agent-mcp`，最新 SHA：`df51c7d0fd29b5caee0de312cd38268253f15678`）
 - **基準起點**：`origin/feat/stage1-mvp`（`28d6e7c11f36b3b5a7e492d54a1d059e658bdd75`，已於 `4c27afb35a69e7d234ee22afc148111efe2f6c54` 同步整合分支規劃書對 `backend/cmd/server/` 之範圍授權與 base tag 修正；原始起點為 `stage1-mvp-base-v5` `374407caec19ab26be26feb25c7c745aeb429108`）
 - **紅燈證據**：`red-p4.md`（紅燈 commit：`ab45453c6415b73fec81d85abc7cb91a1a0f17ed`）
 - **部分驗收報告**：`acceptance-run-p4.md`
@@ -19,10 +19,11 @@
    - `backend/internal/adapters/agentbridge/renderer.go`：實作 `agentbridge.HandoffRenderer`，支援 `claude_code`（`.mcp.json`）、`codex`（`config.toml`，`bearer_token_env_var = "SDLC_AGENT_PAT"`）、`gemini_cli`（`settings.json`）、`cursor`（`.cursor/mcp.json`，以 `posixShellPathExpr` 搭配 `posixShellQuote` 對 `CommandTemplate` 內的工作目錄路徑進行處理：`~/` 前綴保留開頭未引號 `~/` 讓 POSIX shell 展開 `$HOME` 並安全引號保護其餘字元，非家目錄路徑則完整單引號跳脫，回應 R2 S2 與 R3 S1）、`custom_mcp`（`mcp-client-config.json`），僅內嵌 `SDLC_AGENT_PAT` 環境變數佔位符並改以 `agent.ContainsPlaintextPAT` 取代一般 `"pat_"` 子字串檢查（避免誤拒 `compat_mode` 等正常節點文字並持續攔截實際 `pat_`／`prefixpat_<64hex>`），依 `markdown`/`json` 輸出含節點標題、Summary、LifecycleState、`aggregate_version`、Why、Rules、Corner Cases、關聯 Edge 與 Gate 狀態之 `WorkBrief`。
 3. **PAT Scopes 定義與權限邊界（`backend/internal/application/agentbridge/service.go`、`backend/internal/adapters/mcp/`）**：
    - **PAT-only `/mcp` 認證**：`adapters/mcp/handler.go` 僅接受單一 `Authorization: Bearer pat_...`；缺漏、格式錯誤或傳入人類 JWT 一律回傳 HTTP 401 `application/problem+json` + `WWW-Authenticate: Bearer`；撤銷 PAT 或停用 owner 立即回傳 401；`platform_admin`-owned PAT 回傳 HTTP 403。設定 `principal.Via = identity.ViaMCP`。
-   - **PAT Scopes 矩陣（default-deny）**：
-     - 唯讀工具（`promise.read`、`goal.get_snapshot`）必須精確包含 `"mcp:read"`。
-     - 寫入工具（`spec.propose`、`goal.start`、`taskrun.submit_evidence`、`gate.request_approval`）必須精確包含 `"mcp:write"`。
-     - 空 `scopes`（`[]`）對所有 MCP 工具一律拒絕。
+   - **PAT Scopes 矩陣與 HTTP 讀取權限邊界（default-deny，R6 S2 強化）**：
+     - 唯讀 MCP 工具（`promise.read`、`goal.get_snapshot`）必須精確包含 `"mcp:read"`。
+     - **HTTP 交接包／BU 清單／設定檔讀取端點**（`GET /api/v1/business-units`、`GET /api/v1/me/agent-profile`、`GET /api/v1/business-units/{bu_id}/decision-nodes/{node_id}/handoff`，對應 `ListPermittedBusinessUnits`、`GetProfile`、`BuildHandoff`）：人類 Web Session（`!principal.IsAgent`）維持原本角色、BU 與群組權限不受影響；當透過 Agent PAT（`principal.IsAgent == true`）存取時，透過 `ensureProfileReadablePrincipal` 同步強制要求 `principal.Scopes` 精確包含 `"mcp:read"`（缺漏回傳 HTTP 403 `application/problem+json` `"agent token lacks required mcp:read scope"`）。
+     - 寫入工具（`spec.propose`、`goal.start`、`taskrun.submit_evidence`、`gate.request_approval`）必須精確包含 `"mcp:write"`；且 `spec.propose` 交易內先鎖定目標 Promise 並強制要求 `targetPromise.LifecycleState == StateActive`（`Stale` 回傳 `TARGET_PROMISE_STALE`，其餘非 `Active` 回傳 `TARGET_PROMISE_NOT_ACTIVE`）。
+     - 空 `scopes`（`[]`）對所有 MCP 工具與 Agent HTTP 讀取端點一律拒絕。
      - `auditor`-owned PAT 對所有寫入工具一律拒絕（嚴格唯讀）。
    - **Owner Role 上限、冪等前 ACL 預檢與反偽造（B1 修正）**：
      - `spec.propose` 限 `seller`/`builder`/`bu_owner`；`goal.start` 限 `builder`；`taskrun.submit_evidence` 與 `gate.request_approval` 限 `builder`/`operations`。
@@ -39,7 +40,15 @@
 
 ---
 
-## 二、R1／R2／R3／R4 問題修正對照與實測結果
+## 二、R1／R2／R3／R4／R5 問題修正對照與實測結果
+
+### R6 修正（對照 `review-p4-r5.md`）
+
+| 編號 | 修正摘要 | 回歸測試與驗證結果 |
+|---|---|---|
+| B1 | `application/agentbridge/service.go` `SpecPropose` 交易內先呼叫 `s.gates.LockTargetForDecision(txCtx, decision.AggregateTypeDecisionNode, string(targetPromiseID))`（遵守 `directory_users < audit_chain_head < projections` 鎖序），再讀取 `bu` 與 `targetPromise` 並強制要求 `targetPromise.LifecycleState == decision.StateActive`：`StateStale` 回傳 `TARGET_PROMISE_STALE`、其餘非 `Active` 狀態回傳 `TARGET_PROMISE_NOT_ACTIVE` | `TestP4_R5B1_SpecProposeRejectsStaleAndNonActivePromise`（PG16 + `/mcp`：驗證對 `Stale` Promise 回 `TARGET_PROMISE_STALE`、對 `Proposed` Promise 回 `TARGET_PROMISE_NOT_ACTIVE`，且 `events`、`decision_nodes_projection`、`impact_edges_projection`、`gate_decisions_projection` 筆數全為零新增；將同 Promise 確認為 `Active` 後呼叫 `spec.propose` 成功建立 `Proposed` 節點與 `Gate1 pending`）通過 |
+| S1 | `application/agentbridge/service.go` 抽取 `loadTaskRunAtVersion`，於 `GateRequestApproval` 交易內先反查 `nodeIDStr` 並取得 `LockTargetForDecision(txCtx, decision.AggregateTypeDecisionNode, nodeIDStr)` 鎖後，**重新讀取** `events.ListAggregateEvents(txCtx, "task_run", targetID)` 並重新核對最新事件版本等於 `TargetAggregateVersion` 與 `bu_id`、`node_id` 一致性（併發升版即回傳 `CodeConflict` 樂觀鎖衝突，不沿用鎖前檢查結果） | `TestService_GateRequestApprovalRejectsConcurrentTaskRunVersionBumpAfterLock`（於 `memGateRepo.LockTargetForDecision` 模擬併發 `TaskRunEvidenceSubmitted` 升版，驗證 `GateRequestApproval` 回傳 `errorsx.CodeConflict` 且未開立 Gate3）通過 |
+| S2 | `application/agentbridge/service.go` `ensureProfileReadablePrincipal`（涵蓋 `GetProfile`、`ListPermittedBusinessUnits`、`BuildHandoff`）當 `principal.IsAgent` 為真時同步強制要求 `principal.Scopes` 精確包含 `"mcp:read"`（缺漏回傳 `CodeForbidden` `"agent token lacks required mcp:read scope"`），人類 Web Session（`!principal.IsAgent`）維持原本權限不受影響 | `TestP4_R5S2_HTTPHandoffEnforcesPATReadScope`（PG16 + HTTP：核發 `scopes: []` 與 `scopes: ["mcp:write"]` PAT 呼叫 `GET .../handoff`、`GET /api/v1/business-units`、`GET /api/v1/me/agent-profile` 皆回傳 HTTP 403 `application/problem+json`；`scopes: ["mcp:read"]` PAT 與人類 JWT 皆回傳 HTTP 200）通過 |
 
 ### R5 修正（對照 `review-p4-r4.md`）
 
@@ -99,8 +108,8 @@
 - **格式化與空白檢查**：`gofmt -l backend` 無輸出；`git diff --check` → exit 0。
 - **二進位建置**：`cd backend && go build -o /tmp/sdlc-server ./cmd/server && rm -f /tmp/sdlc-server` → exit 0。
 - **全套驗證**：`bash scripts/verify-phase.sh`（`gofmt`、`go vet ./...`、`go test -race -count=1 ./...`）→ exit 0（含 `cmd/server`、`domain/agent`、`application/agentbridge`、`adapters/agentbridge`、`adapters/postgres`、`adapters/mcp`、`adapters/httpapi` 等全部套件通過）。
-- **部分 BDD 驗收**：`ac_trace.py --run --cases S1MVP_S05_1 S1MVP_S05_2 S1MVP_S06_1 S1MVP_S06_2`（於 HEAD `e2174f16c555ff4af2ec1105859ca96e677f0e8c` 重跑）→ exit 3（4/4 P4 案例通過，測試指令 exit 0，紅燈證據綁定通過）。
-- **Commit Trailer 檢查（基準 `28d6e7c11f36b3b5a7e492d54a1d059e658bdd75` 後全部 7 筆 P4 commit）**：
+- **部分 BDD 驗收**：`ac_trace.py --run --cases S1MVP_S05_1 S1MVP_S05_2 S1MVP_S06_1 S1MVP_S06_2`（於 HEAD `df51c7d0fd29b5caee0de312cd38268253f15678` 重跑）→ exit 3（4/4 P4 案例通過，測試指令 exit 0，紅燈證據綁定通過）。
+- **Commit Trailer 檢查（基準 `28d6e7c11f36b3b5a7e492d54a1d059e658bdd75` 後全部 8 筆 P4 commit）**：
   - `ab45453c6415b73fec81d85abc7cb91a1a0f17ed`：`Refs=[stage1-mvp-plan-v1] Phase=[stage1-mvp-p4]`
   - `2428d9f8e416beccc0c34aa860b0f32b7ab76e3f`：`Refs=[stage1-mvp-plan-v1] Phase=[stage1-mvp-p4]`
   - `4c27afb35a69e7d234ee22afc148111efe2f6c54`：`Refs=[stage1-mvp-plan-v1] Phase=[stage1-mvp-p4]`
@@ -108,6 +117,7 @@
   - `9cf07cd0517b41d35d032d9b4b83a3dcc9c0fb03`：`Refs=[stage1-mvp-plan-v1] Phase=[stage1-mvp-p4]`
   - `28c38e0b9117241622490e73486a1683c7eb4226`：`Refs=[stage1-mvp-plan-v1] Phase=[stage1-mvp-p4]`
   - `e2174f16c555ff4af2ec1105859ca96e677f0e8c`：`Refs=[stage1-mvp-plan-v1] Phase=[stage1-mvp-p4]`
+  - `df51c7d0fd29b5caee0de312cd38268253f15678`：`Refs=[stage1-mvp-plan-v1] Phase=[stage1-mvp-p4]`
 
 ---
 
