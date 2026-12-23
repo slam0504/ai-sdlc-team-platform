@@ -1,8 +1,8 @@
 # 交接紀錄：stage1-mvp-p4-agent-mcp
 
-- **一句話結論**：已完成 Stage 1 MVP P4「員工個人 AI Agent 設定與 `/goal` 交接包（`S1MVP_S05_1`、`S1MVP_S05_2`）、個人 Agent Streamable HTTP `/mcp` 6 大工具（`S1MVP_S06_1`、`S1MVP_S06_2`）以及完整可執行 `backend/cmd/server/main.go`（`go-ddd-core/bootstrap.App` 組合根）」實作，於 R2 修正 `review-p4-r1.md` 項目、R3 修正 `review-p4-r2.md` 項目後，再於 R4 修正完成 `review-p4-r3.md` 唯一阻塞（B1）與唯一建議（S1）；`go build ./cmd/server`、`bash scripts/verify-phase.sh`（`gofmt`、`go vet`、`go test -race -count=1 ./...` 全數通過）exit 0，`ac_trace.py --run --cases S1MVP_S05_1 S1MVP_S05_2 S1MVP_S06_1 S1MVP_S06_2` exit 3（4/4 P4 案例通過，測試指令 exit 0），已推送至 `origin/feat/stage1-mvp-p4-agent-mcp`（HEAD：`28c38e0b9117241622490e73486a1683c7eb4226`，紅燈 SHA：`ab45453c6415b73fec81d85abc7cb91a1a0f17ed`）。
+- **一句話結論**：已完成 Stage 1 MVP P4「員工個人 AI Agent 設定與 `/goal` 交接包（`S1MVP_S05_1`、`S1MVP_S05_2`）、個人 Agent Streamable HTTP `/mcp` 6 大工具（`S1MVP_S06_1`、`S1MVP_S06_2`）以及完整可執行 `backend/cmd/server/main.go`（`go-ddd-core/bootstrap.App` 組合根）」實作，於 R2 修正 `review-p4-r1.md`、R3 修正 `review-p4-r2.md`、R4 修正 `review-p4-r3.md` 後，再於 R5 修正完成 `review-p4-r4.md` 唯一阻塞（B1）與兩項建議（S1、S2）；`go build ./cmd/server`、`bash scripts/verify-phase.sh`（`gofmt`、`go vet`、`go test -race -count=1 ./...` 全數通過）exit 0，`ac_trace.py --run --cases S1MVP_S05_1 S1MVP_S05_2 S1MVP_S06_1 S1MVP_S06_2` exit 3（4/4 P4 案例通過，測試指令 exit 0），已推送至 `origin/feat/stage1-mvp-p4-agent-mcp`（HEAD：`e2174f16c555ff4af2ec1105859ca96e677f0e8c`，紅燈 SHA：`ab45453c6415b73fec81d85abc7cb91a1a0f17ed`）。
 
-- **目前狀態**：待審查（R4）（分支：`feat/stage1-mvp-p4-agent-mcp`，最新 SHA：`28c38e0b9117241622490e73486a1683c7eb4226`）
+- **目前狀態**：待審查（R5）（分支：`feat/stage1-mvp-p4-agent-mcp`，最新 SHA：`e2174f16c555ff4af2ec1105859ca96e677f0e8c`）
 - **基準起點**：`origin/feat/stage1-mvp`（`28d6e7c11f36b3b5a7e492d54a1d059e658bdd75`，已於 `4c27afb35a69e7d234ee22afc148111efe2f6c54` 同步整合分支規劃書對 `backend/cmd/server/` 之範圍授權與 base tag 修正；原始起點為 `stage1-mvp-base-v5` `374407caec19ab26be26feb25c7c745aeb429108`）
 - **紅燈證據**：`red-p4.md`（紅燈 commit：`ab45453c6415b73fec81d85abc7cb91a1a0f17ed`）
 - **部分驗收報告**：`acceptance-run-p4.md`
@@ -31,15 +31,23 @@
    - **精確 BU / Visibility Group ACL**：不對 `Principal.BUIDs`／`Principal.Groups` 呼叫 `TrimSpace`，要求精確比對且有效群組（先取 `node.VisibilityGroup`，空則取 `bu.VisibilityGroup`；兩者皆空則 fail-closed 拒絕）精確存在於 `principal.Groups`。
 4. **Gate 版本比對、有效期、STALE 凍結與 Gate3 權威綁定（B3 修正）**：
    - `GoalStart`：預檢與交易內鎖定 `decision_node` 驗證群組 ACL、`node.AggregateVersion == expectedVer`、`node.LifecycleState == StateActive`，並檢查 `gates.ListGatesForTarget` 存在 `GateID == Gate2 && State == active && TargetAggregateType == decision_node && TargetAggregateVersion == node.AggregateVersion && ExpiresAt.After(now)`；缺漏／過期／版本不符一律 fail-closed 拒絕（回傳 `MISSING_ACTIVE_GATE2`，零寫入）。
-   - `TaskRunSubmitEvidence`：預檢並於交易內反查 `task_run` 聚合 `GoalTaskRunStarted` 事件驗證 `bu_id`、`target_node_id` 與 `task_run` 版本，鎖定目標節點後驗證 `node.LifecycleState == StateActive`（`Stale`/非 `Active` 立即凍結拒絕並回傳 `NODE_STALE_OR_INACTIVE`）並要求存在符合同 `node.AggregateVersion` 與有效期之 `GateTCA active`（缺失回傳 `MISSING_ACTIVE_TCA`）。
-   - `GateRequestApproval`：僅允許 `target_gate == "Gate3"`（非 `Gate3` 回傳 `ONLY_GATE3_ALLOWED`，絕不核准 Gate），支援 `decision_node` 與 `task_run` 目標反查與版本核對，鎖定目標節點後驗證 `StateActive` 與符合同 `node.AggregateVersion` 與有效期之 `GateTCA active`。**伺服器權威綁定驗證（B3）**：拒絕任何與驗證後目標不一致的 `bindings.requested_target_type`、`bindings.taskrun_id`（`decision_node` 目標亦禁止夾帶 `taskrun_id`）或 `bindings.target_node_id`（回傳 `BINDING_TARGET_MISMATCH`），驗證通過後強制由伺服器寫入／覆寫 `bindings["requested_target_type"]` 與 `bindings["taskrun_id"]`（`task_run` 目標時），再呼叫 `gateSvc.OpenGateTx` 開立 `Gate3 pending`。
+   - `TaskRunSubmitEvidence`：預檢並於交易內反查 `task_run` 聚合 `GoalTaskRunStarted` 事件驗證 `bu_id`、`target_node_id` 與 `task_run` 版本，鎖定目標節點後驗證 `node.LifecycleState == StateActive`（`Stale`/非 `Active` 立即凍結拒絕並回傳 `NODE_STALE_OR_INACTIVE`），檢查 TaskRun `LeaseExpiresAt` 租約期限（到期即回傳 `TASKRUN_LEASE_EXPIRED` 且零寫入），並透過 `findMatchingActiveTCA` 要求存在符合同 `node.AggregateVersion`、有效期、精確匹配 `oracle_surface` 且 `gate2_approval` 等於 `startedPayload.Gate2DecisionID` 之 `GateTCA active`（缺失回傳 `MISSING_ACTIVE_TCA`、摘要不符回傳 `TCA_ORACLE_SURFACE_MISMATCH`、Gate2 綁定不符回傳 `TCA_GATE2_BINDING_MISMATCH`）。
+   - `GateRequestApproval`：僅允許 `target_gate == "Gate3"`（非 `Gate3` 回傳 `ONLY_GATE3_ALLOWED`，絕不核准 Gate），強制要求 `bindings.oracle_surface` 非空（缺失即回傳 `TCA_ORACLE_SURFACE_MISMATCH`），支援 `decision_node` 與 `task_run` 目標反查與版本核對；當目標為 `task_run` 時亦強制檢查 `LeaseExpiresAt` 租約期限（到期回傳 `TASKRUN_LEASE_EXPIRED`）。鎖定目標節點後驗證 `StateActive` 與透過 `findMatchingActiveTCA` 驗證符合同 `node.AggregateVersion`、有效期、精確匹配 `oracle_surface`（以及 `task_run` 目標時同時匹配 `gate2_approval == taskRunMeta.Gate2DecisionID`）之 `GateTCA active`，若 caller 夾帶 `tca_approval` 亦核對等於匹配之 `tcaGate.GateDecisionID`（不符回傳 `BINDING_TARGET_MISMATCH`）。**伺服器權威綁定驗證（B3/R4-B1）**：拒絕任何與驗證後目標不一致的 `bindings.requested_target_type`、`bindings.taskrun_id`（`decision_node` 目標亦禁止夾帶 `taskrun_id`）或 `bindings.target_node_id`（回傳 `BINDING_TARGET_MISMATCH`），驗證通過後強制由伺服器寫入／覆寫 `bindings["oracle_surface"]`、`bindings["requested_target_type"]` 與 `bindings["taskrun_id"]`（`task_run` 目標時），再呼叫 `gateSvc.OpenGateTx` 開立 `Gate3 pending`。
 5. **Bootstrap 組合根（`backend/cmd/server/main.go`）與環境白名單（S1 修正）**：
    - 使用 `go-ddd-core/bootstrap.New` + `app.Use` + `app.Run` 串接 `pgxpool`、`migrations.ApplyAll`、`policy.LoadGateMatrix`、`directory.LoadMockDirectory`（含 `MOCK_EMAIL_ALIASES`）、`llm.BuildRegistry`、`/healthz`、`/readyz`、`/api/v1/health`、`AuthHandler`、`DecisionHandler`、`GateHandler`、`CollabHandler`、`AgentHandler` 與 `/mcp`。
    - `LoadServerConfigFromEnv` 僅允許 `APP_ENV` 為 `"development"`（預設）、`"test"`、`"staging"`、`"production"`（大小寫正規化），任何未知值（如 `prod`、`prd`）一律 fail-fast 拒絕啟動；`"staging"` 與 `"production"` 強制停用 `DEV_MOCK_LOGIN`、停用不安全開發預設、啟用 `CookieSecure` 並要求正式 `JWT_SECRET` 與 `COOKIE_SECRET`（`>= 32 bytes`），`"production"` 另強制要求 `DATABASE_URL`。
 
 ---
 
-## 二、R1／R2／R3 問題修正對照與實測結果
+## 二、R1／R2／R3／R4 問題修正對照與實測結果
+
+### R5 修正（對照 `review-p4-r4.md`）
+
+| 編號 | 修正摘要 | 回歸測試與驗證結果 |
+|---|---|---|
+| B1 | `application/agentbridge/service.go` 新增 `stringBinding` 與 `findMatchingActiveTCA`：收集符合 `GateTCA && active && decision_node && targetID && targetVer && ExpiresAt.After(now)` 之有效 TCA（無則維持回傳 `MISSING_ACTIVE_TCA`），進而嚴格核對 `oracle_surface` 與 `gate2_approval`，區分 `TCA_ORACLE_SURFACE_MISMATCH` 與 `TCA_GATE2_BINDING_MISMATCH`（不回顯敏感輸入）。`TaskRunSubmitEvidence` 強制傳入 `input.OracleSurfaceDigest` 與 `startedPayload.Gate2DecisionID`；`GateRequestApproval` 強制要求非空 `bindings.oracle_surface`（缺失即回 `TCA_ORACLE_SURFACE_MISMATCH`）、`task_run` 目標強制核對 `taskRunMeta.Gate2DecisionID`、`tca_approval` 不一致回傳 `BINDING_TARGET_MISMATCH`，並由伺服器權威寫入 `bindings["oracle_surface"]` | `TestP4_R4B1_TCABindingOracleSurfaceAndGate2Verification`（PG16 + `/mcp`：驗證不一致 `oracle_surface_digest`、不一致／省略 `bindings.oracle_surface`、`TCA` 綁定不同 `gate2_approval`、不一致 `tca_approval` 皆 fail-closed 拒絕且 DB `events` 與 `gate_decisions_projection` 筆數不變，並驗證合法組合成功提交證據與建立 `Gate3 pending`）＋ `service_test.go` 既有測試補齊 TCA `oracle_surface`／`gate2_approval` 綁定後全數通過 |
+| S1 | `application/agentbridge/service.go` 新增 `WithNow` 測試時鐘注入，並於 `TaskRunSubmitEvidence` 與 `GateRequestApproval`（`target_aggregate_type == "task_run"`）解析 `GoalTaskRunStarted` 之 `LeaseExpiresAt`，當 `!LeaseExpiresAt.IsZero() && !now.Before(LeaseExpiresAt)` 時 fail-closed 回傳 `TASKRUN_LEASE_EXPIRED`（零事件寫入） | `TestService_TaskRunLeaseExpiration`（透過 `svc.WithNow` 模擬時鐘抵達及超過 `LeaseExpiresAt`，驗證 `TaskRunSubmitEvidence` 與 `GateRequestApproval` 皆回傳 `TASKRUN_LEASE_EXPIRED` 且零事件寫入）通過 |
+| S2 | 本次修正 commit subject 明確標註 `R4` 審查輪次（`fix(stage1-mvp-p4): 修正 R4 審查 B1（TCA 摘要與 Gate2 綁定核對）與 S1（TaskRun 租約檢查）`）並附帶法定 `Refs` 與 `Phase` trailer | `git log --format='%H %s %(trailers:only,unfold)' 28d6e7c..HEAD` 實測全部 7 筆 commit 均含正確 trailer |
 
 ### R4 修正（對照 `review-p4-r3.md`）
 
@@ -91,14 +99,15 @@
 - **格式化與空白檢查**：`gofmt -l backend` 無輸出；`git diff --check` → exit 0。
 - **二進位建置**：`cd backend && go build -o /tmp/sdlc-server ./cmd/server && rm -f /tmp/sdlc-server` → exit 0。
 - **全套驗證**：`bash scripts/verify-phase.sh`（`gofmt`、`go vet ./...`、`go test -race -count=1 ./...`）→ exit 0（含 `cmd/server`、`domain/agent`、`application/agentbridge`、`adapters/agentbridge`、`adapters/postgres`、`adapters/mcp`、`adapters/httpapi` 等全部套件通過）。
-- **部分 BDD 驗收**：`ac_trace.py --run --cases S1MVP_S05_1 S1MVP_S05_2 S1MVP_S06_1 S1MVP_S06_2`（於 HEAD `28c38e0b9117241622490e73486a1683c7eb4226` 重跑）→ exit 3（4/4 P4 案例通過，測試指令 exit 0，紅燈證據綁定通過）。
-- **Commit Trailer 檢查（基準 `28d6e7c11f36b3b5a7e492d54a1d059e658bdd75` 後全部 6 筆 P4 commit）**：
+- **部分 BDD 驗收**：`ac_trace.py --run --cases S1MVP_S05_1 S1MVP_S05_2 S1MVP_S06_1 S1MVP_S06_2`（於 HEAD `e2174f16c555ff4af2ec1105859ca96e677f0e8c` 重跑）→ exit 3（4/4 P4 案例通過，測試指令 exit 0，紅燈證據綁定通過）。
+- **Commit Trailer 檢查（基準 `28d6e7c11f36b3b5a7e492d54a1d059e658bdd75` 後全部 7 筆 P4 commit）**：
   - `ab45453c6415b73fec81d85abc7cb91a1a0f17ed`：`Refs=[stage1-mvp-plan-v1] Phase=[stage1-mvp-p4]`
   - `2428d9f8e416beccc0c34aa860b0f32b7ab76e3f`：`Refs=[stage1-mvp-plan-v1] Phase=[stage1-mvp-p4]`
   - `4c27afb35a69e7d234ee22afc148111efe2f6c54`：`Refs=[stage1-mvp-plan-v1] Phase=[stage1-mvp-p4]`
   - `776fb846d53b0f1baab171213389b61bce967ff4`：`Refs=[stage1-mvp-plan-v1] Phase=[stage1-mvp-p4]`
   - `9cf07cd0517b41d35d032d9b4b83a3dcc9c0fb03`：`Refs=[stage1-mvp-plan-v1] Phase=[stage1-mvp-p4]`
   - `28c38e0b9117241622490e73486a1683c7eb4226`：`Refs=[stage1-mvp-plan-v1] Phase=[stage1-mvp-p4]`
+  - `e2174f16c555ff4af2ec1105859ca96e677f0e8c`：`Refs=[stage1-mvp-plan-v1] Phase=[stage1-mvp-p4]`
 
 ---
 
