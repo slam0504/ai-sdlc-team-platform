@@ -5,3 +5,10 @@
 | S1MVP_S02_1 | github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/httpapi::TestS1MVP_S02_1_EventStoreHashChainAndImmutability | backend/internal/adapters/httpapi/p1_eventstore_test.go |
 | S1MVP_S02_2 | github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/httpapi::TestS1MVP_S02_2_OptimisticLockConflict409AndIdempotency | backend/internal/adapters/httpapi/p1_eventstore_test.go |
 | S1MVP_S02_3 | github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/httpapi::TestS1MVP_S02_3_InvalidHeadersNodeTypeAndTerminalResurrection | backend/internal/adapters/httpapi/p1_eventstore_test.go |
+| S1MVP_S01_1 | github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/httpapi::TestS1MVP_S01_1_GmailOIDCLoginAndMockDirectorySession | backend/internal/adapters/httpapi/p2_auth_gate_test.go |
+| S1MVP_S01_2 | github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/httpapi::TestS1MVP_S01_2_UnknownOrDisabledGmailRejected403 | backend/internal/adapters/httpapi/p2_auth_gate_test.go |
+| S1MVP_S01_3 | github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/httpapi::TestS1MVP_S01_3_AgentPATIssuanceHashingAndImmediateRevocation | backend/internal/adapters/httpapi/p2_auth_gate_test.go |
+| S1MVP_S01_4 | github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/httpapi::TestS1MVP_S01_4_OIDCInvalidSignatureUnverifiedEmailAndJWKSFailure | backend/internal/adapters/httpapi/p2_auth_gate_test.go |
+| S1MVP_S03_1 | github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/httpapi::TestS1MVP_S03_1_LowRiskSellerConfirmAndUpstreamStalePropagation | backend/internal/adapters/httpapi/p2_auth_gate_test.go |
+| S1MVP_S03_2 | github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/httpapi::TestS1MVP_S03_2_HighRiskGateSoDAndDropPayingCustomerApproval | backend/internal/adapters/httpapi/p2_auth_gate_test.go |
+| S1MVP_S03_3 | github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/gate::TestS1MVP_S03_3_DropPayingCustomerBoundary | backend/internal/domain/gate/p2_drop_boundary_test.go |

@@ -110,6 +110,17 @@ func (h *DecisionHandler) authenticateAndAuthorizeBU(r *http.Request, buID strin
 	return p, nil
 }
 
+func (h *DecisionHandler) authenticateAndAuthorizeRead(r *http.Request, buID string) (identity.Principal, error) {
+	p, err := h.authenticateAndAuthorizeBU(r, buID)
+	if err != nil {
+		return identity.Principal{}, err
+	}
+	if !canReadBusinessPlaintext(p) {
+		return identity.Principal{}, errorsx.New(errorsx.CodeForbidden, "principal is not authorized to read business plaintext")
+	}
+	return p, nil
+}
+
 func (h *DecisionHandler) authenticateAndAuthorizeWrite(r *http.Request, buID string) (identity.Principal, error) {
 	p, err := h.authenticateAndAuthorizeBU(r, buID)
 	if err != nil {
@@ -121,8 +132,44 @@ func (h *DecisionHandler) authenticateAndAuthorizeWrite(r *http.Request, buID st
 	return p, nil
 }
 
+func canReadBusinessPlaintext(p identity.Principal) bool {
+	if p.HasRole(identity.RolePlatformAdmin) || p.OwnerHasRole(identity.RolePlatformAdmin) {
+		return false
+	}
+	if p.IsAgent && strings.TrimSpace(p.OwnerUserID) == "" {
+		return false
+	}
+	return p.OwnerHasRole(identity.RoleSeller) ||
+		p.OwnerHasRole(identity.RoleBuilder) ||
+		p.OwnerHasRole(identity.RoleOperations) ||
+		p.OwnerHasRole(identity.RoleBUOwner) ||
+		p.OwnerHasRole(identity.RoleAuditor)
+}
+
+func canReadRawAuditEvents(p identity.Principal) bool {
+	if p.IsAgent {
+		return false
+	}
+	return canReadBusinessPlaintext(p)
+}
+
+func canVerifyAuditChain(p identity.Principal) bool {
+	if p.IsAgent && strings.TrimSpace(p.OwnerUserID) == "" {
+		return false
+	}
+	return p.OwnerHasRole(identity.RolePlatformAdmin) ||
+		p.OwnerHasRole(identity.RoleAuditor) ||
+		p.OwnerHasRole(identity.RoleSeller) ||
+		p.OwnerHasRole(identity.RoleBuilder) ||
+		p.OwnerHasRole(identity.RoleOperations) ||
+		p.OwnerHasRole(identity.RoleBUOwner)
+}
+
 func canWriteDecision(p identity.Principal) bool {
 	if p.HasRole(identity.RoleAuditor) || p.OwnerHasRole(identity.RoleAuditor) {
+		return false
+	}
+	if p.HasRole(identity.RolePlatformAdmin) || p.OwnerHasRole(identity.RolePlatformAdmin) {
 		return false
 	}
 	if p.IsAgent && strings.TrimSpace(p.OwnerUserID) == "" {
@@ -197,7 +244,7 @@ func (h *DecisionHandler) handleCreateNode(w http.ResponseWriter, r *http.Reques
 
 func (h *DecisionHandler) handleListNodes(w http.ResponseWriter, r *http.Request) {
 	buID := r.PathValue("bu_id")
-	if _, err := h.authenticateAndAuthorizeBU(r, buID); err != nil {
+	if _, err := h.authenticateAndAuthorizeRead(r, buID); err != nil {
 		WriteProblem(w, r, err)
 		return
 	}
@@ -219,7 +266,7 @@ func (h *DecisionHandler) handleListNodes(w http.ResponseWriter, r *http.Request
 
 func (h *DecisionHandler) handleGetNode(w http.ResponseWriter, r *http.Request) {
 	buID := r.PathValue("bu_id")
-	if _, err := h.authenticateAndAuthorizeBU(r, buID); err != nil {
+	if _, err := h.authenticateAndAuthorizeRead(r, buID); err != nil {
 		WriteProblem(w, r, err)
 		return
 	}
@@ -259,6 +306,15 @@ func (h *DecisionHandler) handleReviseNode(w http.ResponseWriter, r *http.Reques
 		actor, err := actorFromPrincipal(principal, "")
 		if err != nil {
 			return nil, "", err
+		}
+		if principal.IsAgent || actor.Role == identity.RoleAgent {
+			current, err := h.svc.GetNode(r.Context(), buID, nodeID)
+			if err == nil && current.LifecycleState != decision.StateProposed {
+				return nil, "", errorsx.New(errorsx.CodeForbidden, "agent can only revise Proposed decision nodes")
+			}
+			if err != nil && errorsx.CodeOf(err) != errorsx.CodeNotFound {
+				return nil, "", err
+			}
 		}
 		var whyRefs []decision.WhyReference
 		if req.WhyRefs != nil {
@@ -445,7 +501,7 @@ func (h *DecisionHandler) handleCreateImpactEdge(w http.ResponseWriter, r *http.
 
 func (h *DecisionHandler) handleListImpactEdges(w http.ResponseWriter, r *http.Request) {
 	buID := r.PathValue("bu_id")
-	if _, err := h.authenticateAndAuthorizeBU(r, buID); err != nil {
+	if _, err := h.authenticateAndAuthorizeRead(r, buID); err != nil {
 		WriteProblem(w, r, err)
 		return
 	}
@@ -469,6 +525,10 @@ func (h *DecisionHandler) handleListAuditEvents(w http.ResponseWriter, r *http.R
 			return
 		}
 		WriteProblem(w, r, err)
+		return
+	}
+	if !canReadRawAuditEvents(principal) {
+		WriteProblem(w, r, errorsx.New(errorsx.CodeForbidden, "principal is not authorized to read raw audit events"))
 		return
 	}
 	buID := strings.TrimSpace(r.URL.Query().Get("bu_id"))
@@ -514,12 +574,17 @@ func (h *DecisionHandler) handleListAuditEvents(w http.ResponseWriter, r *http.R
 }
 
 func (h *DecisionHandler) handleVerifyChain(w http.ResponseWriter, r *http.Request) {
-	if _, err := h.resolver.ResolvePrincipal(r); err != nil {
+	principal, err := h.resolver.ResolvePrincipal(r)
+	if err != nil {
 		if errorsx.CodeOf(err) == errorsx.CodeUnknown {
 			WriteProblem(w, r, errorsx.Wrap(errorsx.CodeUnauthorized, "authentication failed", err))
 			return
 		}
 		WriteProblem(w, r, err)
+		return
+	}
+	if !canVerifyAuditChain(principal) {
+		WriteProblem(w, r, errorsx.New(errorsx.CodeForbidden, "principal is not authorized to verify audit chain"))
 		return
 	}
 	res, err := h.svc.VerifyHashChain(r.Context())
@@ -537,12 +602,23 @@ func (h *DecisionHandler) handleVerifyChain(w http.ResponseWriter, r *http.Reque
 	})
 }
 
-func (h *DecisionHandler) handleWriteWithIdempotency(
+type idempotentWriteRunner func(
+	ctx context.Context,
+	idem auditstore.IdempotencyStore,
+	key auditstore.IdempotencyKey,
+	fingerprint string,
+	expiresAt time.Time,
+	fn func(txCtx context.Context) (status int, body json.RawMessage, aggID string, version int64, err error),
+) (status int, body json.RawMessage, version int64, err error)
+
+func serveIdempotentWrite(
 	w http.ResponseWriter,
 	r *http.Request,
 	principal identity.Principal,
 	buID string,
 	operation string,
+	idem auditstore.IdempotencyStore,
+	runner idempotentWriteRunner,
 	prepare func(rawBody []byte, expectedVersion int64) (func(txCtx context.Context) (status int, resp any, aggID string, version int64, err error), string, error),
 ) {
 	expectedVersion, idemKey, err := parseWriteHeaders(r)
@@ -569,28 +645,22 @@ func (h *DecisionHandler) handleWriteWithIdempotency(
 		Key:             idemKey,
 	}
 
-	res, err := h.svc.ExecuteIdempotent(
+	status, respBody, resultingVersion, err := runner(
 		r.Context(),
-		h.idem,
+		idem,
 		scope,
 		fingerprint,
 		time.Now().UTC().Add(24*time.Hour),
-		func(txCtx context.Context) (appdecision.IdempotentActionResult, error) {
-			status, resp, aggID, version, err := execInTx(txCtx)
+		func(txCtx context.Context) (int, json.RawMessage, string, int64, error) {
+			st, resp, aggID, version, err := execInTx(txCtx)
 			if err != nil {
-				return appdecision.IdempotentActionResult{}, err
+				return 0, nil, "", 0, err
 			}
 			respBytes, err := json.Marshal(resp)
 			if err != nil {
-				return appdecision.IdempotentActionResult{}, err
+				return 0, nil, "", 0, err
 			}
-			respBytes = canonicalJSONBytes(respBytes)
-			return appdecision.IdempotentActionResult{
-				Status:           status,
-				ResponseBody:     respBytes,
-				AggregateID:      aggID,
-				ResultingVersion: version,
-			}, nil
+			return st, canonicalJSONBytes(respBytes), aggID, version, nil
 		},
 	)
 	if err != nil {
@@ -598,12 +668,51 @@ func (h *DecisionHandler) handleWriteWithIdempotency(
 		return
 	}
 
-	if res.ResultingVersion > 0 {
-		w.Header().Set("ETag", fmt.Sprintf("\"%d\"", res.ResultingVersion))
+	if resultingVersion > 0 {
+		w.Header().Set("ETag", fmt.Sprintf("\"%d\"", resultingVersion))
 	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	w.WriteHeader(res.Status)
-	_, _ = w.Write(canonicalJSONBytes(res.ResponseBody))
+	if status >= 400 {
+		w.Header().Set("Content-Type", "application/problem+json; charset=utf-8")
+	} else {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	}
+	w.WriteHeader(status)
+	_, _ = w.Write(canonicalJSONBytes(respBody))
+}
+
+func (h *DecisionHandler) handleWriteWithIdempotency(
+	w http.ResponseWriter,
+	r *http.Request,
+	principal identity.Principal,
+	buID string,
+	operation string,
+	prepare func(rawBody []byte, expectedVersion int64) (func(txCtx context.Context) (status int, resp any, aggID string, version int64, err error), string, error),
+) {
+	serveIdempotentWrite(w, r, principal, buID, operation, h.idem, func(
+		ctx context.Context,
+		idem auditstore.IdempotencyStore,
+		key auditstore.IdempotencyKey,
+		fingerprint string,
+		expiresAt time.Time,
+		fn func(txCtx context.Context) (int, json.RawMessage, string, int64, error),
+	) (int, json.RawMessage, int64, error) {
+		res, err := h.svc.ExecuteIdempotent(ctx, idem, key, fingerprint, expiresAt, func(txCtx context.Context) (appdecision.IdempotentActionResult, error) {
+			st, body, aggID, ver, err := fn(txCtx)
+			if err != nil {
+				return appdecision.IdempotentActionResult{}, err
+			}
+			return appdecision.IdempotentActionResult{
+				Status:           st,
+				ResponseBody:     body,
+				AggregateID:      aggID,
+				ResultingVersion: ver,
+			}, nil
+		})
+		if err != nil {
+			return 0, nil, 0, err
+		}
+		return res.Status, res.ResponseBody, res.ResultingVersion, nil
+	}, prepare)
 }
 
 func idempotencyPrincipalID(p identity.Principal) string {

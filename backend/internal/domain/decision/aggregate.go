@@ -340,14 +340,26 @@ func (n *DecisionNode) ConfirmLowRisk(actorRole identity.Role, note string, whyR
 
 // MarkStale transitions an Active node to Stale with a non-empty reason.
 func (n *DecisionNode) MarkStale(actorRole identity.Role, reason, eventID string, now time.Time) error {
+	if actorRole != identity.RoleBuilder && actorRole != identity.RoleOperations && actorRole != identity.RoleAgent {
+		return ddd.NewRuleViolation("ROLE_NOT_ALLOWED", "role cannot mark node as Stale")
+	}
+	return n.markStaleInternal(actorRole, reason, eventID, now)
+}
+
+// MarkStaleFromUpstream transitions an Active downstream node to Stale when an upstream node changes.
+func (n *DecisionNode) MarkStaleFromUpstream(actorRole identity.Role, reason, eventID string, now time.Time) error {
+	if !actorRole.IsValid() {
+		return ddd.NewRuleViolation("INVALID_ROLE", "invalid actor role")
+	}
+	return n.markStaleInternal(actorRole, reason, eventID, now)
+}
+
+func (n *DecisionNode) markStaleInternal(actorRole identity.Role, reason, eventID string, now time.Time) error {
 	if n.lifecycleState.IsTerminal() {
 		return ddd.NewRuleViolation("TERMINAL_STATE_IMMUTABLE", "terminal decision node cannot be marked stale")
 	}
 	if n.lifecycleState != StateActive {
 		return ddd.NewRuleViolation("INVALID_STATE_TRANSITION", "only Active nodes can be marked Stale")
-	}
-	if actorRole != identity.RoleBuilder && actorRole != identity.RoleOperations && actorRole != identity.RoleAgent {
-		return ddd.NewRuleViolation("ROLE_NOT_ALLOWED", "role cannot mark node as Stale")
 	}
 	trimmedReason := strings.TrimSpace(reason)
 	if trimmedReason == "" {

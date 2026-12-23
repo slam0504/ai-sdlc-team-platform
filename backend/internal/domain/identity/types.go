@@ -149,6 +149,7 @@ type Principal struct {
 	TokenID         string
 	Scopes          []string
 	RevocationEpoch int64
+	MFAVerified     bool
 }
 
 // EffectiveOwnerID returns OwnerUserID for an agent principal, or UserID for a human principal.

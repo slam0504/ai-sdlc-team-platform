@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -351,10 +352,14 @@ func (s *Service) ReviseNode(ctx context.Context, cmd ReviseNodeCommand) (audits
 	return out, nil
 }
 
-// ReviseNodeTx executes ReviseNode inside the caller's active transaction context.
+// ReviseNodeTx executes ReviseNode inside the caller's active transaction context
+// and propagates Stale status to Active downstream nodes along PropagatesStale edges.
 func (s *Service) ReviseNodeTx(ctx context.Context, cmd ReviseNodeCommand) (auditstore.DecisionNodeView, error) {
 	now := s.now().UTC().Truncate(time.Microsecond)
-	return s.mutateNodeTx(ctx, cmd.BUID, cmd.NodeID, cmd.ExpectedVersion, cmd.Actor, cmd.CorrelationID, now, func(node *domain.DecisionNode) error {
+	updated, err := s.mutateNodeTx(ctx, cmd.BUID, cmd.NodeID, cmd.ExpectedVersion, cmd.Actor, cmd.CorrelationID, now, func(node *domain.DecisionNode) error {
+		if cmd.Actor.Role == identity.RoleAgent && node.LifecycleState() != domain.StateProposed {
+			return errorsx.New(errorsx.CodeForbidden, "agent can only revise Proposed decision nodes")
+		}
 		return node.Revise(domain.ReviseParams{
 			Title:                 cmd.Title,
 			Summary:               cmd.Summary,
@@ -369,6 +374,90 @@ func (s *Service) ReviseNodeTx(ctx context.Context, cmd ReviseNodeCommand) (audi
 			Now:                   now,
 		})
 	})
+	if err != nil {
+		return auditstore.DecisionNodeView{}, err
+	}
+	if err := s.propagateStaleTx(ctx, updated, cmd.Actor, cmd.CorrelationID, now); err != nil {
+		return auditstore.DecisionNodeView{}, err
+	}
+	return updated, nil
+}
+
+const maxStalePropagationNodes = 1000
+
+func (s *Service) propagateStaleTx(
+	ctx context.Context,
+	upstream auditstore.DecisionNodeView,
+	actor identity.Actor,
+	correlationID string,
+	now time.Time,
+) error {
+	queue := []domain.NodeID{upstream.NodeID}
+	visited := map[domain.NodeID]bool{upstream.NodeID: true}
+	reason := fmt.Sprintf("upstream %s revised to version %d", upstream.NodeID, upstream.AggregateVersion)
+
+	for len(queue) > 0 {
+		currID := queue[0]
+		queue = queue[1:]
+
+		edges, err := s.repo.ListDownstreamEdges(ctx, upstream.BUID, currID)
+		if err != nil {
+			return err
+		}
+		for _, edge := range edges {
+			if !edge.IsActive || !edge.EdgeType.PropagatesStale() {
+				continue
+			}
+			childID, ok := downstreamTargetForEdge(edge, currID)
+			if !ok || visited[childID] {
+				continue
+			}
+			visited[childID] = true
+			if len(visited)-1 > maxStalePropagationNodes {
+				return ddd.NewRuleViolation(
+					"STALE_PROPAGATION_LIMIT_EXCEEDED",
+					fmt.Sprintf("stale propagation exceeded maximum %d downstream nodes", maxStalePropagationNodes),
+				)
+			}
+
+			childView, err := s.repo.GetNode(ctx, upstream.BUID, childID)
+			if err != nil {
+				if errors.Is(err, auditstore.ErrNotFound) {
+					continue
+				}
+				return err
+			}
+			if childView.LifecycleState == domain.StateActive {
+				childNode := nodeFromView(childView)
+				if err := childNode.MarkStaleFromUpstream(actor.Role, reason, s.eventIDGen.New(), now); err != nil {
+					return err
+				}
+				lastSeq, err := s.appendNodeEvents(ctx, childNode, childView.AggregateVersion, actor, correlationID, now)
+				if err != nil {
+					return err
+				}
+				if err := s.repo.UpsertNode(ctx, viewFromNode(childNode, lastSeq)); err != nil {
+					return err
+				}
+			}
+			queue = append(queue, childID)
+		}
+	}
+	return nil
+}
+
+func downstreamTargetForEdge(edge domain.ImpactEdge, upstreamID domain.NodeID) (domain.NodeID, bool) {
+	switch edge.EdgeType {
+	case domain.EdgeDependsOn, domain.EdgeImplements:
+		if edge.TargetNodeID == upstreamID {
+			return edge.SourceNodeID, true
+		}
+	case domain.EdgeSupports:
+		if edge.SourceNodeID == upstreamID {
+			return edge.TargetNodeID, true
+		}
+	}
+	return "", false
 }
 
 func (s *Service) ConfirmLowRisk(ctx context.Context, cmd ConfirmLowRiskCommand) (auditstore.DecisionNodeView, error) {
