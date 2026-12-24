@@ -79,7 +79,7 @@ Plan-Audit-Status: reviewed
 
 | 階段 | 對應里程碑 | 階段分支 | 前置階段 | 共用檔案負責者 | 允許修改範圍 |
 |---|---|---|---|---|---|
-| **p1** | M1 | `feat/simplify-flexibility-refactor-p1-txkit-decision` | 無 | 整合者維護 base tag | `backend/internal/application/txkit/**`、`backend/internal/application/decision/**`、`backend/internal/testutil/memstores.go` |
+| **p1** | M1 | `feat/simplify-flexibility-refactor-p1-txkit-decision` | 無 | 整合者維護 base tag | `backend/internal/application/txkit/**`、`backend/internal/application/decision/**`、`backend/internal/testutil/memstores*.go` |
 | **p2** | M2 | `feat/simplify-flexibility-refactor-p2-domain-rules` | p1 | 整合者於 p1 合併後更新 base tag | `backend/internal/domain/**`、`backend/internal/ports/gate/**`、`backend/internal/ports/agentbridge/ports.go`、`backend/internal/adapters/agentbridge/**`、`backend/internal/adapters/policy/**` |
 | **p7a** | M7 Stage A | `feat/simplify-flexibility-refactor-p7a-frontend` | p1（與 p2 平行） | 同上 | `frontend/src/**`、`frontend/e2e/**` |
 | **p3** | M3（高風險） | `feat/simplify-flexibility-refactor-p3-authz-httpapi` | p2 | 整合者於 p2 合併後更新 base tag | `backend/internal/adapters/authz/**`、`backend/internal/adapters/httpapi/**`（非既有斷言）、`backend/internal/adapters/mcp/**` |
