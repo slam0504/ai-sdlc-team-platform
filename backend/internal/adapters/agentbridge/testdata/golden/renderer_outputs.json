@@ -1,0 +1,1416 @@
+{
+  "cases": [
+    {
+      "name": "claude_code_markdown",
+      "profile": {
+        "UserID": "usr-alpha-builder",
+        "AgentType": "claude_code",
+        "WorkspacePathTemplate": "~/workspace/{bu_id}",
+        "OutputFormat": "markdown",
+        "EnabledTools": [
+          "promise.read",
+          "goal.get_snapshot",
+          "spec.propose",
+          "goal.start",
+          "taskrun.submit_evidence",
+          "gate.request_approval"
+        ],
+        "CustomConfig": {},
+        "UpdatedAt": "2026-12-23T09:00:00Z"
+      },
+      "node": {
+        "NodeID": "node-spec-101",
+        "BUID": "bu-alpha",
+        "NodeType": "spec",
+        "LifecycleState": "Active",
+        "RiskTier": "",
+        "AggregateVersion": 3,
+        "Title": "Billing Retry Spec",
+        "Summary": "Idempotent retry backoff for billing webhook",
+        "OwnerUserID": "usr-alpha-builder",
+        "OwnerRole": "builder",
+        "ActivePayingCustomers": 0,
+        "VisibilityGroup": "",
+        "SpecDigest": "",
+        "CodeCommitSHA": "",
+        "TaskRunID": "",
+        "WhyRefs": [
+          {
+            "SourceType": "meeting",
+            "SnapshotCASDigest": "",
+            "SourceID": "meet-42",
+            "Summary": "Why: customer SLA requires zero double charge",
+            "CapturedAt": "0001-01-01T00:00:00Z"
+          },
+          {
+            "SourceType": "doc",
+            "SnapshotCASDigest": "",
+            "SourceID": "",
+            "Summary": "Billing policy v2",
+            "CapturedAt": "0001-01-01T00:00:00Z"
+          }
+        ],
+        "Rules": [
+          "Use idempotency key",
+          "Enforce backoff"
+        ],
+        "CornerCases": [
+          "Handle 429 retry-after"
+        ],
+        "StaleReason": "",
+        "LastEventSeq": 0,
+        "CreatedAt": "0001-01-01T00:00:00Z",
+        "UpdatedAt": "0001-01-01T00:00:00Z"
+      },
+      "edges": [
+        {
+          "Direction": "upstream",
+          "EdgeType": "implements",
+          "PeerNodeID": "node-promise-1",
+          "PeerTitle": "Zero Double Charge",
+          "PeerState": "Active"
+        }
+      ],
+      "gates": [
+        {
+          "GateDecisionID": "gate-1",
+          "GateID": "Gate2",
+          "State": "active"
+        }
+      ],
+      "mcp_endpoint": "http://127.0.0.1:8080/mcp",
+      "now": "2026-12-23T09:00:00Z",
+      "output": {
+        "AgentType": "claude_code",
+        "ConfigFileName": ".mcp.json",
+        "ConfigSnippet": "{\n  \"mcpServers\": {\n    \"ai-sdlc-control-plane\": {\n      \"headers\": {\n        \"Authorization\": \"Bearer ${SDLC_AGENT_PAT}\"\n      },\n      \"type\": \"http\",\n      \"url\": \"http://127.0.0.1:8080/mcp\"\n    }\n  }\n}",
+        "CommandTemplate": "claude \"/goal bu://bu-alpha/nodes/node-spec-101\"",
+        "BUID": "bu-alpha",
+        "NodeID": "node-spec-101",
+        "NodeType": "spec",
+        "Title": "Billing Retry Spec",
+        "Summary": "Idempotent retry backoff for billing webhook",
+        "LifecycleState": "Active",
+        "AggregateVersion": 3,
+        "WhySummaries": [
+          "[meeting:meet-42] Why: customer SLA requires zero double charge",
+          "[doc] Billing policy v2"
+        ],
+        "Rules": [
+          "Use idempotency key",
+          "Enforce backoff"
+        ],
+        "CornerCases": [
+          "Handle 429 retry-after"
+        ],
+        "RelatedEdges": [
+          {
+            "Direction": "upstream",
+            "EdgeType": "implements",
+            "PeerNodeID": "node-promise-1",
+            "PeerTitle": "Zero Double Charge",
+            "PeerState": "Active"
+          }
+        ],
+        "Gates": [
+          {
+            "GateDecisionID": "gate-1",
+            "GateID": "Gate2",
+            "State": "active"
+          }
+        ],
+        "MCPEndpoint": "http://127.0.0.1:8080/mcp",
+        "OutputFormat": "markdown",
+        "WorkBrief": "# /goal Billing Retry Spec\n\n- **BU**: `bu-alpha`\n- **Node**: `node-spec-101` (`spec`)\n- **Lifecycle State**: `Active`\n- **Aggregate Version**: `3`\n- **MCP Endpoint**: `http://127.0.0.1:8080/mcp`\n\n## Summary\nIdempotent retry backoff for billing webhook\n\n## Why\n- [meeting:meet-42] Why: customer SLA requires zero double charge\n- [doc] Billing policy v2\n\n## Rules\n- Use idempotency key\n- Enforce backoff\n\n## Corner Cases\n- Handle 429 retry-after\n\n## Related Edges\n- [upstream] `implements` -\u003e `node-promise-1` (Zero Double Charge, state=Active)\n\n## Gates\n- `Gate2` (`gate-1`): `active`\n",
+        "GeneratedAt": "2026-12-23T09:00:00Z"
+      }
+    },
+    {
+      "name": "claude_code_json",
+      "profile": {
+        "UserID": "usr-alpha-builder",
+        "AgentType": "claude_code",
+        "WorkspacePathTemplate": "~/workspace/{bu_id}",
+        "OutputFormat": "json",
+        "EnabledTools": [
+          "promise.read",
+          "goal.get_snapshot",
+          "spec.propose",
+          "goal.start",
+          "taskrun.submit_evidence",
+          "gate.request_approval"
+        ],
+        "CustomConfig": {},
+        "UpdatedAt": "2026-12-23T09:00:00Z"
+      },
+      "node": {
+        "NodeID": "node-spec-101",
+        "BUID": "bu-alpha",
+        "NodeType": "spec",
+        "LifecycleState": "Active",
+        "RiskTier": "",
+        "AggregateVersion": 3,
+        "Title": "Billing Retry Spec",
+        "Summary": "Idempotent retry backoff for billing webhook",
+        "OwnerUserID": "usr-alpha-builder",
+        "OwnerRole": "builder",
+        "ActivePayingCustomers": 0,
+        "VisibilityGroup": "",
+        "SpecDigest": "",
+        "CodeCommitSHA": "",
+        "TaskRunID": "",
+        "WhyRefs": [
+          {
+            "SourceType": "meeting",
+            "SnapshotCASDigest": "",
+            "SourceID": "meet-42",
+            "Summary": "Why: customer SLA requires zero double charge",
+            "CapturedAt": "0001-01-01T00:00:00Z"
+          },
+          {
+            "SourceType": "doc",
+            "SnapshotCASDigest": "",
+            "SourceID": "",
+            "Summary": "Billing policy v2",
+            "CapturedAt": "0001-01-01T00:00:00Z"
+          }
+        ],
+        "Rules": [
+          "Use idempotency key",
+          "Enforce backoff"
+        ],
+        "CornerCases": [
+          "Handle 429 retry-after"
+        ],
+        "StaleReason": "",
+        "LastEventSeq": 0,
+        "CreatedAt": "0001-01-01T00:00:00Z",
+        "UpdatedAt": "0001-01-01T00:00:00Z"
+      },
+      "edges": [
+        {
+          "Direction": "upstream",
+          "EdgeType": "implements",
+          "PeerNodeID": "node-promise-1",
+          "PeerTitle": "Zero Double Charge",
+          "PeerState": "Active"
+        }
+      ],
+      "gates": [
+        {
+          "GateDecisionID": "gate-1",
+          "GateID": "Gate2",
+          "State": "active"
+        }
+      ],
+      "mcp_endpoint": "http://127.0.0.1:8080/mcp",
+      "now": "2026-12-23T09:00:00Z",
+      "output": {
+        "AgentType": "claude_code",
+        "ConfigFileName": ".mcp.json",
+        "ConfigSnippet": "{\n  \"mcpServers\": {\n    \"ai-sdlc-control-plane\": {\n      \"headers\": {\n        \"Authorization\": \"Bearer ${SDLC_AGENT_PAT}\"\n      },\n      \"type\": \"http\",\n      \"url\": \"http://127.0.0.1:8080/mcp\"\n    }\n  }\n}",
+        "CommandTemplate": "claude \"/goal bu://bu-alpha/nodes/node-spec-101\"",
+        "BUID": "bu-alpha",
+        "NodeID": "node-spec-101",
+        "NodeType": "spec",
+        "Title": "Billing Retry Spec",
+        "Summary": "Idempotent retry backoff for billing webhook",
+        "LifecycleState": "Active",
+        "AggregateVersion": 3,
+        "WhySummaries": [
+          "[meeting:meet-42] Why: customer SLA requires zero double charge",
+          "[doc] Billing policy v2"
+        ],
+        "Rules": [
+          "Use idempotency key",
+          "Enforce backoff"
+        ],
+        "CornerCases": [
+          "Handle 429 retry-after"
+        ],
+        "RelatedEdges": [
+          {
+            "Direction": "upstream",
+            "EdgeType": "implements",
+            "PeerNodeID": "node-promise-1",
+            "PeerTitle": "Zero Double Charge",
+            "PeerState": "Active"
+          }
+        ],
+        "Gates": [
+          {
+            "GateDecisionID": "gate-1",
+            "GateID": "Gate2",
+            "State": "active"
+          }
+        ],
+        "MCPEndpoint": "http://127.0.0.1:8080/mcp",
+        "OutputFormat": "json",
+        "WorkBrief": "{\n  \"aggregate_version\": 3,\n  \"bu_id\": \"bu-alpha\",\n  \"corner_cases\": [\n    \"Handle 429 retry-after\"\n  ],\n  \"gates\": [\n    {\n      \"GateDecisionID\": \"gate-1\",\n      \"GateID\": \"Gate2\",\n      \"State\": \"active\"\n    }\n  ],\n  \"lifecycle_state\": \"Active\",\n  \"mcp_endpoint\": \"http://127.0.0.1:8080/mcp\",\n  \"node_id\": \"node-spec-101\",\n  \"node_type\": \"spec\",\n  \"related_edges\": [\n    {\n      \"Direction\": \"upstream\",\n      \"EdgeType\": \"implements\",\n      \"PeerNodeID\": \"node-promise-1\",\n      \"PeerTitle\": \"Zero Double Charge\",\n      \"PeerState\": \"Active\"\n    }\n  ],\n  \"rules\": [\n    \"Use idempotency key\",\n    \"Enforce backoff\"\n  ],\n  \"summary\": \"Idempotent retry backoff for billing webhook\",\n  \"title\": \"Billing Retry Spec\",\n  \"why_summaries\": [\n    \"[meeting:meet-42] Why: customer SLA requires zero double charge\",\n    \"[doc] Billing policy v2\"\n  ]\n}",
+        "GeneratedAt": "2026-12-23T09:00:00Z"
+      }
+    },
+    {
+      "name": "codex_markdown",
+      "profile": {
+        "UserID": "usr-alpha-builder",
+        "AgentType": "codex",
+        "WorkspacePathTemplate": "~/workspace/{bu_id}",
+        "OutputFormat": "markdown",
+        "EnabledTools": [
+          "promise.read",
+          "goal.get_snapshot",
+          "spec.propose",
+          "goal.start",
+          "taskrun.submit_evidence",
+          "gate.request_approval"
+        ],
+        "CustomConfig": {},
+        "UpdatedAt": "2026-12-23T09:00:00Z"
+      },
+      "node": {
+        "NodeID": "node-spec-101",
+        "BUID": "bu-alpha",
+        "NodeType": "spec",
+        "LifecycleState": "Active",
+        "RiskTier": "",
+        "AggregateVersion": 3,
+        "Title": "Billing Retry Spec",
+        "Summary": "Idempotent retry backoff for billing webhook",
+        "OwnerUserID": "usr-alpha-builder",
+        "OwnerRole": "builder",
+        "ActivePayingCustomers": 0,
+        "VisibilityGroup": "",
+        "SpecDigest": "",
+        "CodeCommitSHA": "",
+        "TaskRunID": "",
+        "WhyRefs": [
+          {
+            "SourceType": "meeting",
+            "SnapshotCASDigest": "",
+            "SourceID": "meet-42",
+            "Summary": "Why: customer SLA requires zero double charge",
+            "CapturedAt": "0001-01-01T00:00:00Z"
+          },
+          {
+            "SourceType": "doc",
+            "SnapshotCASDigest": "",
+            "SourceID": "",
+            "Summary": "Billing policy v2",
+            "CapturedAt": "0001-01-01T00:00:00Z"
+          }
+        ],
+        "Rules": [
+          "Use idempotency key",
+          "Enforce backoff"
+        ],
+        "CornerCases": [
+          "Handle 429 retry-after"
+        ],
+        "StaleReason": "",
+        "LastEventSeq": 0,
+        "CreatedAt": "0001-01-01T00:00:00Z",
+        "UpdatedAt": "0001-01-01T00:00:00Z"
+      },
+      "edges": [
+        {
+          "Direction": "upstream",
+          "EdgeType": "implements",
+          "PeerNodeID": "node-promise-1",
+          "PeerTitle": "Zero Double Charge",
+          "PeerState": "Active"
+        }
+      ],
+      "gates": [
+        {
+          "GateDecisionID": "gate-1",
+          "GateID": "Gate2",
+          "State": "active"
+        }
+      ],
+      "mcp_endpoint": "http://127.0.0.1:8080/mcp",
+      "now": "2026-12-23T09:00:00Z",
+      "output": {
+        "AgentType": "codex",
+        "ConfigFileName": "config.toml",
+        "ConfigSnippet": "[mcp_servers.ai_sdlc_control_plane]\nurl = \"http://127.0.0.1:8080/mcp\"\nbearer_token_env_var = \"SDLC_AGENT_PAT\"\n",
+        "CommandTemplate": "codex \"/goal bu://bu-alpha/nodes/node-spec-101\"",
+        "BUID": "bu-alpha",
+        "NodeID": "node-spec-101",
+        "NodeType": "spec",
+        "Title": "Billing Retry Spec",
+        "Summary": "Idempotent retry backoff for billing webhook",
+        "LifecycleState": "Active",
+        "AggregateVersion": 3,
+        "WhySummaries": [
+          "[meeting:meet-42] Why: customer SLA requires zero double charge",
+          "[doc] Billing policy v2"
+        ],
+        "Rules": [
+          "Use idempotency key",
+          "Enforce backoff"
+        ],
+        "CornerCases": [
+          "Handle 429 retry-after"
+        ],
+        "RelatedEdges": [
+          {
+            "Direction": "upstream",
+            "EdgeType": "implements",
+            "PeerNodeID": "node-promise-1",
+            "PeerTitle": "Zero Double Charge",
+            "PeerState": "Active"
+          }
+        ],
+        "Gates": [
+          {
+            "GateDecisionID": "gate-1",
+            "GateID": "Gate2",
+            "State": "active"
+          }
+        ],
+        "MCPEndpoint": "http://127.0.0.1:8080/mcp",
+        "OutputFormat": "markdown",
+        "WorkBrief": "# /goal Billing Retry Spec\n\n- **BU**: `bu-alpha`\n- **Node**: `node-spec-101` (`spec`)\n- **Lifecycle State**: `Active`\n- **Aggregate Version**: `3`\n- **MCP Endpoint**: `http://127.0.0.1:8080/mcp`\n\n## Summary\nIdempotent retry backoff for billing webhook\n\n## Why\n- [meeting:meet-42] Why: customer SLA requires zero double charge\n- [doc] Billing policy v2\n\n## Rules\n- Use idempotency key\n- Enforce backoff\n\n## Corner Cases\n- Handle 429 retry-after\n\n## Related Edges\n- [upstream] `implements` -\u003e `node-promise-1` (Zero Double Charge, state=Active)\n\n## Gates\n- `Gate2` (`gate-1`): `active`\n",
+        "GeneratedAt": "2026-12-23T09:00:00Z"
+      }
+    },
+    {
+      "name": "codex_json",
+      "profile": {
+        "UserID": "usr-alpha-builder",
+        "AgentType": "codex",
+        "WorkspacePathTemplate": "~/workspace/{bu_id}",
+        "OutputFormat": "json",
+        "EnabledTools": [
+          "promise.read",
+          "goal.get_snapshot",
+          "spec.propose",
+          "goal.start",
+          "taskrun.submit_evidence",
+          "gate.request_approval"
+        ],
+        "CustomConfig": {},
+        "UpdatedAt": "2026-12-23T09:00:00Z"
+      },
+      "node": {
+        "NodeID": "node-spec-101",
+        "BUID": "bu-alpha",
+        "NodeType": "spec",
+        "LifecycleState": "Active",
+        "RiskTier": "",
+        "AggregateVersion": 3,
+        "Title": "Billing Retry Spec",
+        "Summary": "Idempotent retry backoff for billing webhook",
+        "OwnerUserID": "usr-alpha-builder",
+        "OwnerRole": "builder",
+        "ActivePayingCustomers": 0,
+        "VisibilityGroup": "",
+        "SpecDigest": "",
+        "CodeCommitSHA": "",
+        "TaskRunID": "",
+        "WhyRefs": [
+          {
+            "SourceType": "meeting",
+            "SnapshotCASDigest": "",
+            "SourceID": "meet-42",
+            "Summary": "Why: customer SLA requires zero double charge",
+            "CapturedAt": "0001-01-01T00:00:00Z"
+          },
+          {
+            "SourceType": "doc",
+            "SnapshotCASDigest": "",
+            "SourceID": "",
+            "Summary": "Billing policy v2",
+            "CapturedAt": "0001-01-01T00:00:00Z"
+          }
+        ],
+        "Rules": [
+          "Use idempotency key",
+          "Enforce backoff"
+        ],
+        "CornerCases": [
+          "Handle 429 retry-after"
+        ],
+        "StaleReason": "",
+        "LastEventSeq": 0,
+        "CreatedAt": "0001-01-01T00:00:00Z",
+        "UpdatedAt": "0001-01-01T00:00:00Z"
+      },
+      "edges": [
+        {
+          "Direction": "upstream",
+          "EdgeType": "implements",
+          "PeerNodeID": "node-promise-1",
+          "PeerTitle": "Zero Double Charge",
+          "PeerState": "Active"
+        }
+      ],
+      "gates": [
+        {
+          "GateDecisionID": "gate-1",
+          "GateID": "Gate2",
+          "State": "active"
+        }
+      ],
+      "mcp_endpoint": "http://127.0.0.1:8080/mcp",
+      "now": "2026-12-23T09:00:00Z",
+      "output": {
+        "AgentType": "codex",
+        "ConfigFileName": "config.toml",
+        "ConfigSnippet": "[mcp_servers.ai_sdlc_control_plane]\nurl = \"http://127.0.0.1:8080/mcp\"\nbearer_token_env_var = \"SDLC_AGENT_PAT\"\n",
+        "CommandTemplate": "codex \"/goal bu://bu-alpha/nodes/node-spec-101\"",
+        "BUID": "bu-alpha",
+        "NodeID": "node-spec-101",
+        "NodeType": "spec",
+        "Title": "Billing Retry Spec",
+        "Summary": "Idempotent retry backoff for billing webhook",
+        "LifecycleState": "Active",
+        "AggregateVersion": 3,
+        "WhySummaries": [
+          "[meeting:meet-42] Why: customer SLA requires zero double charge",
+          "[doc] Billing policy v2"
+        ],
+        "Rules": [
+          "Use idempotency key",
+          "Enforce backoff"
+        ],
+        "CornerCases": [
+          "Handle 429 retry-after"
+        ],
+        "RelatedEdges": [
+          {
+            "Direction": "upstream",
+            "EdgeType": "implements",
+            "PeerNodeID": "node-promise-1",
+            "PeerTitle": "Zero Double Charge",
+            "PeerState": "Active"
+          }
+        ],
+        "Gates": [
+          {
+            "GateDecisionID": "gate-1",
+            "GateID": "Gate2",
+            "State": "active"
+          }
+        ],
+        "MCPEndpoint": "http://127.0.0.1:8080/mcp",
+        "OutputFormat": "json",
+        "WorkBrief": "{\n  \"aggregate_version\": 3,\n  \"bu_id\": \"bu-alpha\",\n  \"corner_cases\": [\n    \"Handle 429 retry-after\"\n  ],\n  \"gates\": [\n    {\n      \"GateDecisionID\": \"gate-1\",\n      \"GateID\": \"Gate2\",\n      \"State\": \"active\"\n    }\n  ],\n  \"lifecycle_state\": \"Active\",\n  \"mcp_endpoint\": \"http://127.0.0.1:8080/mcp\",\n  \"node_id\": \"node-spec-101\",\n  \"node_type\": \"spec\",\n  \"related_edges\": [\n    {\n      \"Direction\": \"upstream\",\n      \"EdgeType\": \"implements\",\n      \"PeerNodeID\": \"node-promise-1\",\n      \"PeerTitle\": \"Zero Double Charge\",\n      \"PeerState\": \"Active\"\n    }\n  ],\n  \"rules\": [\n    \"Use idempotency key\",\n    \"Enforce backoff\"\n  ],\n  \"summary\": \"Idempotent retry backoff for billing webhook\",\n  \"title\": \"Billing Retry Spec\",\n  \"why_summaries\": [\n    \"[meeting:meet-42] Why: customer SLA requires zero double charge\",\n    \"[doc] Billing policy v2\"\n  ]\n}",
+        "GeneratedAt": "2026-12-23T09:00:00Z"
+      }
+    },
+    {
+      "name": "gemini_cli_markdown",
+      "profile": {
+        "UserID": "usr-alpha-builder",
+        "AgentType": "gemini_cli",
+        "WorkspacePathTemplate": "~/workspace/{bu_id}",
+        "OutputFormat": "markdown",
+        "EnabledTools": [
+          "promise.read",
+          "goal.get_snapshot",
+          "spec.propose",
+          "goal.start",
+          "taskrun.submit_evidence",
+          "gate.request_approval"
+        ],
+        "CustomConfig": {},
+        "UpdatedAt": "2026-12-23T09:00:00Z"
+      },
+      "node": {
+        "NodeID": "node-spec-101",
+        "BUID": "bu-alpha",
+        "NodeType": "spec",
+        "LifecycleState": "Active",
+        "RiskTier": "",
+        "AggregateVersion": 3,
+        "Title": "Billing Retry Spec",
+        "Summary": "Idempotent retry backoff for billing webhook",
+        "OwnerUserID": "usr-alpha-builder",
+        "OwnerRole": "builder",
+        "ActivePayingCustomers": 0,
+        "VisibilityGroup": "",
+        "SpecDigest": "",
+        "CodeCommitSHA": "",
+        "TaskRunID": "",
+        "WhyRefs": [
+          {
+            "SourceType": "meeting",
+            "SnapshotCASDigest": "",
+            "SourceID": "meet-42",
+            "Summary": "Why: customer SLA requires zero double charge",
+            "CapturedAt": "0001-01-01T00:00:00Z"
+          },
+          {
+            "SourceType": "doc",
+            "SnapshotCASDigest": "",
+            "SourceID": "",
+            "Summary": "Billing policy v2",
+            "CapturedAt": "0001-01-01T00:00:00Z"
+          }
+        ],
+        "Rules": [
+          "Use idempotency key",
+          "Enforce backoff"
+        ],
+        "CornerCases": [
+          "Handle 429 retry-after"
+        ],
+        "StaleReason": "",
+        "LastEventSeq": 0,
+        "CreatedAt": "0001-01-01T00:00:00Z",
+        "UpdatedAt": "0001-01-01T00:00:00Z"
+      },
+      "edges": [
+        {
+          "Direction": "upstream",
+          "EdgeType": "implements",
+          "PeerNodeID": "node-promise-1",
+          "PeerTitle": "Zero Double Charge",
+          "PeerState": "Active"
+        }
+      ],
+      "gates": [
+        {
+          "GateDecisionID": "gate-1",
+          "GateID": "Gate2",
+          "State": "active"
+        }
+      ],
+      "mcp_endpoint": "http://127.0.0.1:8080/mcp",
+      "now": "2026-12-23T09:00:00Z",
+      "output": {
+        "AgentType": "gemini_cli",
+        "ConfigFileName": "settings.json",
+        "ConfigSnippet": "{\n  \"mcpServers\": {\n    \"ai-sdlc-control-plane\": {\n      \"headers\": {\n        \"Authorization\": \"Bearer $SDLC_AGENT_PAT\"\n      },\n      \"httpUrl\": \"http://127.0.0.1:8080/mcp\"\n    }\n  }\n}",
+        "CommandTemplate": "gemini \"/goal bu://bu-alpha/nodes/node-spec-101\"",
+        "BUID": "bu-alpha",
+        "NodeID": "node-spec-101",
+        "NodeType": "spec",
+        "Title": "Billing Retry Spec",
+        "Summary": "Idempotent retry backoff for billing webhook",
+        "LifecycleState": "Active",
+        "AggregateVersion": 3,
+        "WhySummaries": [
+          "[meeting:meet-42] Why: customer SLA requires zero double charge",
+          "[doc] Billing policy v2"
+        ],
+        "Rules": [
+          "Use idempotency key",
+          "Enforce backoff"
+        ],
+        "CornerCases": [
+          "Handle 429 retry-after"
+        ],
+        "RelatedEdges": [
+          {
+            "Direction": "upstream",
+            "EdgeType": "implements",
+            "PeerNodeID": "node-promise-1",
+            "PeerTitle": "Zero Double Charge",
+            "PeerState": "Active"
+          }
+        ],
+        "Gates": [
+          {
+            "GateDecisionID": "gate-1",
+            "GateID": "Gate2",
+            "State": "active"
+          }
+        ],
+        "MCPEndpoint": "http://127.0.0.1:8080/mcp",
+        "OutputFormat": "markdown",
+        "WorkBrief": "# /goal Billing Retry Spec\n\n- **BU**: `bu-alpha`\n- **Node**: `node-spec-101` (`spec`)\n- **Lifecycle State**: `Active`\n- **Aggregate Version**: `3`\n- **MCP Endpoint**: `http://127.0.0.1:8080/mcp`\n\n## Summary\nIdempotent retry backoff for billing webhook\n\n## Why\n- [meeting:meet-42] Why: customer SLA requires zero double charge\n- [doc] Billing policy v2\n\n## Rules\n- Use idempotency key\n- Enforce backoff\n\n## Corner Cases\n- Handle 429 retry-after\n\n## Related Edges\n- [upstream] `implements` -\u003e `node-promise-1` (Zero Double Charge, state=Active)\n\n## Gates\n- `Gate2` (`gate-1`): `active`\n",
+        "GeneratedAt": "2026-12-23T09:00:00Z"
+      }
+    },
+    {
+      "name": "gemini_cli_json",
+      "profile": {
+        "UserID": "usr-alpha-builder",
+        "AgentType": "gemini_cli",
+        "WorkspacePathTemplate": "~/workspace/{bu_id}",
+        "OutputFormat": "json",
+        "EnabledTools": [
+          "promise.read",
+          "goal.get_snapshot",
+          "spec.propose",
+          "goal.start",
+          "taskrun.submit_evidence",
+          "gate.request_approval"
+        ],
+        "CustomConfig": {},
+        "UpdatedAt": "2026-12-23T09:00:00Z"
+      },
+      "node": {
+        "NodeID": "node-spec-101",
+        "BUID": "bu-alpha",
+        "NodeType": "spec",
+        "LifecycleState": "Active",
+        "RiskTier": "",
+        "AggregateVersion": 3,
+        "Title": "Billing Retry Spec",
+        "Summary": "Idempotent retry backoff for billing webhook",
+        "OwnerUserID": "usr-alpha-builder",
+        "OwnerRole": "builder",
+        "ActivePayingCustomers": 0,
+        "VisibilityGroup": "",
+        "SpecDigest": "",
+        "CodeCommitSHA": "",
+        "TaskRunID": "",
+        "WhyRefs": [
+          {
+            "SourceType": "meeting",
+            "SnapshotCASDigest": "",
+            "SourceID": "meet-42",
+            "Summary": "Why: customer SLA requires zero double charge",
+            "CapturedAt": "0001-01-01T00:00:00Z"
+          },
+          {
+            "SourceType": "doc",
+            "SnapshotCASDigest": "",
+            "SourceID": "",
+            "Summary": "Billing policy v2",
+            "CapturedAt": "0001-01-01T00:00:00Z"
+          }
+        ],
+        "Rules": [
+          "Use idempotency key",
+          "Enforce backoff"
+        ],
+        "CornerCases": [
+          "Handle 429 retry-after"
+        ],
+        "StaleReason": "",
+        "LastEventSeq": 0,
+        "CreatedAt": "0001-01-01T00:00:00Z",
+        "UpdatedAt": "0001-01-01T00:00:00Z"
+      },
+      "edges": [
+        {
+          "Direction": "upstream",
+          "EdgeType": "implements",
+          "PeerNodeID": "node-promise-1",
+          "PeerTitle": "Zero Double Charge",
+          "PeerState": "Active"
+        }
+      ],
+      "gates": [
+        {
+          "GateDecisionID": "gate-1",
+          "GateID": "Gate2",
+          "State": "active"
+        }
+      ],
+      "mcp_endpoint": "http://127.0.0.1:8080/mcp",
+      "now": "2026-12-23T09:00:00Z",
+      "output": {
+        "AgentType": "gemini_cli",
+        "ConfigFileName": "settings.json",
+        "ConfigSnippet": "{\n  \"mcpServers\": {\n    \"ai-sdlc-control-plane\": {\n      \"headers\": {\n        \"Authorization\": \"Bearer $SDLC_AGENT_PAT\"\n      },\n      \"httpUrl\": \"http://127.0.0.1:8080/mcp\"\n    }\n  }\n}",
+        "CommandTemplate": "gemini \"/goal bu://bu-alpha/nodes/node-spec-101\"",
+        "BUID": "bu-alpha",
+        "NodeID": "node-spec-101",
+        "NodeType": "spec",
+        "Title": "Billing Retry Spec",
+        "Summary": "Idempotent retry backoff for billing webhook",
+        "LifecycleState": "Active",
+        "AggregateVersion": 3,
+        "WhySummaries": [
+          "[meeting:meet-42] Why: customer SLA requires zero double charge",
+          "[doc] Billing policy v2"
+        ],
+        "Rules": [
+          "Use idempotency key",
+          "Enforce backoff"
+        ],
+        "CornerCases": [
+          "Handle 429 retry-after"
+        ],
+        "RelatedEdges": [
+          {
+            "Direction": "upstream",
+            "EdgeType": "implements",
+            "PeerNodeID": "node-promise-1",
+            "PeerTitle": "Zero Double Charge",
+            "PeerState": "Active"
+          }
+        ],
+        "Gates": [
+          {
+            "GateDecisionID": "gate-1",
+            "GateID": "Gate2",
+            "State": "active"
+          }
+        ],
+        "MCPEndpoint": "http://127.0.0.1:8080/mcp",
+        "OutputFormat": "json",
+        "WorkBrief": "{\n  \"aggregate_version\": 3,\n  \"bu_id\": \"bu-alpha\",\n  \"corner_cases\": [\n    \"Handle 429 retry-after\"\n  ],\n  \"gates\": [\n    {\n      \"GateDecisionID\": \"gate-1\",\n      \"GateID\": \"Gate2\",\n      \"State\": \"active\"\n    }\n  ],\n  \"lifecycle_state\": \"Active\",\n  \"mcp_endpoint\": \"http://127.0.0.1:8080/mcp\",\n  \"node_id\": \"node-spec-101\",\n  \"node_type\": \"spec\",\n  \"related_edges\": [\n    {\n      \"Direction\": \"upstream\",\n      \"EdgeType\": \"implements\",\n      \"PeerNodeID\": \"node-promise-1\",\n      \"PeerTitle\": \"Zero Double Charge\",\n      \"PeerState\": \"Active\"\n    }\n  ],\n  \"rules\": [\n    \"Use idempotency key\",\n    \"Enforce backoff\"\n  ],\n  \"summary\": \"Idempotent retry backoff for billing webhook\",\n  \"title\": \"Billing Retry Spec\",\n  \"why_summaries\": [\n    \"[meeting:meet-42] Why: customer SLA requires zero double charge\",\n    \"[doc] Billing policy v2\"\n  ]\n}",
+        "GeneratedAt": "2026-12-23T09:00:00Z"
+      }
+    },
+    {
+      "name": "cursor_markdown",
+      "profile": {
+        "UserID": "usr-alpha-builder",
+        "AgentType": "cursor",
+        "WorkspacePathTemplate": "~/workspace/{bu_id}",
+        "OutputFormat": "markdown",
+        "EnabledTools": [
+          "promise.read",
+          "goal.get_snapshot",
+          "spec.propose",
+          "goal.start",
+          "taskrun.submit_evidence",
+          "gate.request_approval"
+        ],
+        "CustomConfig": {},
+        "UpdatedAt": "2026-12-23T09:00:00Z"
+      },
+      "node": {
+        "NodeID": "node-spec-101",
+        "BUID": "bu-alpha",
+        "NodeType": "spec",
+        "LifecycleState": "Active",
+        "RiskTier": "",
+        "AggregateVersion": 3,
+        "Title": "Billing Retry Spec",
+        "Summary": "Idempotent retry backoff for billing webhook",
+        "OwnerUserID": "usr-alpha-builder",
+        "OwnerRole": "builder",
+        "ActivePayingCustomers": 0,
+        "VisibilityGroup": "",
+        "SpecDigest": "",
+        "CodeCommitSHA": "",
+        "TaskRunID": "",
+        "WhyRefs": [
+          {
+            "SourceType": "meeting",
+            "SnapshotCASDigest": "",
+            "SourceID": "meet-42",
+            "Summary": "Why: customer SLA requires zero double charge",
+            "CapturedAt": "0001-01-01T00:00:00Z"
+          },
+          {
+            "SourceType": "doc",
+            "SnapshotCASDigest": "",
+            "SourceID": "",
+            "Summary": "Billing policy v2",
+            "CapturedAt": "0001-01-01T00:00:00Z"
+          }
+        ],
+        "Rules": [
+          "Use idempotency key",
+          "Enforce backoff"
+        ],
+        "CornerCases": [
+          "Handle 429 retry-after"
+        ],
+        "StaleReason": "",
+        "LastEventSeq": 0,
+        "CreatedAt": "0001-01-01T00:00:00Z",
+        "UpdatedAt": "0001-01-01T00:00:00Z"
+      },
+      "edges": [
+        {
+          "Direction": "upstream",
+          "EdgeType": "implements",
+          "PeerNodeID": "node-promise-1",
+          "PeerTitle": "Zero Double Charge",
+          "PeerState": "Active"
+        }
+      ],
+      "gates": [
+        {
+          "GateDecisionID": "gate-1",
+          "GateID": "Gate2",
+          "State": "active"
+        }
+      ],
+      "mcp_endpoint": "http://127.0.0.1:8080/mcp",
+      "now": "2026-12-23T09:00:00Z",
+      "output": {
+        "AgentType": "cursor",
+        "ConfigFileName": ".cursor/mcp.json",
+        "ConfigSnippet": "{\n  \"mcpServers\": {\n    \"ai-sdlc-control-plane\": {\n      \"headers\": {\n        \"Authorization\": \"Bearer ${env:SDLC_AGENT_PAT}\"\n      },\n      \"url\": \"http://127.0.0.1:8080/mcp\"\n    }\n  }\n}",
+        "CommandTemplate": "cursor ~/'workspace/bu-alpha' # /goal bu://bu-alpha/nodes/node-spec-101",
+        "BUID": "bu-alpha",
+        "NodeID": "node-spec-101",
+        "NodeType": "spec",
+        "Title": "Billing Retry Spec",
+        "Summary": "Idempotent retry backoff for billing webhook",
+        "LifecycleState": "Active",
+        "AggregateVersion": 3,
+        "WhySummaries": [
+          "[meeting:meet-42] Why: customer SLA requires zero double charge",
+          "[doc] Billing policy v2"
+        ],
+        "Rules": [
+          "Use idempotency key",
+          "Enforce backoff"
+        ],
+        "CornerCases": [
+          "Handle 429 retry-after"
+        ],
+        "RelatedEdges": [
+          {
+            "Direction": "upstream",
+            "EdgeType": "implements",
+            "PeerNodeID": "node-promise-1",
+            "PeerTitle": "Zero Double Charge",
+            "PeerState": "Active"
+          }
+        ],
+        "Gates": [
+          {
+            "GateDecisionID": "gate-1",
+            "GateID": "Gate2",
+            "State": "active"
+          }
+        ],
+        "MCPEndpoint": "http://127.0.0.1:8080/mcp",
+        "OutputFormat": "markdown",
+        "WorkBrief": "# /goal Billing Retry Spec\n\n- **BU**: `bu-alpha`\n- **Node**: `node-spec-101` (`spec`)\n- **Lifecycle State**: `Active`\n- **Aggregate Version**: `3`\n- **MCP Endpoint**: `http://127.0.0.1:8080/mcp`\n\n## Summary\nIdempotent retry backoff for billing webhook\n\n## Why\n- [meeting:meet-42] Why: customer SLA requires zero double charge\n- [doc] Billing policy v2\n\n## Rules\n- Use idempotency key\n- Enforce backoff\n\n## Corner Cases\n- Handle 429 retry-after\n\n## Related Edges\n- [upstream] `implements` -\u003e `node-promise-1` (Zero Double Charge, state=Active)\n\n## Gates\n- `Gate2` (`gate-1`): `active`\n",
+        "GeneratedAt": "2026-12-23T09:00:00Z"
+      }
+    },
+    {
+      "name": "cursor_json",
+      "profile": {
+        "UserID": "usr-alpha-builder",
+        "AgentType": "cursor",
+        "WorkspacePathTemplate": "~/workspace/{bu_id}",
+        "OutputFormat": "json",
+        "EnabledTools": [
+          "promise.read",
+          "goal.get_snapshot",
+          "spec.propose",
+          "goal.start",
+          "taskrun.submit_evidence",
+          "gate.request_approval"
+        ],
+        "CustomConfig": {},
+        "UpdatedAt": "2026-12-23T09:00:00Z"
+      },
+      "node": {
+        "NodeID": "node-spec-101",
+        "BUID": "bu-alpha",
+        "NodeType": "spec",
+        "LifecycleState": "Active",
+        "RiskTier": "",
+        "AggregateVersion": 3,
+        "Title": "Billing Retry Spec",
+        "Summary": "Idempotent retry backoff for billing webhook",
+        "OwnerUserID": "usr-alpha-builder",
+        "OwnerRole": "builder",
+        "ActivePayingCustomers": 0,
+        "VisibilityGroup": "",
+        "SpecDigest": "",
+        "CodeCommitSHA": "",
+        "TaskRunID": "",
+        "WhyRefs": [
+          {
+            "SourceType": "meeting",
+            "SnapshotCASDigest": "",
+            "SourceID": "meet-42",
+            "Summary": "Why: customer SLA requires zero double charge",
+            "CapturedAt": "0001-01-01T00:00:00Z"
+          },
+          {
+            "SourceType": "doc",
+            "SnapshotCASDigest": "",
+            "SourceID": "",
+            "Summary": "Billing policy v2",
+            "CapturedAt": "0001-01-01T00:00:00Z"
+          }
+        ],
+        "Rules": [
+          "Use idempotency key",
+          "Enforce backoff"
+        ],
+        "CornerCases": [
+          "Handle 429 retry-after"
+        ],
+        "StaleReason": "",
+        "LastEventSeq": 0,
+        "CreatedAt": "0001-01-01T00:00:00Z",
+        "UpdatedAt": "0001-01-01T00:00:00Z"
+      },
+      "edges": [
+        {
+          "Direction": "upstream",
+          "EdgeType": "implements",
+          "PeerNodeID": "node-promise-1",
+          "PeerTitle": "Zero Double Charge",
+          "PeerState": "Active"
+        }
+      ],
+      "gates": [
+        {
+          "GateDecisionID": "gate-1",
+          "GateID": "Gate2",
+          "State": "active"
+        }
+      ],
+      "mcp_endpoint": "http://127.0.0.1:8080/mcp",
+      "now": "2026-12-23T09:00:00Z",
+      "output": {
+        "AgentType": "cursor",
+        "ConfigFileName": ".cursor/mcp.json",
+        "ConfigSnippet": "{\n  \"mcpServers\": {\n    \"ai-sdlc-control-plane\": {\n      \"headers\": {\n        \"Authorization\": \"Bearer ${env:SDLC_AGENT_PAT}\"\n      },\n      \"url\": \"http://127.0.0.1:8080/mcp\"\n    }\n  }\n}",
+        "CommandTemplate": "cursor ~/'workspace/bu-alpha' # /goal bu://bu-alpha/nodes/node-spec-101",
+        "BUID": "bu-alpha",
+        "NodeID": "node-spec-101",
+        "NodeType": "spec",
+        "Title": "Billing Retry Spec",
+        "Summary": "Idempotent retry backoff for billing webhook",
+        "LifecycleState": "Active",
+        "AggregateVersion": 3,
+        "WhySummaries": [
+          "[meeting:meet-42] Why: customer SLA requires zero double charge",
+          "[doc] Billing policy v2"
+        ],
+        "Rules": [
+          "Use idempotency key",
+          "Enforce backoff"
+        ],
+        "CornerCases": [
+          "Handle 429 retry-after"
+        ],
+        "RelatedEdges": [
+          {
+            "Direction": "upstream",
+            "EdgeType": "implements",
+            "PeerNodeID": "node-promise-1",
+            "PeerTitle": "Zero Double Charge",
+            "PeerState": "Active"
+          }
+        ],
+        "Gates": [
+          {
+            "GateDecisionID": "gate-1",
+            "GateID": "Gate2",
+            "State": "active"
+          }
+        ],
+        "MCPEndpoint": "http://127.0.0.1:8080/mcp",
+        "OutputFormat": "json",
+        "WorkBrief": "{\n  \"aggregate_version\": 3,\n  \"bu_id\": \"bu-alpha\",\n  \"corner_cases\": [\n    \"Handle 429 retry-after\"\n  ],\n  \"gates\": [\n    {\n      \"GateDecisionID\": \"gate-1\",\n      \"GateID\": \"Gate2\",\n      \"State\": \"active\"\n    }\n  ],\n  \"lifecycle_state\": \"Active\",\n  \"mcp_endpoint\": \"http://127.0.0.1:8080/mcp\",\n  \"node_id\": \"node-spec-101\",\n  \"node_type\": \"spec\",\n  \"related_edges\": [\n    {\n      \"Direction\": \"upstream\",\n      \"EdgeType\": \"implements\",\n      \"PeerNodeID\": \"node-promise-1\",\n      \"PeerTitle\": \"Zero Double Charge\",\n      \"PeerState\": \"Active\"\n    }\n  ],\n  \"rules\": [\n    \"Use idempotency key\",\n    \"Enforce backoff\"\n  ],\n  \"summary\": \"Idempotent retry backoff for billing webhook\",\n  \"title\": \"Billing Retry Spec\",\n  \"why_summaries\": [\n    \"[meeting:meet-42] Why: customer SLA requires zero double charge\",\n    \"[doc] Billing policy v2\"\n  ]\n}",
+        "GeneratedAt": "2026-12-23T09:00:00Z"
+      }
+    },
+    {
+      "name": "custom_mcp_markdown",
+      "profile": {
+        "UserID": "usr-alpha-builder",
+        "AgentType": "custom_mcp",
+        "WorkspacePathTemplate": "~/workspace/{bu_id}",
+        "OutputFormat": "markdown",
+        "EnabledTools": [
+          "promise.read",
+          "goal.get_snapshot",
+          "spec.propose",
+          "goal.start",
+          "taskrun.submit_evidence",
+          "gate.request_approval"
+        ],
+        "CustomConfig": {},
+        "UpdatedAt": "2026-12-23T09:00:00Z"
+      },
+      "node": {
+        "NodeID": "node-spec-101",
+        "BUID": "bu-alpha",
+        "NodeType": "spec",
+        "LifecycleState": "Active",
+        "RiskTier": "",
+        "AggregateVersion": 3,
+        "Title": "Billing Retry Spec",
+        "Summary": "Idempotent retry backoff for billing webhook",
+        "OwnerUserID": "usr-alpha-builder",
+        "OwnerRole": "builder",
+        "ActivePayingCustomers": 0,
+        "VisibilityGroup": "",
+        "SpecDigest": "",
+        "CodeCommitSHA": "",
+        "TaskRunID": "",
+        "WhyRefs": [
+          {
+            "SourceType": "meeting",
+            "SnapshotCASDigest": "",
+            "SourceID": "meet-42",
+            "Summary": "Why: customer SLA requires zero double charge",
+            "CapturedAt": "0001-01-01T00:00:00Z"
+          },
+          {
+            "SourceType": "doc",
+            "SnapshotCASDigest": "",
+            "SourceID": "",
+            "Summary": "Billing policy v2",
+            "CapturedAt": "0001-01-01T00:00:00Z"
+          }
+        ],
+        "Rules": [
+          "Use idempotency key",
+          "Enforce backoff"
+        ],
+        "CornerCases": [
+          "Handle 429 retry-after"
+        ],
+        "StaleReason": "",
+        "LastEventSeq": 0,
+        "CreatedAt": "0001-01-01T00:00:00Z",
+        "UpdatedAt": "0001-01-01T00:00:00Z"
+      },
+      "edges": [
+        {
+          "Direction": "upstream",
+          "EdgeType": "implements",
+          "PeerNodeID": "node-promise-1",
+          "PeerTitle": "Zero Double Charge",
+          "PeerState": "Active"
+        }
+      ],
+      "gates": [
+        {
+          "GateDecisionID": "gate-1",
+          "GateID": "Gate2",
+          "State": "active"
+        }
+      ],
+      "mcp_endpoint": "http://127.0.0.1:8080/mcp",
+      "now": "2026-12-23T09:00:00Z",
+      "output": {
+        "AgentType": "custom_mcp",
+        "ConfigFileName": "mcp-client-config.json",
+        "ConfigSnippet": "{\n  \"auth\": {\n    \"env\": \"SDLC_AGENT_PAT\",\n    \"type\": \"bearer\"\n  },\n  \"enabled_tools\": [\n    \"promise.read\",\n    \"goal.get_snapshot\",\n    \"spec.propose\",\n    \"goal.start\",\n    \"taskrun.submit_evidence\",\n    \"gate.request_approval\"\n  ],\n  \"endpoint\": \"http://127.0.0.1:8080/mcp\",\n  \"transport\": \"streamable-http\"\n}",
+        "CommandTemplate": "mcp-client --endpoint http://127.0.0.1:8080/mcp --tool goal.get_snapshot --bu bu-alpha --node node-spec-101",
+        "BUID": "bu-alpha",
+        "NodeID": "node-spec-101",
+        "NodeType": "spec",
+        "Title": "Billing Retry Spec",
+        "Summary": "Idempotent retry backoff for billing webhook",
+        "LifecycleState": "Active",
+        "AggregateVersion": 3,
+        "WhySummaries": [
+          "[meeting:meet-42] Why: customer SLA requires zero double charge",
+          "[doc] Billing policy v2"
+        ],
+        "Rules": [
+          "Use idempotency key",
+          "Enforce backoff"
+        ],
+        "CornerCases": [
+          "Handle 429 retry-after"
+        ],
+        "RelatedEdges": [
+          {
+            "Direction": "upstream",
+            "EdgeType": "implements",
+            "PeerNodeID": "node-promise-1",
+            "PeerTitle": "Zero Double Charge",
+            "PeerState": "Active"
+          }
+        ],
+        "Gates": [
+          {
+            "GateDecisionID": "gate-1",
+            "GateID": "Gate2",
+            "State": "active"
+          }
+        ],
+        "MCPEndpoint": "http://127.0.0.1:8080/mcp",
+        "OutputFormat": "markdown",
+        "WorkBrief": "# /goal Billing Retry Spec\n\n- **BU**: `bu-alpha`\n- **Node**: `node-spec-101` (`spec`)\n- **Lifecycle State**: `Active`\n- **Aggregate Version**: `3`\n- **MCP Endpoint**: `http://127.0.0.1:8080/mcp`\n\n## Summary\nIdempotent retry backoff for billing webhook\n\n## Why\n- [meeting:meet-42] Why: customer SLA requires zero double charge\n- [doc] Billing policy v2\n\n## Rules\n- Use idempotency key\n- Enforce backoff\n\n## Corner Cases\n- Handle 429 retry-after\n\n## Related Edges\n- [upstream] `implements` -\u003e `node-promise-1` (Zero Double Charge, state=Active)\n\n## Gates\n- `Gate2` (`gate-1`): `active`\n",
+        "GeneratedAt": "2026-12-23T09:00:00Z"
+      }
+    },
+    {
+      "name": "custom_mcp_json",
+      "profile": {
+        "UserID": "usr-alpha-builder",
+        "AgentType": "custom_mcp",
+        "WorkspacePathTemplate": "~/workspace/{bu_id}",
+        "OutputFormat": "json",
+        "EnabledTools": [
+          "promise.read",
+          "goal.get_snapshot",
+          "spec.propose",
+          "goal.start",
+          "taskrun.submit_evidence",
+          "gate.request_approval"
+        ],
+        "CustomConfig": {},
+        "UpdatedAt": "2026-12-23T09:00:00Z"
+      },
+      "node": {
+        "NodeID": "node-spec-101",
+        "BUID": "bu-alpha",
+        "NodeType": "spec",
+        "LifecycleState": "Active",
+        "RiskTier": "",
+        "AggregateVersion": 3,
+        "Title": "Billing Retry Spec",
+        "Summary": "Idempotent retry backoff for billing webhook",
+        "OwnerUserID": "usr-alpha-builder",
+        "OwnerRole": "builder",
+        "ActivePayingCustomers": 0,
+        "VisibilityGroup": "",
+        "SpecDigest": "",
+        "CodeCommitSHA": "",
+        "TaskRunID": "",
+        "WhyRefs": [
+          {
+            "SourceType": "meeting",
+            "SnapshotCASDigest": "",
+            "SourceID": "meet-42",
+            "Summary": "Why: customer SLA requires zero double charge",
+            "CapturedAt": "0001-01-01T00:00:00Z"
+          },
+          {
+            "SourceType": "doc",
+            "SnapshotCASDigest": "",
+            "SourceID": "",
+            "Summary": "Billing policy v2",
+            "CapturedAt": "0001-01-01T00:00:00Z"
+          }
+        ],
+        "Rules": [
+          "Use idempotency key",
+          "Enforce backoff"
+        ],
+        "CornerCases": [
+          "Handle 429 retry-after"
+        ],
+        "StaleReason": "",
+        "LastEventSeq": 0,
+        "CreatedAt": "0001-01-01T00:00:00Z",
+        "UpdatedAt": "0001-01-01T00:00:00Z"
+      },
+      "edges": [
+        {
+          "Direction": "upstream",
+          "EdgeType": "implements",
+          "PeerNodeID": "node-promise-1",
+          "PeerTitle": "Zero Double Charge",
+          "PeerState": "Active"
+        }
+      ],
+      "gates": [
+        {
+          "GateDecisionID": "gate-1",
+          "GateID": "Gate2",
+          "State": "active"
+        }
+      ],
+      "mcp_endpoint": "http://127.0.0.1:8080/mcp",
+      "now": "2026-12-23T09:00:00Z",
+      "output": {
+        "AgentType": "custom_mcp",
+        "ConfigFileName": "mcp-client-config.json",
+        "ConfigSnippet": "{\n  \"auth\": {\n    \"env\": \"SDLC_AGENT_PAT\",\n    \"type\": \"bearer\"\n  },\n  \"enabled_tools\": [\n    \"promise.read\",\n    \"goal.get_snapshot\",\n    \"spec.propose\",\n    \"goal.start\",\n    \"taskrun.submit_evidence\",\n    \"gate.request_approval\"\n  ],\n  \"endpoint\": \"http://127.0.0.1:8080/mcp\",\n  \"transport\": \"streamable-http\"\n}",
+        "CommandTemplate": "mcp-client --endpoint http://127.0.0.1:8080/mcp --tool goal.get_snapshot --bu bu-alpha --node node-spec-101",
+        "BUID": "bu-alpha",
+        "NodeID": "node-spec-101",
+        "NodeType": "spec",
+        "Title": "Billing Retry Spec",
+        "Summary": "Idempotent retry backoff for billing webhook",
+        "LifecycleState": "Active",
+        "AggregateVersion": 3,
+        "WhySummaries": [
+          "[meeting:meet-42] Why: customer SLA requires zero double charge",
+          "[doc] Billing policy v2"
+        ],
+        "Rules": [
+          "Use idempotency key",
+          "Enforce backoff"
+        ],
+        "CornerCases": [
+          "Handle 429 retry-after"
+        ],
+        "RelatedEdges": [
+          {
+            "Direction": "upstream",
+            "EdgeType": "implements",
+            "PeerNodeID": "node-promise-1",
+            "PeerTitle": "Zero Double Charge",
+            "PeerState": "Active"
+          }
+        ],
+        "Gates": [
+          {
+            "GateDecisionID": "gate-1",
+            "GateID": "Gate2",
+            "State": "active"
+          }
+        ],
+        "MCPEndpoint": "http://127.0.0.1:8080/mcp",
+        "OutputFormat": "json",
+        "WorkBrief": "{\n  \"aggregate_version\": 3,\n  \"bu_id\": \"bu-alpha\",\n  \"corner_cases\": [\n    \"Handle 429 retry-after\"\n  ],\n  \"gates\": [\n    {\n      \"GateDecisionID\": \"gate-1\",\n      \"GateID\": \"Gate2\",\n      \"State\": \"active\"\n    }\n  ],\n  \"lifecycle_state\": \"Active\",\n  \"mcp_endpoint\": \"http://127.0.0.1:8080/mcp\",\n  \"node_id\": \"node-spec-101\",\n  \"node_type\": \"spec\",\n  \"related_edges\": [\n    {\n      \"Direction\": \"upstream\",\n      \"EdgeType\": \"implements\",\n      \"PeerNodeID\": \"node-promise-1\",\n      \"PeerTitle\": \"Zero Double Charge\",\n      \"PeerState\": \"Active\"\n    }\n  ],\n  \"rules\": [\n    \"Use idempotency key\",\n    \"Enforce backoff\"\n  ],\n  \"summary\": \"Idempotent retry backoff for billing webhook\",\n  \"title\": \"Billing Retry Spec\",\n  \"why_summaries\": [\n    \"[meeting:meet-42] Why: customer SLA requires zero double charge\",\n    \"[doc] Billing policy v2\"\n  ]\n}",
+        "GeneratedAt": "2026-12-23T09:00:00Z"
+      }
+    },
+    {
+      "name": "cursor_quoted_default_endpoint",
+      "profile": {
+        "UserID": "usr-alpha-builder",
+        "AgentType": "cursor",
+        "WorkspacePathTemplate": "~/my workspace/team's repo/{bu_id}",
+        "OutputFormat": "markdown",
+        "EnabledTools": [
+          "promise.read",
+          "goal.get_snapshot",
+          "spec.propose",
+          "goal.start",
+          "taskrun.submit_evidence",
+          "gate.request_approval"
+        ],
+        "CustomConfig": {},
+        "UpdatedAt": "2026-12-23T09:00:00Z"
+      },
+      "node": {
+        "NodeID": "node-spec-101",
+        "BUID": "bu-alpha",
+        "NodeType": "spec",
+        "LifecycleState": "Active",
+        "RiskTier": "",
+        "AggregateVersion": 3,
+        "Title": "Billing Retry Spec",
+        "Summary": "Idempotent retry backoff for billing webhook",
+        "OwnerUserID": "usr-alpha-builder",
+        "OwnerRole": "builder",
+        "ActivePayingCustomers": 0,
+        "VisibilityGroup": "",
+        "SpecDigest": "",
+        "CodeCommitSHA": "",
+        "TaskRunID": "",
+        "WhyRefs": [
+          {
+            "SourceType": "meeting",
+            "SnapshotCASDigest": "",
+            "SourceID": "meet-42",
+            "Summary": "Why: customer SLA requires zero double charge",
+            "CapturedAt": "0001-01-01T00:00:00Z"
+          },
+          {
+            "SourceType": "doc",
+            "SnapshotCASDigest": "",
+            "SourceID": "",
+            "Summary": "Billing policy v2",
+            "CapturedAt": "0001-01-01T00:00:00Z"
+          }
+        ],
+        "Rules": [
+          "Use idempotency key",
+          "Enforce backoff"
+        ],
+        "CornerCases": [
+          "Handle 429 retry-after"
+        ],
+        "StaleReason": "",
+        "LastEventSeq": 0,
+        "CreatedAt": "0001-01-01T00:00:00Z",
+        "UpdatedAt": "0001-01-01T00:00:00Z"
+      },
+      "edges": null,
+      "gates": null,
+      "mcp_endpoint": "",
+      "now": "2026-12-23T09:00:00Z",
+      "output": {
+        "AgentType": "cursor",
+        "ConfigFileName": ".cursor/mcp.json",
+        "ConfigSnippet": "{\n  \"mcpServers\": {\n    \"ai-sdlc-control-plane\": {\n      \"headers\": {\n        \"Authorization\": \"Bearer ${env:SDLC_AGENT_PAT}\"\n      },\n      \"url\": \"http://localhost:8080/mcp\"\n    }\n  }\n}",
+        "CommandTemplate": "cursor ~/'my workspace/team'\"'\"'s repo/bu-alpha' # /goal bu://bu-alpha/nodes/node-spec-101",
+        "BUID": "bu-alpha",
+        "NodeID": "node-spec-101",
+        "NodeType": "spec",
+        "Title": "Billing Retry Spec",
+        "Summary": "Idempotent retry backoff for billing webhook",
+        "LifecycleState": "Active",
+        "AggregateVersion": 3,
+        "WhySummaries": [
+          "[meeting:meet-42] Why: customer SLA requires zero double charge",
+          "[doc] Billing policy v2"
+        ],
+        "Rules": [
+          "Use idempotency key",
+          "Enforce backoff"
+        ],
+        "CornerCases": [
+          "Handle 429 retry-after"
+        ],
+        "RelatedEdges": [],
+        "Gates": [],
+        "MCPEndpoint": "http://localhost:8080/mcp",
+        "OutputFormat": "markdown",
+        "WorkBrief": "# /goal Billing Retry Spec\n\n- **BU**: `bu-alpha`\n- **Node**: `node-spec-101` (`spec`)\n- **Lifecycle State**: `Active`\n- **Aggregate Version**: `3`\n- **MCP Endpoint**: `http://localhost:8080/mcp`\n\n## Summary\nIdempotent retry backoff for billing webhook\n\n## Why\n- [meeting:meet-42] Why: customer SLA requires zero double charge\n- [doc] Billing policy v2\n\n## Rules\n- Use idempotency key\n- Enforce backoff\n\n## Corner Cases\n- Handle 429 retry-after\n\n## Related Edges\n- (none)\n\n## Gates\n- (none)\n",
+        "GeneratedAt": "2026-12-23T09:00:00Z"
+      }
+    },
+    {
+      "name": "custom_mcp_subset_tools_empty_node",
+      "profile": {
+        "UserID": "usr-beta-seller",
+        "AgentType": "custom_mcp",
+        "WorkspacePathTemplate": "",
+        "OutputFormat": "markdown",
+        "EnabledTools": [
+          "promise.read",
+          "goal.get_snapshot"
+        ],
+        "CustomConfig": {},
+        "UpdatedAt": "2026-12-23T09:00:00Z"
+      },
+      "node": {
+        "NodeID": "node-feature-002",
+        "BUID": "bu-beta",
+        "NodeType": "feature",
+        "LifecycleState": "Proposed",
+        "RiskTier": "",
+        "AggregateVersion": 1,
+        "Title": "Empty Collections Node",
+        "Summary": "Node with nil slices",
+        "OwnerUserID": "usr-beta-seller",
+        "OwnerRole": "seller",
+        "ActivePayingCustomers": 0,
+        "VisibilityGroup": "",
+        "SpecDigest": "",
+        "CodeCommitSHA": "",
+        "TaskRunID": "",
+        "WhyRefs": null,
+        "Rules": null,
+        "CornerCases": null,
+        "StaleReason": "",
+        "LastEventSeq": 0,
+        "CreatedAt": "0001-01-01T00:00:00Z",
+        "UpdatedAt": "0001-01-01T00:00:00Z"
+      },
+      "edges": null,
+      "gates": null,
+      "mcp_endpoint": "https://mcp.example.com/v1",
+      "now": "2026-12-23T09:00:00Z",
+      "output": {
+        "AgentType": "custom_mcp",
+        "ConfigFileName": "mcp-client-config.json",
+        "ConfigSnippet": "{\n  \"auth\": {\n    \"env\": \"SDLC_AGENT_PAT\",\n    \"type\": \"bearer\"\n  },\n  \"enabled_tools\": [\n    \"promise.read\",\n    \"goal.get_snapshot\"\n  ],\n  \"endpoint\": \"https://mcp.example.com/v1\",\n  \"transport\": \"streamable-http\"\n}",
+        "CommandTemplate": "mcp-client --endpoint https://mcp.example.com/v1 --tool goal.get_snapshot --bu bu-beta --node node-feature-002",
+        "BUID": "bu-beta",
+        "NodeID": "node-feature-002",
+        "NodeType": "feature",
+        "Title": "Empty Collections Node",
+        "Summary": "Node with nil slices",
+        "LifecycleState": "Proposed",
+        "AggregateVersion": 1,
+        "WhySummaries": [],
+        "Rules": [],
+        "CornerCases": [],
+        "RelatedEdges": [],
+        "Gates": [],
+        "MCPEndpoint": "https://mcp.example.com/v1",
+        "OutputFormat": "markdown",
+        "WorkBrief": "# /goal Empty Collections Node\n\n- **BU**: `bu-beta`\n- **Node**: `node-feature-002` (`feature`)\n- **Lifecycle State**: `Proposed`\n- **Aggregate Version**: `1`\n- **MCP Endpoint**: `https://mcp.example.com/v1`\n\n## Summary\nNode with nil slices\n\n## Why\n- (none)\n\n## Rules\n- (none)\n\n## Corner Cases\n- (none)\n\n## Related Edges\n- (none)\n\n## Gates\n- (none)\n",
+        "GeneratedAt": "2026-12-23T09:00:00Z"
+      }
+    }
+  ]
+}

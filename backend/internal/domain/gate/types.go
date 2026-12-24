@@ -110,6 +110,8 @@ type PolicyRule struct {
 	RequiredRoles        []identity.Role
 	MandatoryRoles       []identity.Role
 	RequiredBindings     []string
+	BindingKinds         map[string]BindingKind
+	AllowedTargetTypes   []string
 	MinApprovers         int
 	ForbidAuthorApproval bool
 	Expiry               time.Duration

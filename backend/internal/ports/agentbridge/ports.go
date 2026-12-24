@@ -38,3 +38,46 @@ type ProfileStore interface {
 type HandoffRenderer interface {
 	Render(profile agent.Profile, node auditstore.DecisionNodeView, edges []agent.EdgeSummary, gates []agent.GateStatusSummary, mcpEndpoint string, now time.Time) (agent.HandoffPackage, error)
 }
+
+// TaskRunSnapshot captures the started metadata and current aggregate version of a task_run.
+type TaskRunSnapshot struct {
+	TaskRunID       string
+	BUID            string
+	NodeID          string
+	NodeVersion     int64
+	Gate2DecisionID string
+	OwnerUserID     string
+	ActorUserID     string
+	LeaseExpiresAt  time.Time
+	StartedAt       time.Time
+	CurrentVersion  int64
+}
+
+// TaskRunStartInput captures the parameters to record a GoalTaskRunStarted event.
+type TaskRunStartInput struct {
+	EventID       string
+	CorrelationID string
+	Actor         identity.Actor
+	Snapshot      TaskRunSnapshot
+	RawPayload    []byte
+}
+
+// TaskRunEvidenceInput captures the parameters to append a TaskRunEvidenceSubmitted event.
+type TaskRunEvidenceInput struct {
+	EventID         string
+	BUID            string
+	TaskRunID       string
+	ExpectedVersion int64
+	OccurredAt      time.Time
+	Actor           identity.Actor
+	CorrelationID   string
+	RawPayload      []byte
+}
+
+// TaskRunStore abstracts task_run event-stream lookup and lifecycle appends.
+type TaskRunStore interface {
+	FindStartedTaskRun(ctx context.Context, taskRunID string) (TaskRunSnapshot, bool, error)
+	LoadTaskRunAtVersion(ctx context.Context, buID, taskRunID string, expectedVersion int64) (TaskRunSnapshot, error)
+	AppendStarted(ctx context.Context, in TaskRunStartInput) (int64, error)
+	AppendEvidence(ctx context.Context, in TaskRunEvidenceInput) (int64, error)
+}
