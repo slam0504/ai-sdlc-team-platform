@@ -84,9 +84,13 @@ Plan-Audit-Status: reviewed
 | **p7a** | M7 Stage A | `feat/simplify-flexibility-refactor-p7a-frontend` | p1（與 p2 平行） | 同上 | `frontend/src/**`、`frontend/e2e/**` |
 | **p3** | M3（高風險） | `feat/simplify-flexibility-refactor-p3-authz-httpapi` | p2 | 整合者於 p2 合併後更新 base tag | `backend/internal/adapters/authz/**`、`backend/internal/adapters/httpapi/**`（非既有斷言）、`backend/internal/adapters/mcp/**` |
 | **p4** | M4（高風險） | `feat/simplify-flexibility-refactor-p4-postgres-split` | p2（與 p3 平行） | 同上 | `backend/internal/adapters/postgres/**`（非既有斷言） |
-| **p5** | M5 | `feat/simplify-flexibility-refactor-p5-gate-agentbridge` | p2（與 p3/p4 平行） | 同上（`stale_propagator.go` 於 p1 拆出後僅 p5 改接） | `backend/internal/application/gate/**`、`backend/internal/application/agentbridge/**`、`backend/internal/application/decision/stale_propagator.go`、`backend/cmd/server/**` |
+| **p5** | M5 | `feat/simplify-flexibility-refactor-p5-gate-agentbridge` | p2、p3（R2 調整：整合者決議於本階段統一 `WhyRef` JSON DTO） | 同上（`stale_propagator.go` 於 p1 拆出後僅 p5 改接；`decision_dto.go` 於 p3 合併後僅改接 `txkit.WhyRefDTO`） | `backend/internal/application/gate/**`、`backend/internal/application/agentbridge/**`、`backend/internal/application/decision/stale_propagator.go`、`backend/internal/application/txkit/whyref.go`、`backend/internal/application/txkit/whyref_test.go`、`backend/internal/adapters/httpapi/decision_dto.go`（僅改接 `txkit.WhyRefDTO`）、`backend/cmd/server/**` |
 | **p6** | M6 | `feat/simplify-flexibility-refactor-p6-test-slim` | p3, p4, p5 | 整合者於 T2 全合併後更新 base tag | `backend/**/*_test.go`、`backend/internal/testutil/**`、`backend/internal/adapters/platform/runtime.go`（僅刪 7 個薄轉發）、`backend/internal/adapters/oidc/**`（僅換薄轉發呼叫） |
 | **p7b** | M7 Stage B | `feat/simplify-flexibility-refactor-p7b-report` | p6, p7a | 整合者於 T3 合併後更新 base tag | `docs/simplify-flexibility-refactor-report.md` |
+
+> **M5 R2 整合者邊界決議（對應 `review-p5-r1.md` 與 `audit-m5-r1.md`）**：
+> 1. **WhyRef 單一 JSON DTO**：新增 `backend/internal/application/txkit/whyref.go`（`WhyRefDTO`、`ToDomainWhyRefs`、`FromDomainWhyRefs`）與等價單測，由 `application/agentbridge`（`type WhyRefInput = txkit.WhyRefDTO`）與 `adapters/httpapi/decision_dto.go`（`type whyRefDTO = txkit.WhyRefDTO`）共用；`domain/decision.WhyReference` 維持純淨零 JSON tag。
+> 2. **Gate Bindings Port 邊界契約**：`domain/gate` 維持純淨型別化 `[]gate.BindingEntry`（不引入 `encoding/json`）；`ports/auditstore.GateDecisionView.Bindings` 維持 `map[string]any` 以相容 PostgreSQL JSONB、REST 回應、既有 `agentbridge/service_test.go` 與 M1 `memstores_test.go`，由 `application/gate/events_mapper.go` 集中負責唯一 Port 邊界轉換並補齊 round-trip 與無效型別拒絕單元測試。
 
 ## 完整驗證指令（`<驗證指令>`）
 
