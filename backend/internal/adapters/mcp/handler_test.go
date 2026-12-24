@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	pgxdb "github.com/slam0504/go-ddd-adapters/ports/database/pgx"
 	"github.com/slam0504/go-ddd-core/pkg/idgen"
 
 	adapteragent "github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/agentbridge"
@@ -30,7 +31,7 @@ func TestMCPHandler_AuthMiddlewareEnforcesPATOnlyAndRejectsPlatformAdmin(t *test
 	pool := testutil.NewTestDB(t)
 	ctx := context.Background()
 
-	txMgr := platform.NewTxManager(pool)
+	txMgr := pgxdb.NewTxManager(pool)
 	es := postgres.NewEventStore(pool)
 	idem := postgres.NewIdempotencyStore(pool)
 	decRepo := postgres.NewDecisionRepository(pool)

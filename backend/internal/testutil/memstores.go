@@ -189,6 +189,23 @@ func (m *MemEventStore) Events() []auditstore.EventEnvelope {
 	return cloneEventEnvelopes(m.events)
 }
 
+// SeedEvents pre-populates event history (e.g. aggregate events for author resolution tests).
+func (m *MemEventStore) SeedEvents(events ...auditstore.EventEnvelope) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, ev := range events {
+		if ev.EventSeq <= m.seq {
+			m.seq++
+			if ev.EventSeq == 0 {
+				ev.EventSeq = m.seq
+			}
+		} else {
+			m.seq = ev.EventSeq
+		}
+		m.events = append(m.events, cloneEventEnvelope(ev))
+	}
+}
+
 // MemIdemStore is a thread-safe in-memory auditstore.IdempotencyStore.
 type MemIdemStore struct {
 	mu   sync.Mutex

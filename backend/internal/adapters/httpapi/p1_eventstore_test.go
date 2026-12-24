@@ -6,90 +6,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/slam0504/go-ddd-core/pkg/idgen"
 
-	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/httpapi"
-	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/platform"
-	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/postgres"
-	appdecision "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/decision"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/identity"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/testutil"
+	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/testutil/httpharness"
 )
-
-type headerPrincipalResolver struct{}
-
-func (headerPrincipalResolver) ResolvePrincipal(r *http.Request) (identity.Principal, error) {
-	raw := r.Header.Get("X-Test-Principal")
-	if raw == "" {
-		return identity.Principal{}, fmt.Errorf("missing test principal")
-	}
-	var p identity.Principal
-	if err := json.Unmarshal([]byte(raw), &p); err != nil {
-		return identity.Principal{}, err
-	}
-	return p, nil
-}
-
-func setupP1TestServer(t *testing.T) (*pgxpool.Pool, *httptest.Server) {
-	t.Helper()
-	pool := testutil.NewTestDB(t)
-	txMgr := platform.NewTxManager(pool)
-	es := postgres.NewEventStore(pool)
-	idem := postgres.NewIdempotencyStore(pool)
-	repo := postgres.NewDecisionRepository(pool)
-	svc := appdecision.NewService(txMgr, es, repo, platform.NewULIDGenerator(), idgen.UUIDv4())
-	handler := httpapi.NewDecisionHandler(svc, idem, headerPrincipalResolver{})
-	mux := http.NewServeMux()
-	handler.RegisterRoutes(mux)
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-	return pool, srv
-}
-
-func doJSONRequest(t *testing.T, method, url string, principal identity.Principal, headers map[string]string, body any) (int, http.Header, []byte) {
-	t.Helper()
-	var reader io.Reader
-	if body != nil {
-		b, err := json.Marshal(body)
-		if err != nil {
-			t.Fatalf("marshal request body: %v", err)
-		}
-		reader = bytes.NewReader(b)
-	}
-	req, err := http.NewRequest(method, url, reader)
-	if err != nil {
-		t.Fatalf("new request: %v", err)
-	}
-	pBytes, err := json.Marshal(principal)
-	if err != nil {
-		t.Fatalf("marshal principal: %v", err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Test-Principal", string(pBytes))
-	for k, v := range headers {
-		req.Header.Set(k, v)
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatalf("do request %s %s: %v", method, url, err)
-	}
-	defer resp.Body.Close()
-	respBytes, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatalf("read response body: %v", err)
-	}
-	return resp.StatusCode, resp.Header, respBytes
-}
 
 func TestS1MVP_S02_1_EventStoreHashChainAndImmutability(t *testing.T) {
 	if err := testutil.RecordDataSource(
@@ -101,7 +29,8 @@ func TestS1MVP_S02_1_EventStoreHashChainAndImmutability(t *testing.T) {
 		t.Fatalf("record data source: %v", err)
 	}
 
-	pool, srv := setupP1TestServer(t)
+	env := httpharness.SetupDecisionServer(t)
+	pool, srv := env.Pool, env.Srv
 	principal := identity.Principal{
 		UserID:      "u-builder-1",
 		Email:       "builder1@example.com",
@@ -112,7 +41,7 @@ func TestS1MVP_S02_1_EventStoreHashChainAndImmutability(t *testing.T) {
 	}
 
 	// 1. Create DecisionNode
-	status, hdr, body := doJSONRequest(
+	status, hdr, body := httpharness.DoJSON(
 		t,
 		http.MethodPost,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes",
@@ -148,7 +77,7 @@ func TestS1MVP_S02_1_EventStoreHashChainAndImmutability(t *testing.T) {
 	}
 
 	// 2. Revise DecisionNode
-	status, hdr, body = doJSONRequest(
+	status, hdr, body = httpharness.DoJSON(
 		t,
 		http.MethodPatch,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+nodeID,
@@ -171,7 +100,7 @@ func TestS1MVP_S02_1_EventStoreHashChainAndImmutability(t *testing.T) {
 	}
 
 	// 3. Verify 14-field events and gapless audit_chain_head
-	status, _, evBody := doJSONRequest(
+	status, _, evBody := httpharness.DoJSON(
 		t,
 		http.MethodGet,
 		srv.URL+"/api/v1/audit/events?bu_id=bu-alpha",
@@ -231,7 +160,7 @@ func TestS1MVP_S02_1_EventStoreHashChainAndImmutability(t *testing.T) {
 	}
 
 	// 4. VerifyHashChain endpoint
-	status, _, verifyBody := doJSONRequest(t, http.MethodGet, srv.URL+"/api/v1/audit/verify-chain", principal, nil, nil)
+	status, _, verifyBody := httpharness.DoJSON(t, http.MethodGet, srv.URL+"/api/v1/audit/verify-chain", principal, nil, nil)
 	if status != http.StatusOK {
 		t.Fatalf("verify-chain status = %d, want 200, body=%s", status, string(verifyBody))
 	}
@@ -280,7 +209,8 @@ func TestS1MVP_S02_2_OptimisticLockConflict409AndIdempotency(t *testing.T) {
 		t.Fatalf("record data source: %v", err)
 	}
 
-	pool, srv := setupP1TestServer(t)
+	env := httpharness.SetupDecisionServer(t)
+	pool, srv := env.Pool, env.Srv
 	principal := identity.Principal{
 		UserID:      "u-builder-1",
 		Email:       "builder1@example.com",
@@ -291,7 +221,7 @@ func TestS1MVP_S02_2_OptimisticLockConflict409AndIdempotency(t *testing.T) {
 	}
 
 	// 1. Create node (v1)
-	status, _, body := doJSONRequest(
+	status, _, body := httpharness.DoJSON(
 		t,
 		http.MethodPost,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes",
@@ -332,7 +262,7 @@ func TestS1MVP_S02_2_OptimisticLockConflict409AndIdempotency(t *testing.T) {
 		go func(idx int) {
 			defer wg.Done()
 			<-start
-			st, hdr, respBody := doJSONRequest(
+			st, hdr, respBody := httpharness.DoJSON(
 				t,
 				http.MethodPatch,
 				srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+nodeID,
@@ -402,7 +332,7 @@ func TestS1MVP_S02_2_OptimisticLockConflict409AndIdempotency(t *testing.T) {
 		"title":   "Idempotent Title A",
 		"summary": "Idempotent Summary A",
 	}
-	st1, _, body1 := doJSONRequest(
+	st1, _, body1 := httpharness.DoJSON(
 		t,
 		http.MethodPatch,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+nodeID,
@@ -417,7 +347,7 @@ func TestS1MVP_S02_2_OptimisticLockConflict409AndIdempotency(t *testing.T) {
 		t.Fatalf("first idempotent patch status = %d, want 200, body=%s", st1, string(body1))
 	}
 
-	st2, _, body2 := doJSONRequest(
+	st2, _, body2 := httpharness.DoJSON(
 		t,
 		http.MethodPatch,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+nodeID,
@@ -433,7 +363,7 @@ func TestS1MVP_S02_2_OptimisticLockConflict409AndIdempotency(t *testing.T) {
 		t.Fatalf("idempotent replay mismatch: st2=%d body2=%s vs body1=%s", st2, string(body2), string(body1))
 	}
 
-	st3, hdr3, body3 := doJSONRequest(
+	st3, hdr3, body3 := httpharness.DoJSON(
 		t,
 		http.MethodPatch,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+nodeID,
@@ -453,7 +383,7 @@ func TestS1MVP_S02_2_OptimisticLockConflict409AndIdempotency(t *testing.T) {
 	}
 
 	// Verify 422 conflict did NOT overwrite the stored idempotency record
-	st4, _, body4 := doJSONRequest(
+	st4, _, body4 := httpharness.DoJSON(
 		t,
 		http.MethodPatch,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+nodeID,
@@ -486,7 +416,8 @@ func TestS1MVP_S02_3_InvalidHeadersNodeTypeAndTerminalResurrection(t *testing.T)
 		t.Fatalf("record data source: %v", err)
 	}
 
-	pool, srv := setupP1TestServer(t)
+	env := httpharness.SetupDecisionServer(t)
+	pool, srv := env.Pool, env.Srv
 	principal := identity.Principal{
 		UserID:      "u-seller-builder-1",
 		Email:       "sb1@example.com",
@@ -506,7 +437,7 @@ func TestS1MVP_S02_3_InvalidHeadersNodeTypeAndTerminalResurrection(t *testing.T)
 	}
 
 	// 1. Missing If-Match -> 400
-	st, hdr, body := doJSONRequest(
+	st, hdr, body := httpharness.DoJSON(
 		t,
 		http.MethodPost,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes",
@@ -522,7 +453,7 @@ func TestS1MVP_S02_3_InvalidHeadersNodeTypeAndTerminalResurrection(t *testing.T)
 	}
 
 	// 2. Wildcard If-Match: "*" -> 400
-	st, hdr, body = doJSONRequest(
+	st, hdr, body = httpharness.DoJSON(
 		t,
 		http.MethodPost,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes",
@@ -539,7 +470,7 @@ func TestS1MVP_S02_3_InvalidHeadersNodeTypeAndTerminalResurrection(t *testing.T)
 	}
 
 	// 3. Invalid node_type -> 400 or 422
-	st, hdr, body = doJSONRequest(
+	st, hdr, body = httpharness.DoJSON(
 		t,
 		http.MethodPost,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes",
@@ -571,7 +502,7 @@ func TestS1MVP_S02_3_InvalidHeadersNodeTypeAndTerminalResurrection(t *testing.T)
 	}
 
 	// 4. Create -> Confirm (Active) -> Stale -> Dropped (terminal), then attempt resurrection
-	st, _, body = doJSONRequest(
+	st, _, body = httpharness.DoJSON(
 		t,
 		http.MethodPost,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes",
@@ -592,7 +523,7 @@ func TestS1MVP_S02_3_InvalidHeadersNodeTypeAndTerminalResurrection(t *testing.T)
 	nodeID, _ := created["node_id"].(string)
 
 	// Confirm Proposed -> Active (v2)
-	st, _, body = doJSONRequest(
+	st, _, body = httpharness.DoJSON(
 		t,
 		http.MethodPost,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+nodeID+"/confirm",
@@ -613,7 +544,7 @@ func TestS1MVP_S02_3_InvalidHeadersNodeTypeAndTerminalResurrection(t *testing.T)
 	}
 
 	// Transition Active -> Stale (v3)
-	st, _, body = doJSONRequest(
+	st, _, body = httpharness.DoJSON(
 		t,
 		http.MethodPost,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+nodeID+"/low-risk-transitions",
@@ -634,7 +565,7 @@ func TestS1MVP_S02_3_InvalidHeadersNodeTypeAndTerminalResurrection(t *testing.T)
 	}
 
 	// Transition Stale -> Dropped (v4)
-	st, _, body = doJSONRequest(
+	st, _, body = httpharness.DoJSON(
 		t,
 		http.MethodPost,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+nodeID+"/low-risk-transitions",
@@ -663,7 +594,7 @@ func TestS1MVP_S02_3_InvalidHeadersNodeTypeAndTerminalResurrection(t *testing.T)
 	}
 
 	// Attempt to resurrect Dropped -> Active
-	st, hdr, body = doJSONRequest(
+	st, hdr, body = httpharness.DoJSON(
 		t,
 		http.MethodPost,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+nodeID+"/low-risk-transitions",

@@ -4,141 +4,34 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/slam0504/go-ddd-core/pkg/errorsx"
 	"github.com/slam0504/go-ddd-core/pkg/idgen"
-	"github.com/slam0504/go-ddd-core/ports/database"
 
-	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/collab"
 	domain "github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/decision"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/identity"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/auditstore"
+	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/testutil"
 )
 
-type noopTxManager struct{}
-
-func (noopTxManager) WithinTx(ctx context.Context, fn database.TxFunc) error {
-	return fn(ctx)
-}
-
-type memEventStore struct {
-	seq    int64
-	events []auditstore.EventEnvelope
-}
-
-func (m *memEventStore) Append(_ context.Context, in auditstore.AppendInput) (auditstore.EventEnvelope, error) {
-	m.seq++
-	env := auditstore.EventEnvelope{
-		EventSeq:         m.seq,
-		EventID:          in.EventID,
-		BUID:             in.BUID,
-		AggregateType:    in.AggregateType,
-		AggregateID:      in.AggregateID,
-		AggregateVersion: in.ExpectedVersion + 1,
-		EventType:        in.EventType,
-		SchemaVersion:    in.SchemaVersion,
-		OccurredAt:       in.OccurredAt,
-		Actor:            in.Actor,
-		CausationID:      in.CausationID,
-		CorrelationID:    in.CorrelationID,
-		PIIClass:         in.PIIClass,
-		Payload:          in.Payload,
-	}
-	m.events = append(m.events, env)
-	return env, nil
-}
-
-func (m *memEventStore) ListEvents(_ context.Context, buID string, _ int) ([]auditstore.EventEnvelope, error) {
-	return m.events, nil
-}
-
-func (m *memEventStore) ListAggregateEvents(context.Context, string, string) ([]auditstore.EventEnvelope, error) {
-	return nil, nil
-}
-
-func (m *memEventStore) ReadChainHead(context.Context) (auditstore.ChainHead, error) {
-	return auditstore.ChainHead{LastEventSeq: m.seq}, nil
-}
-
-func (m *memEventStore) VerifyHashChain(context.Context) (auditstore.ChainVerificationResult, error) {
-	return auditstore.ChainVerificationResult{Valid: true}, nil
-}
-
-type memDecisionRepo struct {
-	nodes map[domain.NodeID]auditstore.DecisionNodeView
-	edges []domain.ImpactEdge
-}
-
-func (r *memDecisionRepo) UpsertBusinessUnit(context.Context, auditstore.BusinessUnitView) error {
-	return nil
-}
-func (r *memDecisionRepo) ListBusinessUnits(context.Context, []string) ([]auditstore.BusinessUnitView, error) {
-	return nil, nil
-}
-func (r *memDecisionRepo) GetBusinessUnit(context.Context, string) (auditstore.BusinessUnitView, error) {
-	return auditstore.BusinessUnitView{}, auditstore.ErrNotFound
-}
-func (r *memDecisionRepo) UpsertNode(_ context.Context, node auditstore.DecisionNodeView) error {
-	r.nodes[node.NodeID] = node
-	return nil
-}
-func (r *memDecisionRepo) GetNode(_ context.Context, _ string, nodeID domain.NodeID) (auditstore.DecisionNodeView, error) {
-	n, ok := r.nodes[nodeID]
-	if !ok {
-		return auditstore.DecisionNodeView{}, auditstore.ErrNotFound
-	}
-	return n, nil
-}
-func (r *memDecisionRepo) ListNodes(_ context.Context, _ string) ([]auditstore.DecisionNodeView, error) {
-	return nil, nil
-}
-func (r *memDecisionRepo) UpsertEdge(_ context.Context, edge domain.ImpactEdge, _ int64) error {
-	r.edges = append(r.edges, edge)
-	return nil
-}
-func (r *memDecisionRepo) ListEdges(_ context.Context, _ string) ([]domain.ImpactEdge, error) {
-	return r.edges, nil
-}
-func (r *memDecisionRepo) ListDownstreamEdges(_ context.Context, buID string, upstreamNodeID domain.NodeID) ([]domain.ImpactEdge, error) {
-	var out []domain.ImpactEdge
-	for _, e := range r.edges {
-		if e.BUID != buID || !e.IsActive {
-			continue
-		}
-		if (e.TargetNodeID == upstreamNodeID && (e.EdgeType == domain.EdgeDependsOn || e.EdgeType == domain.EdgeImplements)) ||
-			(e.SourceNodeID == upstreamNodeID && e.EdgeType == domain.EdgeSupports) {
-			out = append(out, e)
-		}
-	}
-	return out, nil
-}
-
-var _ auditstore.KnowledgeIndex = (*dummyKnowledge)(nil)
-
-type dummyKnowledge struct{}
-
-func (dummyKnowledge) SearchPermitted(context.Context, collab.ACLScope, string, int) ([]collab.KnowledgeChunk, error) {
-	return nil, nil
-}
-
 func TestReviseNodeTx_PropagatesStaleAcrossCycleAndRespectsEdgeSemantics(t *testing.T) {
-	es := &memEventStore{}
-	repo := &memDecisionRepo{nodes: make(map[domain.NodeID]auditstore.DecisionNodeView)}
+	ctx := context.Background()
+	es := testutil.NewMemEventStore()
+	es.SetRelaxedInitialVersion(true)
+	repo := testutil.NewMemDecisionRepo()
 	var seq int
 	seqGen := idgen.GeneratorFunc(func() string {
 		seq++
 		return fmt.Sprintf("01ARZ3NDEKTSV4RRFFQ69G5F%02d", seq)
 	})
-	svc := NewService(noopTxManager{}, es, repo, seqGen, idgen.UUIDv4())
+	svc := NewService(testutil.NewMemTxManager(es, repo), es, repo, seqGen, idgen.UUIDv4())
 
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	makeActive := func(id domain.NodeID) {
-		repo.nodes[id] = auditstore.DecisionNodeView{
+		_ = repo.UpsertNode(ctx, auditstore.DecisionNodeView{
 			NodeID:           id,
 			BUID:             "bu-alpha",
 			NodeType:         domain.NodeFeature,
@@ -151,7 +44,7 @@ func TestReviseNodeTx_PropagatesStaleAcrossCycleAndRespectsEdgeSemantics(t *test
 			OwnerRole:        identity.RoleBuilder,
 			CreatedAt:        now,
 			UpdatedAt:        now,
-		}
+		})
 	}
 
 	makeActive("node-a1")
@@ -160,11 +53,13 @@ func TestReviseNodeTx_PropagatesStaleAcrossCycleAndRespectsEdgeSemantics(t *test
 	makeActive("node-unrelated1")
 
 	// node-b1 depends_on node-a1; node-a1 supports node-c1; cycle node-a1 depends_on node-c1; node-unrelated1 validated_by node-a1 (does NOT propagate)
-	repo.edges = []domain.ImpactEdge{
+	for _, edge := range []domain.ImpactEdge{
 		{ID: "e1", BUID: "bu-alpha", SourceNodeID: "node-b1", TargetNodeID: "node-a1", EdgeType: domain.EdgeDependsOn, IsActive: true},
 		{ID: "e2", BUID: "bu-alpha", SourceNodeID: "node-a1", TargetNodeID: "node-c1", EdgeType: domain.EdgeSupports, IsActive: true},
 		{ID: "e3", BUID: "bu-alpha", SourceNodeID: "node-a1", TargetNodeID: "node-c1", EdgeType: domain.EdgeDependsOn, IsActive: true},
 		{ID: "e4", BUID: "bu-alpha", SourceNodeID: "node-unrelated1", TargetNodeID: "node-a1", EdgeType: domain.EdgeValidatedBy, IsActive: true},
+	} {
+		_ = repo.UpsertEdge(ctx, edge, 1)
 	}
 
 	sellerActor, err := identity.NewActor("usr-eason-seller", identity.RoleSeller, identity.ViaWeb, "")
@@ -172,7 +67,7 @@ func TestReviseNodeTx_PropagatesStaleAcrossCycleAndRespectsEdgeSemantics(t *test
 		t.Fatalf("new actor: %v", err)
 	}
 	newSummary := "Revised upstream A"
-	updatedA, err := svc.ReviseNodeTx(context.Background(), ReviseNodeCommand{
+	updatedA, err := svc.ReviseNodeTx(ctx, ReviseNodeCommand{
 		BUID:            "bu-alpha",
 		NodeID:          "node-a1",
 		ExpectedVersion: 2,
@@ -187,7 +82,10 @@ func TestReviseNodeTx_PropagatesStaleAcrossCycleAndRespectsEdgeSemantics(t *test
 	}
 
 	for _, id := range []domain.NodeID{"node-b1", "node-c1"} {
-		n := repo.nodes[id]
+		n, err := repo.GetNode(ctx, "bu-alpha", id)
+		if err != nil {
+			t.Fatalf("get %s: %v", id, err)
+		}
 		if n.LifecycleState != domain.StateStale {
 			t.Fatalf("%s state = %s, want Stale", id, n.LifecycleState)
 		}
@@ -196,26 +94,32 @@ func TestReviseNodeTx_PropagatesStaleAcrossCycleAndRespectsEdgeSemantics(t *test
 		}
 	}
 
-	if repo.nodes["node-unrelated1"].LifecycleState != domain.StateActive {
-		t.Fatalf("validated_by edge should not propagate Stale, got %s", repo.nodes["node-unrelated1"].LifecycleState)
+	unrelated, err := repo.GetNode(ctx, "bu-alpha", "node-unrelated1")
+	if err != nil {
+		t.Fatalf("get node-unrelated1: %v", err)
+	}
+	if unrelated.LifecycleState != domain.StateActive {
+		t.Fatalf("validated_by edge should not propagate Stale, got %s", unrelated.LifecycleState)
 	}
 }
 
 func TestReviseNodeTx_PropagatesStaleBeyondDepth32(t *testing.T) {
-	es := &memEventStore{}
-	repo := &memDecisionRepo{nodes: make(map[domain.NodeID]auditstore.DecisionNodeView)}
+	ctx := context.Background()
+	es := testutil.NewMemEventStore()
+	es.SetRelaxedInitialVersion(true)
+	repo := testutil.NewMemDecisionRepo()
 	var seq int
 	seqGen := idgen.GeneratorFunc(func() string {
 		seq++
 		return fmt.Sprintf("01ARZ3NDEKTSV4RRFFQ69G6A%02d", seq)
 	})
-	svc := NewService(noopTxManager{}, es, repo, seqGen, idgen.UUIDv4())
+	svc := NewService(testutil.NewMemTxManager(es, repo), es, repo, seqGen, idgen.UUIDv4())
 
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	const chainDepth = 34
 	for i := 0; i <= chainDepth; i++ {
 		id := domain.NodeID(fmt.Sprintf("node-chain-%02d", i))
-		repo.nodes[id] = auditstore.DecisionNodeView{
+		_ = repo.UpsertNode(ctx, auditstore.DecisionNodeView{
 			NodeID:           id,
 			BUID:             "bu-alpha",
 			NodeType:         domain.NodeFeature,
@@ -228,17 +132,17 @@ func TestReviseNodeTx_PropagatesStaleBeyondDepth32(t *testing.T) {
 			OwnerRole:        identity.RoleBuilder,
 			CreatedAt:        now,
 			UpdatedAt:        now,
-		}
+		})
 		if i > 0 {
 			prevID := domain.NodeID(fmt.Sprintf("node-chain-%02d", i-1))
-			repo.edges = append(repo.edges, domain.ImpactEdge{
+			_ = repo.UpsertEdge(ctx, domain.ImpactEdge{
 				ID:           domain.EdgeID(fmt.Sprintf("edge-chain-%02d", i)),
 				BUID:         "bu-alpha",
 				SourceNodeID: id,
 				TargetNodeID: prevID,
 				EdgeType:     domain.EdgeDependsOn,
 				IsActive:     true,
-			})
+			}, 1)
 		}
 	}
 
@@ -247,7 +151,7 @@ func TestReviseNodeTx_PropagatesStaleBeyondDepth32(t *testing.T) {
 		t.Fatalf("new actor: %v", err)
 	}
 	newSummary := "Revised root node-chain-00"
-	if _, err := svc.ReviseNodeTx(context.Background(), ReviseNodeCommand{
+	if _, err := svc.ReviseNodeTx(ctx, ReviseNodeCommand{
 		BUID:            "bu-alpha",
 		NodeID:          "node-chain-00",
 		ExpectedVersion: 2,
@@ -257,12 +161,19 @@ func TestReviseNodeTx_PropagatesStaleBeyondDepth32(t *testing.T) {
 		t.Fatalf("ReviseNodeTx failed: %v", err)
 	}
 
-	if repo.nodes["node-chain-00"].LifecycleState != domain.StateActive || repo.nodes["node-chain-00"].AggregateVersion != 3 {
-		t.Fatalf("root node unexpected state=%s ver=%d", repo.nodes["node-chain-00"].LifecycleState, repo.nodes["node-chain-00"].AggregateVersion)
+	root, err := repo.GetNode(ctx, "bu-alpha", "node-chain-00")
+	if err != nil {
+		t.Fatalf("get root: %v", err)
+	}
+	if root.LifecycleState != domain.StateActive || root.AggregateVersion != 3 {
+		t.Fatalf("root node unexpected state=%s ver=%d", root.LifecycleState, root.AggregateVersion)
 	}
 	for i := 1; i <= chainDepth; i++ {
 		id := domain.NodeID(fmt.Sprintf("node-chain-%02d", i))
-		n := repo.nodes[id]
+		n, err := repo.GetNode(ctx, "bu-alpha", id)
+		if err != nil {
+			t.Fatalf("get %s: %v", id, err)
+		}
 		if n.LifecycleState != domain.StateStale {
 			t.Fatalf("depth %d (%s) state = %s, want Stale", i, id, n.LifecycleState)
 		}
@@ -270,26 +181,6 @@ func TestReviseNodeTx_PropagatesStaleBeyondDepth32(t *testing.T) {
 			t.Fatalf("depth %d (%s) stale_reason = %q, want mention of node-chain-00", i, id, n.StaleReason)
 		}
 	}
-}
-
-type memTxManager struct {
-	es   *memEventStore
-	repo *memDecisionRepo
-}
-
-func (m *memTxManager) WithinTx(ctx context.Context, fn database.TxFunc) error {
-	origSeq := m.es.seq
-	origEvents := slices.Clone(m.es.events)
-	origNodes := maps.Clone(m.repo.nodes)
-	origEdges := slices.Clone(m.repo.edges)
-	if err := fn(ctx); err != nil {
-		m.es.seq = origSeq
-		m.es.events = origEvents
-		m.repo.nodes = origNodes
-		m.repo.edges = origEdges
-		return err
-	}
-	return nil
 }
 
 var errInjectedDownstream = errors.New("injected downstream projection write failure")
@@ -309,9 +200,9 @@ func (f *failingDownstreamRepo) UpsertNode(ctx context.Context, node auditstore.
 }
 
 func TestReviseNode_DownstreamFailureRollsBackTx(t *testing.T) {
-	es := &memEventStore{}
-	realRepo := &memDecisionRepo{nodes: make(map[domain.NodeID]auditstore.DecisionNodeView)}
-	txMgr := &memTxManager{es: es, repo: realRepo}
+	es := testutil.NewMemEventStore()
+	realRepo := testutil.NewMemDecisionRepo()
+	txMgr := testutil.NewMemTxManager(es, realRepo)
 	var seq int
 	seqGen := idgen.GeneratorFunc(func() string {
 		seq++
@@ -377,8 +268,8 @@ func TestReviseNode_DownstreamFailureRollsBackTx(t *testing.T) {
 	failingRepo := &failingDownstreamRepo{DecisionRepository: realRepo, failOnUpsert: 3}
 	failingSvc := NewService(txMgr, es, failingRepo, seqGen, idgen.UUIDv4())
 
-	eventsBefore := len(es.events)
-	seqBefore := es.seq
+	eventsBefore := len(es.Events())
+	headBefore, _ := es.ReadChainHead(ctx)
 	revSummary := "Should roll back atomically"
 	_, err = failingSvc.ReviseNode(ctx, ReviseNodeCommand{
 		BUID:            "bu-alpha",
@@ -393,16 +284,17 @@ func TestReviseNode_DownstreamFailureRollsBackTx(t *testing.T) {
 	if failingRepo.upsertCount != 3 {
 		t.Fatalf("failingRepo.upsertCount = %d, want 3", failingRepo.upsertCount)
 	}
-	if len(es.events) != eventsBefore || es.seq != seqBefore {
-		t.Fatalf("event store was not rolled back: len=%d (want %d), seq=%d (want %d)", len(es.events), eventsBefore, es.seq, seqBefore)
+	headAfter, _ := es.ReadChainHead(ctx)
+	if len(es.Events()) != eventsBefore || headAfter.LastEventSeq != headBefore.LastEventSeq {
+		t.Fatalf("event store was not rolled back: len=%d (want %d), seq=%d (want %d)", len(es.Events()), eventsBefore, headAfter.LastEventSeq, headBefore.LastEventSeq)
 	}
 
-	rootAfter := realRepo.nodes[rootID]
+	rootAfter, _ := realRepo.GetNode(ctx, "bu-alpha", rootID)
 	if rootAfter.AggregateVersion != 2 || rootAfter.Summary != "Root summary" {
 		t.Fatalf("root node was not rolled back: ver=%d summary=%q", rootAfter.AggregateVersion, rootAfter.Summary)
 	}
 	for _, id := range []domain.NodeID{midID, leafID} {
-		n := realRepo.nodes[id]
+		n, _ := realRepo.GetNode(ctx, "bu-alpha", id)
 		if n.LifecycleState != domain.StateActive || n.AggregateVersion != 2 {
 			t.Fatalf("downstream %s was not rolled back: state=%s ver=%d", id, n.LifecycleState, n.AggregateVersion)
 		}
@@ -410,9 +302,9 @@ func TestReviseNode_DownstreamFailureRollsBackTx(t *testing.T) {
 }
 
 func TestReviseNodeTx_RejectsAgentRevisingNonProposedNode(t *testing.T) {
-	es := &memEventStore{}
-	repo := &memDecisionRepo{nodes: make(map[domain.NodeID]auditstore.DecisionNodeView)}
-	txMgr := &memTxManager{es: es, repo: repo}
+	es := testutil.NewMemEventStore()
+	repo := testutil.NewMemDecisionRepo()
+	txMgr := testutil.NewMemTxManager(es, repo)
 	var seq int
 	seqGen := idgen.GeneratorFunc(func() string {
 		seq++
@@ -515,8 +407,8 @@ func TestReviseNodeTx_RejectsAgentRevisingNonProposedNode(t *testing.T) {
 		t.Fatalf("reactivate downstream: %v", err)
 	}
 
-	eventsBefore := len(es.events)
-	seqBefore := es.seq
+	eventsBefore := len(es.Events())
+	headBefore, _ := es.ReadChainHead(ctx)
 	forbiddenSummary := "Agent illegal overwrite of Active node"
 	_, err = svc.ReviseNodeTx(ctx, ReviseNodeCommand{
 		BUID:            "bu-alpha",
@@ -528,13 +420,14 @@ func TestReviseNodeTx_RejectsAgentRevisingNonProposedNode(t *testing.T) {
 	if errorsx.CodeOf(err) != errorsx.CodeForbidden {
 		t.Fatalf("agent revising Active node error code = %v (err=%v), want CodeForbidden", errorsx.CodeOf(err), err)
 	}
-	if len(es.events) != eventsBefore || es.seq != seqBefore {
-		t.Fatalf("event store mutated on forbidden agent revise: len=%d (want %d), seq=%d (want %d)", len(es.events), eventsBefore, es.seq, seqBefore)
+	headAfter, _ := es.ReadChainHead(ctx)
+	if len(es.Events()) != eventsBefore || headAfter.LastEventSeq != headBefore.LastEventSeq {
+		t.Fatalf("event store mutated on forbidden agent revise: len=%d (want %d), seq=%d (want %d)", len(es.Events()), eventsBefore, headAfter.LastEventSeq, headBefore.LastEventSeq)
 	}
-	if got := repo.nodes[upstream.NodeID]; got.Summary != proposedSummary || got.AggregateVersion != 3 || got.LifecycleState != domain.StateActive {
+	if got, _ := repo.GetNode(ctx, "bu-alpha", upstream.NodeID); got.Summary != proposedSummary || got.AggregateVersion != 3 || got.LifecycleState != domain.StateActive {
 		t.Fatalf("upstream node mutated on forbidden agent revise: %+v", got)
 	}
-	if got := repo.nodes[downstream.NodeID]; got.LifecycleState != domain.StateActive || got.AggregateVersion != 4 {
+	if got, _ := repo.GetNode(ctx, "bu-alpha", downstream.NodeID); got.LifecycleState != domain.StateActive || got.AggregateVersion != 4 {
 		t.Fatalf("downstream node mutated on forbidden agent revise: %+v", got)
 	}
 }

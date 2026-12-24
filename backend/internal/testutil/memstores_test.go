@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/agent"
+	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/collab"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/decision"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/gate"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/identity"
@@ -622,4 +624,50 @@ func TestMemGateRepo_CloneAnyValuePreservesTypedNilsAndNestedNils(t *testing.T) 
 		}
 		assertKept("after rollback")
 	})
+}
+
+func TestMemStores_DirectoryProfileAndSeedEvents(t *testing.T) {
+	ctx := context.Background()
+	es := NewMemEventStore()
+	es.SeedEvents(auditstore.EventEnvelope{
+		EventID:          "evt-seed-1",
+		BUID:             "bu-alpha",
+		AggregateType:    decision.AggregateTypeDecisionNode,
+		AggregateID:      "node-seed",
+		AggregateVersion: 1,
+		EventType:        "DecisionNodeProposed",
+	})
+	aggEvents, err := es.ListAggregateEvents(ctx, decision.AggregateTypeDecisionNode, "node-seed")
+	if err != nil || len(aggEvents) != 1 || aggEvents[0].EventID != "evt-seed-1" {
+		t.Fatalf("ListAggregateEvents after SeedEvents = (%+v, %v)", aggEvents, err)
+	}
+
+	dir := NewMemDirectoryStore(identity.DirectoryUser{
+		UserID:          "usr-1",
+		Email:           "u1@example.com",
+		Roles:           []identity.Role{identity.RoleBuilder},
+		BUIDs:           []string{"bu-alpha"},
+		RevocationEpoch: 1,
+	})
+	if u, err := dir.LookupByEmail(ctx, "u1@example.com"); err != nil || u.UserID != "usr-1" {
+		t.Fatalf("LookupByEmail = (%+v, %v)", u, err)
+	}
+	if epoch, err := dir.SetDisabled(ctx, "usr-1", true); err != nil || epoch != 2 {
+		t.Fatalf("SetDisabled = (%d, %v)", epoch, err)
+	}
+	if rev, err := dir.IsRevoked(ctx, "usr-1", 1); err != nil || !rev {
+		t.Fatalf("IsRevoked = (%v, %v), want true", rev, err)
+	}
+
+	profiles := NewMemProfileStore()
+	if err := profiles.Upsert(ctx, agent.Profile{UserID: "usr-1", AgentType: agent.AgentCodex}); err != nil {
+		t.Fatalf("Upsert profile: %v", err)
+	}
+	if p, err := profiles.Get(ctx, "usr-1"); err != nil || p.AgentType != agent.AgentCodex {
+		t.Fatalf("Get profile = (%+v, %v)", p, err)
+	}
+
+	if chunks, err := (NoopKnowledgeIndex{}).SearchPermitted(ctx, collab.ACLScope{}, "q", 5); err != nil || len(chunks) != 0 {
+		t.Fatalf("NoopKnowledgeIndex = (%+v, %v)", chunks, err)
+	}
 }

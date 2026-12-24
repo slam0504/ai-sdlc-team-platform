@@ -14,17 +14,17 @@ import (
 	appagent "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/agentbridge"
 	appdecision "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/decision"
 	appgate "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/gate"
-	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/agent"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/decision"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/gate"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/identity"
 	portsagent "github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/agentbridge"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/auditstore"
+	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/testutil"
 )
 
 func TestEventBackedTaskRunStore_LifecycleAndGuards(t *testing.T) {
 	ctx := context.Background()
-	es := &memEventStore{}
+	es := testutil.NewMemEventStore()
 	store := appagent.NewEventBackedTaskRunStore(es, idgen.UUIDv4())
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 
@@ -162,55 +162,46 @@ func TestTaskRunStoreSeam_SwapsStorageWithoutModifyingMCPWriteFlow(t *testing.T)
 	ctx := context.Background()
 	now := time.Date(2026, 5, 1, 14, 0, 0, 0, time.UTC)
 
-	es := &memEventStore{}
-	decRepo := &memDecisionRepo{
-		bus: map[string]auditstore.BusinessUnitView{
-			"bu-alpha": {BUID: "bu-alpha", Name: "Alpha", VisibilityGroup: "grp-alpha"},
+	es := testutil.NewMemEventStore()
+	decRepo := testutil.NewMemDecisionRepo()
+	_ = decRepo.UpsertBusinessUnit(ctx, auditstore.BusinessUnitView{BUID: "bu-alpha", Name: "Alpha", VisibilityGroup: "grp-alpha"})
+	_ = decRepo.UpsertNode(ctx, auditstore.DecisionNodeView{
+		NodeID:           "node-spec-seam",
+		BUID:             "bu-alpha",
+		NodeType:         decision.NodeSpec,
+		LifecycleState:   decision.StateActive,
+		RiskTier:         decision.RiskLow,
+		AggregateVersion: 1,
+		Title:            "Seam Spec",
+		Summary:          "Test TaskRunStore seam",
+		OwnerUserID:      "usr-builder-seam",
+		VisibilityGroup:  "grp-alpha",
+	})
+	gateRepo := testutil.NewMemGateRepo()
+	_ = gateRepo.UpsertGate(ctx, auditstore.GateDecisionView{
+		GateDecisionID:         "gate-2-seam",
+		BUID:                   "bu-alpha",
+		GateID:                 gate.Gate2,
+		State:                  gate.StateActive,
+		TargetAggregateType:    decision.AggregateTypeDecisionNode,
+		TargetAggregateID:      "node-spec-seam",
+		TargetAggregateVersion: 1,
+		ExpiresAt:              now.Add(24 * time.Hour),
+	})
+	_ = gateRepo.UpsertGate(ctx, auditstore.GateDecisionView{
+		GateDecisionID:         "gate-tca-seam",
+		BUID:                   "bu-alpha",
+		GateID:                 gate.GateTCA,
+		State:                  gate.StateActive,
+		TargetAggregateType:    decision.AggregateTypeDecisionNode,
+		TargetAggregateID:      "node-spec-seam",
+		TargetAggregateVersion: 1,
+		Bindings: map[string]any{
+			"oracle_surface": "sha256:" + strings.Repeat("b", 64),
+			"gate2_approval": "gate-2-seam",
 		},
-		nodes: map[string]auditstore.DecisionNodeView{
-			"bu-alpha:node-spec-seam": {
-				NodeID:           "node-spec-seam",
-				BUID:             "bu-alpha",
-				NodeType:         decision.NodeSpec,
-				LifecycleState:   decision.StateActive,
-				RiskTier:         decision.RiskLow,
-				AggregateVersion: 1,
-				Title:            "Seam Spec",
-				Summary:          "Test TaskRunStore seam",
-				OwnerUserID:      "usr-builder-seam",
-				VisibilityGroup:  "grp-alpha",
-			},
-		},
-		edges: make(map[decision.EdgeID]decision.ImpactEdge),
-	}
-	gateRepo := &memGateRepo{
-		gates: map[gate.GateDecisionID]auditstore.GateDecisionView{
-			"gate-2-seam": {
-				GateDecisionID:         "gate-2-seam",
-				BUID:                   "bu-alpha",
-				GateID:                 gate.Gate2,
-				State:                  gate.StateActive,
-				TargetAggregateType:    decision.AggregateTypeDecisionNode,
-				TargetAggregateID:      "node-spec-seam",
-				TargetAggregateVersion: 1,
-				ExpiresAt:              now.Add(24 * time.Hour),
-			},
-			"gate-tca-seam": {
-				GateDecisionID:         "gate-tca-seam",
-				BUID:                   "bu-alpha",
-				GateID:                 gate.GateTCA,
-				State:                  gate.StateActive,
-				TargetAggregateType:    decision.AggregateTypeDecisionNode,
-				TargetAggregateID:      "node-spec-seam",
-				TargetAggregateVersion: 1,
-				Bindings: map[string]any{
-					"oracle_surface": "sha256:" + strings.Repeat("b", 64),
-					"gate2_approval": "gate-2-seam",
-				},
-				ExpiresAt: now.Add(24 * time.Hour),
-			},
-		},
-	}
+		ExpiresAt: now.Add(24 * time.Hour),
+	})
 	matrix := gate.PolicyMatrix{
 		Rules: map[gate.GateID]gate.PolicyRule{
 			gate.Gate3: {
@@ -223,17 +214,19 @@ func TestTaskRunStoreSeam_SwapsStorageWithoutModifyingMCPWriteFlow(t *testing.T)
 			},
 		},
 	}
-	decSvc := appdecision.NewService(memTxManager{}, es, decRepo, idgen.UUIDv4(), idgen.UUIDv4())
-	gateSvc := appgate.NewService(memTxManager{}, es, gateRepo, decRepo, nil, matrix, idgen.UUIDv4(), idgen.UUIDv4()).
+	idem := testutil.NewMemIdemStore()
+	txMgr := testutil.NewMemTxManager(es, decRepo, gateRepo, idem)
+	decSvc := appdecision.NewService(txMgr, es, decRepo, idgen.UUIDv4(), idgen.UUIDv4())
+	gateSvc := appgate.NewService(txMgr, es, gateRepo, decRepo, nil, matrix, idgen.UUIDv4(), idgen.UUIDv4()).
 		WithNow(func() time.Time { return now })
 
 	customStore := &stubCustomTaskRunStore{runs: make(map[string]portsagent.TaskRunSnapshot)}
 	svc := appagent.NewService(
-		&memProfileStore{profiles: make(map[string]agent.Profile)},
+		testutil.NewMemProfileStore(),
 		stubRenderer{},
-		memTxManager{},
+		txMgr,
 		es,
-		&memIdemStore{recs: make(map[auditstore.IdempotencyKey]auditstore.IdempotencyRecord)},
+		idem,
 		decRepo,
 		gateRepo,
 		decSvc,
@@ -304,7 +297,7 @@ func TestTaskRunStoreSeam_SwapsStorageWithoutModifyingMCPWriteFlow(t *testing.T)
 	if customStore.loadCalls < 1 {
 		t.Fatalf("customStore.loadCalls = %d, want >= 1", customStore.loadCalls)
 	}
-	if len(es.events) != 1 {
-		t.Fatalf("expected only Gate1/Gate3 open event in memEventStore (0 task_run events in es), got %d events", len(es.events))
+	if len(es.Events()) != 1 {
+		t.Fatalf("expected only Gate1/Gate3 open event in memEventStore (0 task_run events in es), got %d events", len(es.Events()))
 	}
 }

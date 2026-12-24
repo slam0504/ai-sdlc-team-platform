@@ -1,66 +1,22 @@
 package httpapi_test
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync/atomic"
 	"testing"
 
 	"github.com/google/uuid"
-	"github.com/slam0504/go-ddd-core/pkg/idgen"
 
-	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/authz"
-	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/httpapi"
-	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/platform"
-	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/postgres"
-	appdecision "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/decision"
-	appgate "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/gate"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/gate"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/identity"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/auditstore"
-	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/testutil"
+	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/testutil/httpharness"
 )
 
-type spyIdempotencyStore struct {
-	inner     auditstore.IdempotencyStore
-	lockCalls atomic.Int64
-	getCalls  atomic.Int64
-	saveCalls atomic.Int64
-}
-
-func (s *spyIdempotencyStore) LockScope(ctx context.Context, key auditstore.IdempotencyKey) error {
-	s.lockCalls.Add(1)
-	return s.inner.LockScope(ctx, key)
-}
-
-func (s *spyIdempotencyStore) Get(ctx context.Context, key auditstore.IdempotencyKey) (auditstore.IdempotencyRecord, bool, error) {
-	s.getCalls.Add(1)
-	return s.inner.Get(ctx, key)
-}
-
-func (s *spyIdempotencyStore) Save(ctx context.Context, rec auditstore.IdempotencyRecord) error {
-	s.saveCalls.Add(1)
-	return s.inner.Save(ctx, rec)
-}
-
-func (s *spyIdempotencyStore) counts() (lock, get, save int64) {
-	return s.lockCalls.Load(), s.getCalls.Load(), s.saveCalls.Load()
-}
-
-func setupSecurityInvariantServer(t *testing.T) (*spyIdempotencyStore, *httptest.Server) {
+func setupSecurityInvariantServer(t *testing.T) (*httpharness.SpyIdempotencyStore, *httptest.Server) {
 	t.Helper()
-	pool := testutil.NewTestDB(t)
-	txMgr := platform.NewTxManager(pool)
-	es := postgres.NewEventStore(pool)
-	realIdem := postgres.NewIdempotencyStore(pool)
-	spyIdem := &spyIdempotencyStore{inner: realIdem}
-	decRepo := postgres.NewDecisionRepository(pool)
-	gateRepo := postgres.NewGateRepository(pool)
-	authStore := postgres.NewAuthStore(pool)
-
 	matrix := gate.PolicyMatrix{
 		DefaultDecision:              "deny",
 		AuditorReadOnly:              true,
@@ -83,19 +39,16 @@ func setupSecurityInvariantServer(t *testing.T) (*spyIdempotencyStore, *httptest
 		},
 	}
 
-	decSvc := appdecision.NewService(txMgr, es, decRepo, platform.NewULIDGenerator(), idgen.UUIDv4())
-	gateSvc := appgate.NewService(txMgr, es, gateRepo, decRepo, authStore, matrix, platform.NewULIDGenerator(), idgen.UUIDv4())
-	authorizer := authz.NewAuthorizer(matrix)
-
-	decHandler := httpapi.NewDecisionHandler(decSvc, spyIdem, headerPrincipalResolver{})
-	gateHandler := httpapi.NewGateHandler(gateSvc, spyIdem, authorizer, headerPrincipalResolver{})
-
-	mux := http.NewServeMux()
-	decHandler.RegisterRoutes(mux)
-	gateHandler.RegisterRoutes(mux)
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-	return spyIdem, srv
+	var spyIdem *httpharness.SpyIdempotencyStore
+	env := httpharness.SetupDecisionServer(t,
+		httpharness.WithGateRoutes(true),
+		httpharness.WithPolicyMatrix(matrix),
+		httpharness.WithIdemOverride(func(inner auditstore.IdempotencyStore) auditstore.IdempotencyStore {
+			spyIdem = httpharness.NewSpyIdempotencyStore(inner)
+			return spyIdem
+		}),
+	)
+	return spyIdem, env.Srv
 }
 
 func TestSecurityInvariants_UnauthorizedWriteNeverTouchesIdempotencyStore(t *testing.T) {
@@ -109,7 +62,7 @@ func TestSecurityInvariants_UnauthorizedWriteNeverTouchesIdempotencyStore(t *tes
 	}
 
 	// Seed a valid Proposed node and a pending Gate1 so target endpoints exist.
-	st, _, body := doJSONRequest(t, http.MethodPost, srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes", builder, map[string]string{
+	st, _, body := httpharness.DoJSON(t, http.MethodPost, srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes", builder, map[string]string{
 		"If-Match":        `"0"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -127,7 +80,7 @@ func TestSecurityInvariants_UnauthorizedWriteNeverTouchesIdempotencyStore(t *tes
 	_ = json.Unmarshal(body, &nodeResp)
 	nodeID := nodeResp["node_id"].(string)
 
-	st, _, body = doJSONRequest(t, http.MethodPost, srv.URL+"/api/v1/business-units/bu-alpha/gates", builder, map[string]string{
+	st, _, body = httpharness.DoJSON(t, http.MethodPost, srv.URL+"/api/v1/business-units/bu-alpha/gates", builder, map[string]string{
 		"If-Match":        `"0"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -147,7 +100,7 @@ func TestSecurityInvariants_UnauthorizedWriteNeverTouchesIdempotencyStore(t *tes
 	_ = json.Unmarshal(body, &gateResp)
 	gateDecisionID := gateResp["gate_decision_id"].(string)
 
-	lockBefore, getBefore, saveBefore := spyIdem.counts()
+	lockBefore, getBefore, saveBefore := spyIdem.Counts()
 
 	// All unauthorized/forbidden write attempts MUST NOT call LockScope/Get/Save.
 	deniedCalls := []struct {
@@ -246,7 +199,7 @@ func TestSecurityInvariants_UnauthorizedWriteNeverTouchesIdempotencyStore(t *tes
 	}
 
 	for _, tc := range deniedCalls {
-		st, hdr, respBody := doJSONRequest(t, tc.method, srv.URL+tc.path, tc.principal, map[string]string{
+		st, hdr, respBody := httpharness.DoJSON(t, tc.method, srv.URL+tc.path, tc.principal, map[string]string{
 			"If-Match":        tc.ifMatch,
 			"Idempotency-Key": uuid.NewString(),
 		}, tc.payload)
@@ -255,7 +208,7 @@ func TestSecurityInvariants_UnauthorizedWriteNeverTouchesIdempotencyStore(t *tes
 		}
 	}
 
-	lockAfter, getAfter, saveAfter := spyIdem.counts()
+	lockAfter, getAfter, saveAfter := spyIdem.Counts()
 	if lockAfter != lockBefore || getAfter != getBefore || saveAfter != saveBefore {
 		t.Fatalf("unauthorized writes must not touch IdempotencyStore: lock %d->%d, get %d->%d, save %d->%d",
 			lockBefore, lockAfter, getBefore, getAfter, saveBefore, saveAfter)
@@ -282,7 +235,7 @@ func TestSecurityInvariants_IdempotencyReplayDeniedAfterPermissionRevocation(t *
 		"owner_role":    "seller",
 	}
 
-	st, _, body := doJSONRequest(t, http.MethodPost, srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes", seller, map[string]string{
+	st, _, body := httpharness.DoJSON(t, http.MethodPost, srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes", seller, map[string]string{
 		"If-Match":        `"0"`,
 		"Idempotency-Key": idemKey,
 	}, createPayload)
@@ -290,7 +243,7 @@ func TestSecurityInvariants_IdempotencyReplayDeniedAfterPermissionRevocation(t *
 		t.Fatalf("initial authorized create status=%d body=%s", st, string(body))
 	}
 
-	lockBefore, getBefore, saveBefore := spyIdem.counts()
+	lockBefore, getBefore, saveBefore := spyIdem.Counts()
 
 	// Replay with same Idempotency-Key after BU access revoked and role changed to auditor -> 403, 0 idempotency calls.
 	revoked := identity.Principal{
@@ -299,7 +252,7 @@ func TestSecurityInvariants_IdempotencyReplayDeniedAfterPermissionRevocation(t *
 		BUIDs:  []string{},
 		Via:    identity.ViaWeb,
 	}
-	st, hdr, body := doJSONRequest(t, http.MethodPost, srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes", revoked, map[string]string{
+	st, hdr, body := httpharness.DoJSON(t, http.MethodPost, srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes", revoked, map[string]string{
 		"If-Match":        `"0"`,
 		"Idempotency-Key": idemKey,
 	}, createPayload)
@@ -307,7 +260,7 @@ func TestSecurityInvariants_IdempotencyReplayDeniedAfterPermissionRevocation(t *
 		t.Fatalf("replayed request after revocation status=%d, want 403, body=%s", st, string(body))
 	}
 
-	lockAfter, getAfter, saveAfter := spyIdem.counts()
+	lockAfter, getAfter, saveAfter := spyIdem.Counts()
 	if lockAfter != lockBefore || getAfter != getBefore || saveAfter != saveBefore {
 		t.Fatalf("revoked replay must not touch IdempotencyStore: lock %d->%d, get %d->%d, save %d->%d",
 			lockBefore, lockAfter, getBefore, getAfter, saveBefore, saveAfter)
@@ -325,7 +278,7 @@ func TestSecurityInvariants_IfMatchConflictAndStrictJSONAndMultiRoleVeto(t *test
 	}
 
 	// 1. Create node at v1, then PATCH with stale If-Match "0" -> 409 with current_version=1.
-	st, _, body := doJSONRequest(t, http.MethodPost, srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes", builder, map[string]string{
+	st, _, body := httpharness.DoJSON(t, http.MethodPost, srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes", builder, map[string]string{
 		"If-Match":        `"0"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -343,7 +296,7 @@ func TestSecurityInvariants_IfMatchConflictAndStrictJSONAndMultiRoleVeto(t *test
 	_ = json.Unmarshal(body, &created)
 	nodeID := created["node_id"].(string)
 
-	st, hdr, body := doJSONRequest(t, http.MethodPatch, srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+nodeID, builder, map[string]string{
+	st, hdr, body := httpharness.DoJSON(t, http.MethodPatch, srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+nodeID, builder, map[string]string{
 		"If-Match":        `"0"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -368,7 +321,7 @@ func TestSecurityInvariants_IfMatchConflictAndStrictJSONAndMultiRoleVeto(t *test
 		{"unknown field", `{"bu_id":"bu-alpha","node_type":"feature","title":"A","summary":"S","unexpected_field":true}`},
 	}
 	for _, tc := range strictCases {
-		st, hdr, respBody := doRawRequest(t, http.MethodPost, srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes", builder, map[string]string{
+		st, hdr, respBody := httpharness.DoRaw(t, http.MethodPost, srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes", builder, map[string]string{
 			"If-Match":        `"0"`,
 			"Idempotency-Key": uuid.NewString(),
 		}, []byte(tc.raw))
@@ -378,7 +331,7 @@ func TestSecurityInvariants_IfMatchConflictAndStrictJSONAndMultiRoleVeto(t *test
 	}
 
 	// 3. Multi-role vetoes: platform_admin+seller and auditor+seller MUST be denied.
-	lockBefore, getBefore, _ := spyIdem.counts()
+	lockBefore, getBefore, _ := spyIdem.Counts()
 	for _, tc := range []struct {
 		name   string
 		method string
@@ -425,12 +378,12 @@ func TestSecurityInvariants_IfMatchConflictAndStrictJSONAndMultiRoleVeto(t *test
 			BUIDs:  []string{"bu-alpha"},
 			Via:    identity.ViaWeb,
 		}
-		st, _, respBody := doJSONRequest(t, tc.method, srv.URL+tc.path, p, hdrs, tc.body)
+		st, _, respBody := httpharness.DoJSON(t, tc.method, srv.URL+tc.path, p, hdrs, tc.body)
 		if st != http.StatusForbidden {
 			t.Fatalf("%s: status=%d, want 403, body=%s", tc.name, st, string(respBody))
 		}
 	}
-	lockAfter, getAfter, _ := spyIdem.counts()
+	lockAfter, getAfter, _ := spyIdem.Counts()
 	if lockAfter != lockBefore || getAfter != getBefore {
 		t.Fatalf("multi-role veto must not touch IdempotencyStore: lock %d->%d, get %d->%d", lockBefore, lockAfter, getBefore, getAfter)
 	}

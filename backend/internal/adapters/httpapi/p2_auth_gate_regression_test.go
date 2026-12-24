@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -40,6 +39,7 @@ import (
 	portsdir "github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/directory"
 	portsoidc "github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/oidc"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/testutil"
+	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/testutil/httpharness"
 )
 
 type stubOIDCClient struct{}
@@ -57,15 +57,15 @@ func (stubOIDCClient) ExchangeAndVerify(context.Context, string, string) (portso
 }
 
 func TestP2_B2_AuthHandlerCookieSecretAndSecureFlag(t *testing.T) {
-	env := setupP2TestServer(t, 3*time.Second)
+	env := httpharness.SetupAuthGateServer(t, 3*time.Second)
 	jwtSecret := []byte("stage1-mvp-p2-regression-jwt-secret-32-bytes")
 	authSvc := authsvc.NewService(authsvc.Config{
-		TxManager:     platform.NewTxManager(env.pool),
-		Directory:     env.authStore,
-		Tokens:        env.authStore,
+		TxManager:     pgxdb.NewTxManager(env.Pool),
+		Directory:     env.AuthStore,
+		Tokens:        env.AuthStore,
 		OIDC:          stubOIDCClient{},
-		SessionSigner: platform.NewHMACSessionSigner(jwtSecret, env.issuer),
-		Issuer:        env.issuer,
+		SessionSigner: platform.NewHMACSessionSigner(jwtSecret, env.Issuer),
+		Issuer:        env.Issuer,
 		IDGen:         platform.NewULIDGenerator(),
 	})
 
@@ -153,10 +153,10 @@ func TestP2_B2_AuthHandlerCookieSecretAndSecureFlag(t *testing.T) {
 }
 
 func TestP2_B3_B4_BUOwnerDisableScopeSeedProtectAndRevokePATs(t *testing.T) {
-	env := setupP2TestServer(t, 3*time.Second)
+	env := httpharness.SetupAuthGateServer(t, 3*time.Second)
 
 	// Create a bu_owner scoped ONLY to bu-alpha, plus a cross-BU user (bu-alpha + bu-beta)
-	if err := env.authStore.UpsertUser(context.Background(), identity.DirectoryUser{
+	if err := env.AuthStore.UpsertUser(context.Background(), identity.DirectoryUser{
 		UserID:          "usr-alpha-only-owner",
 		Email:           "alpha.owner@example.com",
 		DisplayName:     "Alpha Only Owner",
@@ -167,7 +167,7 @@ func TestP2_B3_B4_BUOwnerDisableScopeSeedProtectAndRevokePATs(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("upsert alpha owner: %v", err)
 	}
-	if err := env.authStore.UpsertUser(context.Background(), identity.DirectoryUser{
+	if err := env.AuthStore.UpsertUser(context.Background(), identity.DirectoryUser{
 		UserID:          "usr-cross-bu-user",
 		Email:           "cross.bu@example.com",
 		DisplayName:     "Cross BU User",
@@ -179,16 +179,16 @@ func TestP2_B3_B4_BUOwnerDisableScopeSeedProtectAndRevokePATs(t *testing.T) {
 		t.Fatalf("upsert cross bu user: %v", err)
 	}
 
-	alphaOwnerJWT := env.testJWTForUser(t, "usr-alpha-only-owner", "alpha.owner@example.com", []string{"bu_owner"}, []string{"bu-alpha"})
-	alphaBuilderJWT := env.testJWTForUser(t, "usr-alpha-builder", "dev.builder@example.com", []string{"builder"}, []string{"bu-alpha"})
+	alphaOwnerJWT := env.TestJWTForUser(t, "usr-alpha-only-owner", "alpha.owner@example.com", []string{"bu_owner"}, []string{"bu-alpha"})
+	alphaBuilderJWT := env.TestJWTForUser(t, "usr-alpha-builder", "dev.builder@example.com", []string{"builder"}, []string{"bu-alpha"})
 
 	// 1. B3: bu-alpha owner CANNOT disable bu-beta user, cross-BU user, or zero-BU user
 	for _, targetID := range []string{"usr-beta-builder", "usr-cross-bu-user", "usr-no-bu-guest"} {
-		st, _, body := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/admin/users/"+targetID+"/disable", alphaOwnerJWT, nil, nil)
+		st, _, body := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/admin/users/"+targetID+"/disable", alphaOwnerJWT, nil, nil)
 		if st != http.StatusForbidden {
 			t.Fatalf("bu-alpha owner disabling %s status = %d, want 403, body=%s", targetID, st, string(body))
 		}
-		u, err := env.authStore.LookupByUserID(context.Background(), targetID)
+		u, err := env.AuthStore.LookupByUserID(context.Background(), targetID)
 		if err != nil {
 			t.Fatalf("lookup %s: %v", targetID, err)
 		}
@@ -198,7 +198,7 @@ func TestP2_B3_B4_BUOwnerDisableScopeSeedProtectAndRevokePATs(t *testing.T) {
 	}
 
 	// 2. B4: Mint PAT for usr-alpha-builder, verify valid -> same-BU bu_owner disables -> PAT returns 401 -> reload seed -> still disabled & old PAT still 401!
-	st, _, patBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/me/tokens", alphaBuilderJWT, nil, map[string]any{
+	st, _, patBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/me/tokens", alphaBuilderJWT, nil, map[string]any{
 		"name": "pre-disable-pat",
 	})
 	if st != http.StatusCreated {
@@ -210,47 +210,47 @@ func TestP2_B3_B4_BUOwnerDisableScopeSeedProtectAndRevokePATs(t *testing.T) {
 	if err := json.Unmarshal(patBody, &minted); err != nil {
 		t.Fatalf("unmarshal pat: %v", err)
 	}
-	st, _, _ = doBearerJSON(t, http.MethodGet, env.srv.URL+"/api/v1/me", minted.Token, nil, nil)
+	st, _, _ = httpharness.DoBearerJSON(t, http.MethodGet, env.Srv.URL+"/api/v1/me", minted.Token, nil, nil)
 	if st != http.StatusOK {
 		t.Fatalf("PAT before disable status = %d, want 200", st)
 	}
 
-	st, _, disBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/admin/users/usr-alpha-builder/disable", alphaOwnerJWT, nil, nil)
+	st, _, disBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/admin/users/usr-alpha-builder/disable", alphaOwnerJWT, nil, nil)
 	if st != http.StatusOK {
 		t.Fatalf("same-BU owner disable status = %d, want 200, body=%s", st, string(disBody))
 	}
 
 	// Reload mock directory seed -> disabled MUST stay true!
-	if err := directory.LoadMockDirectory(context.Background(), "../../../../seed/mock_directory.yaml", env.authStore, nil); err != nil {
+	if err := directory.LoadMockDirectory(context.Background(), "../../../../seed/mock_directory.yaml", env.AuthStore, nil); err != nil {
 		t.Fatalf("reload mock directory: %v", err)
 	}
-	uAfterSeed, err := env.authStore.LookupByUserID(context.Background(), "usr-alpha-builder")
+	uAfterSeed, err := env.AuthStore.LookupByUserID(context.Background(), "usr-alpha-builder")
 	if err != nil {
 		t.Fatalf("lookup after seed reload: %v", err)
 	}
 	if !uAfterSeed.Disabled {
 		t.Fatalf("usr-alpha-builder became re-enabled after seed reload!")
 	}
-	st, _, _ = doBearerJSON(t, http.MethodGet, env.srv.URL+"/api/v1/me", minted.Token, nil, nil)
+	st, _, _ = httpharness.DoBearerJSON(t, http.MethodGet, env.Srv.URL+"/api/v1/me", minted.Token, nil, nil)
 	if st != http.StatusUnauthorized {
 		t.Fatalf("old PAT after disable+seed reload status = %d, want 401", st)
 	}
 
 	// Even if disabled is manually cleared in DB, old PAT remains revoked (revoked_at IS NOT NULL)
-	if _, err := env.pool.Exec(context.Background(), `UPDATE directory_users SET disabled = FALSE WHERE user_id = 'usr-alpha-builder'`); err != nil {
+	if _, err := env.Pool.Exec(context.Background(), `UPDATE directory_users SET disabled = FALSE WHERE user_id = 'usr-alpha-builder'`); err != nil {
 		t.Fatalf("manually re-enable in db: %v", err)
 	}
-	st, _, _ = doBearerJSON(t, http.MethodGet, env.srv.URL+"/api/v1/me", minted.Token, nil, nil)
+	st, _, _ = httpharness.DoBearerJSON(t, http.MethodGet, env.Srv.URL+"/api/v1/me", minted.Token, nil, nil)
 	if st != http.StatusUnauthorized {
 		t.Fatalf("old PAT issued before disable must stay 401 even if user re-enabled, got %d", st)
 	}
 }
 
 func TestP2_B5_B6_B7_S1_S3_GateAuthorVersionBindingsMultiRoleAndExpiry(t *testing.T) {
-	env := setupP2TestServer(t, 3*time.Second)
+	env := httpharness.SetupAuthGateServer(t, 3*time.Second)
 
 	// Add multi-role user [platform_admin, builder]
-	if err := env.authStore.UpsertUser(context.Background(), identity.DirectoryUser{
+	if err := env.AuthStore.UpsertUser(context.Background(), identity.DirectoryUser{
 		UserID:          "usr-multi-admin-builder",
 		Email:           "multi.ab@example.com",
 		DisplayName:     "Multi Admin+Builder",
@@ -262,17 +262,17 @@ func TestP2_B5_B6_B7_S1_S3_GateAuthorVersionBindingsMultiRoleAndExpiry(t *testin
 		t.Fatalf("upsert multi-role user: %v", err)
 	}
 
-	builder1JWT := env.testJWTForUser(t, "usr-alpha-builder", "dev.builder@example.com", []string{"builder"}, []string{"bu-alpha"})
-	builder2JWT := env.testJWTForUser(t, "usr-alpha-builder-2", "dev2.builder@example.com", []string{"builder"}, []string{"bu-alpha"})
-	opsJWT := env.testJWTForUser(t, "usr-ops-release", "ops.release@example.com", []string{"operations"}, []string{"bu-alpha", "bu-beta"})
-	ownerJWT := env.testJWTForUser(t, "usr-uria-owner", "uria.buowner@example.com", []string{"bu_owner"}, []string{"bu-alpha", "bu-beta"})
-	multiAdminBuilderJWT := env.testJWTForUser(t, "usr-multi-admin-builder", "multi.ab@example.com", []string{"platform_admin", "builder"}, []string{"bu-alpha"})
+	builder1JWT := env.TestJWTForUser(t, "usr-alpha-builder", "dev.builder@example.com", []string{"builder"}, []string{"bu-alpha"})
+	builder2JWT := env.TestJWTForUser(t, "usr-alpha-builder-2", "dev2.builder@example.com", []string{"builder"}, []string{"bu-alpha"})
+	opsJWT := env.TestJWTForUser(t, "usr-ops-release", "ops.release@example.com", []string{"operations"}, []string{"bu-alpha", "bu-beta"})
+	ownerJWT := env.TestJWTForUser(t, "usr-uria-owner", "uria.buowner@example.com", []string{"bu_owner"}, []string{"bu-alpha", "bu-beta"})
+	multiAdminBuilderJWT := env.TestJWTForUser(t, "usr-multi-admin-builder", "multi.ab@example.com", []string{"platform_admin", "builder"}, []string{"bu-alpha"})
 
 	actorA, err := identity.NewActor("usr-alpha-builder", identity.RoleBuilder, identity.ViaWeb, "")
 	if err != nil {
 		t.Fatalf("actorA: %v", err)
 	}
-	specNode, err := env.decSvc.CreateNode(context.Background(), appdecision.CreateNodeCommand{
+	specNode, err := env.DecSvc.CreateNode(context.Background(), appdecision.CreateNodeCommand{
 		BUID:                  "bu-alpha",
 		NodeType:              "spec",
 		Title:                 "Spec For Trusted Author Test",
@@ -288,7 +288,7 @@ func TestP2_B5_B6_B7_S1_S3_GateAuthorVersionBindingsMultiRoleAndExpiry(t *testin
 	nodeID := string(specNode.NodeID)
 
 	// B6: Opening Gate1 with wrong target version -> 409
-	st, _, verMismatchBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates", opsJWT, map[string]string{
+	st, _, verMismatchBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates", opsJWT, map[string]string{
 		"If-Match":        `"0"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -306,7 +306,7 @@ func TestP2_B5_B6_B7_S1_S3_GateAuthorVersionBindingsMultiRoleAndExpiry(t *testin
 	}
 
 	// B6: Opening Gate1 missing required binding -> 422
-	st, _, missingBindBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates", opsJWT, map[string]string{
+	st, _, missingBindBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates", opsJWT, map[string]string{
 		"If-Match":        `"0"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -323,7 +323,7 @@ func TestP2_B5_B6_B7_S1_S3_GateAuthorVersionBindingsMultiRoleAndExpiry(t *testin
 	}
 
 	// B6: drop_paying_customer with mismatched affected_paying_customer_count (2 != 3) -> 422
-	st, _, badCountBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates", opsJWT, map[string]string{
+	st, _, badCountBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates", opsJWT, map[string]string{
 		"If-Match":        `"0"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -343,7 +343,7 @@ func TestP2_B5_B6_B7_S1_S3_GateAuthorVersionBindingsMultiRoleAndExpiry(t *testin
 	}
 
 	// B6: Incompatible target type (role_grant targeting decision_node) -> 422
-	st, _, badTargetBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates", opsJWT, map[string]string{
+	st, _, badTargetBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates", opsJWT, map[string]string{
 		"If-Match":        `"0"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -411,7 +411,7 @@ func TestP2_B5_B6_B7_S1_S3_GateAuthorVersionBindingsMultiRoleAndExpiry(t *testin
 			},
 		},
 	} {
-		st, _, typeErrBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates", opsJWT, map[string]string{
+		st, _, typeErrBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates", opsJWT, map[string]string{
 			"If-Match":        `"0"`,
 			"Idempotency-Key": uuid.NewString(),
 		}, tc.body)
@@ -462,7 +462,7 @@ func TestP2_B5_B6_B7_S1_S3_GateAuthorVersionBindingsMultiRoleAndExpiry(t *testin
 			},
 		},
 	} {
-		st, _, unsupBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates", opsJWT, map[string]string{
+		st, _, unsupBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates", opsJWT, map[string]string{
 			"If-Match":        `"0"`,
 			"Idempotency-Key": uuid.NewString(),
 		}, tc.body)
@@ -477,7 +477,7 @@ func TestP2_B5_B6_B7_S1_S3_GateAuthorVersionBindingsMultiRoleAndExpiry(t *testin
 	}
 
 	// B5: Operations opens Gate1 on Builder A's node -> AuthorUserID MUST be Builder A
-	st, _, openBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates", opsJWT, map[string]string{
+	st, _, openBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates", opsJWT, map[string]string{
 		"If-Match":        `"0"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -503,7 +503,7 @@ func TestP2_B5_B6_B7_S1_S3_GateAuthorVersionBindingsMultiRoleAndExpiry(t *testin
 	g1ID := opened["gate_decision_id"].(string)
 
 	// B5: Builder A attempts to approve Gate1 opened by Ops -> 403 Forbidden
-	st, _, selfApproveBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates/"+g1ID+"/decisions", builder1JWT, map[string]string{
+	st, _, selfApproveBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates/"+g1ID+"/decisions", builder1JWT, map[string]string{
 		"If-Match":        `"1"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -519,7 +519,7 @@ func TestP2_B5_B6_B7_S1_S3_GateAuthorVersionBindingsMultiRoleAndExpiry(t *testin
 		{"decision": "approve", "note": "default role"},
 		{"decision": "approve", "approver_role": "builder", "note": "explicit builder role"},
 	} {
-		st, _, multiBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates/"+g1ID+"/decisions", multiAdminBuilderJWT, map[string]string{
+		st, _, multiBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates/"+g1ID+"/decisions", multiAdminBuilderJWT, map[string]string{
 			"If-Match":        `"1"`,
 			"Idempotency-Key": uuid.NewString(),
 		}, reqBody)
@@ -529,7 +529,7 @@ func TestP2_B5_B6_B7_S1_S3_GateAuthorVersionBindingsMultiRoleAndExpiry(t *testin
 	}
 
 	// S1: Peer builder2 sends mfa_verified=true in JSON body without MFA claim in auth context -> recorded MFAVerified MUST be false
-	st, _, appBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates/"+g1ID+"/decisions", builder2JWT, map[string]string{
+	st, _, appBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates/"+g1ID+"/decisions", builder2JWT, map[string]string{
 		"If-Match":        `"1"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -554,19 +554,19 @@ func TestP2_B5_B6_B7_S1_S3_GateAuthorVersionBindingsMultiRoleAndExpiry(t *testin
 	}
 
 	// S3: FindLatestActiveGate ignores expired active gate
-	if _, found, err := env.gateRepo.FindLatestActiveGate(context.Background(), "bu-alpha", nodeID, gate.Gate1); err != nil || !found {
+	if _, found, err := env.GateRepo.FindLatestActiveGate(context.Background(), "bu-alpha", nodeID, gate.Gate1); err != nil || !found {
 		t.Fatalf("FindLatestActiveGate before expiry: found=%v err=%v", found, err)
 	}
-	if _, err := env.pool.Exec(context.Background(), `UPDATE gate_decisions_projection SET expires_at = NOW() - INTERVAL '1 hour' WHERE gate_decision_id = $1`, g1ID); err != nil {
+	if _, err := env.Pool.Exec(context.Background(), `UPDATE gate_decisions_projection SET expires_at = NOW() - INTERVAL '1 hour' WHERE gate_decision_id = $1`, g1ID); err != nil {
 		t.Fatalf("expire gate in db: %v", err)
 	}
-	if _, found, err := env.gateRepo.FindLatestActiveGate(context.Background(), "bu-alpha", nodeID, gate.Gate1); err != nil || found {
+	if _, found, err := env.GateRepo.FindLatestActiveGate(context.Background(), "bu-alpha", nodeID, gate.Gate1); err != nil || found {
 		t.Fatalf("FindLatestActiveGate after expiry should return found=false, got found=%v err=%v", found, err)
 	}
 
 	// R2-B2: role_grant trusted target & version checks
 	// 1. Non-existent target user -> 404
-	st, _, rgNotFoundBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates", opsJWT, map[string]string{
+	st, _, rgNotFoundBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates", opsJWT, map[string]string{
 		"If-Match":        `"0"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -586,7 +586,7 @@ func TestP2_B5_B6_B7_S1_S3_GateAuthorVersionBindingsMultiRoleAndExpiry(t *testin
 	}
 
 	// 2. Version mismatch against target user's revocation_epoch -> 409
-	st, _, rgVerMismatchBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates", opsJWT, map[string]string{
+	st, _, rgVerMismatchBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates", opsJWT, map[string]string{
 		"If-Match":        `"0"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -606,7 +606,7 @@ func TestP2_B5_B6_B7_S1_S3_GateAuthorVersionBindingsMultiRoleAndExpiry(t *testin
 	}
 
 	// 3. target_principal_id mismatch with target_aggregate_id -> 422
-	st, _, rgPrincipalMismatchBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates", opsJWT, map[string]string{
+	st, _, rgPrincipalMismatchBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates", opsJWT, map[string]string{
 		"If-Match":        `"0"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -626,7 +626,7 @@ func TestP2_B5_B6_B7_S1_S3_GateAuthorVersionBindingsMultiRoleAndExpiry(t *testin
 	}
 
 	// B7: role_grant DOES allow platform_admin + bu_owner dual sign-off
-	st, _, rgOpenBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates", opsJWT, map[string]string{
+	st, _, rgOpenBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates", opsJWT, map[string]string{
 		"If-Match":        `"0"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -648,8 +648,8 @@ func TestP2_B5_B6_B7_S1_S3_GateAuthorVersionBindingsMultiRoleAndExpiry(t *testin
 	_ = json.Unmarshal(rgOpenBody, &rg)
 	rgID := rg["gate_decision_id"].(string)
 
-	adminJWT := env.testJWTForUser(t, "usr-platform-admin", "sys.admin@example.com", []string{"platform_admin"}, []string{"bu-alpha", "bu-beta"})
-	st, _, rgVote1 := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates/"+rgID+"/decisions", adminJWT, map[string]string{
+	adminJWT := env.TestJWTForUser(t, "usr-platform-admin", "sys.admin@example.com", []string{"platform_admin"}, []string{"bu-alpha", "bu-beta"})
+	st, _, rgVote1 := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates/"+rgID+"/decisions", adminJWT, map[string]string{
 		"If-Match":        `"1"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -659,7 +659,7 @@ func TestP2_B5_B6_B7_S1_S3_GateAuthorVersionBindingsMultiRoleAndExpiry(t *testin
 	if st != http.StatusOK {
 		t.Fatalf("platform_admin on role_grant status=%d body=%s", st, string(rgVote1))
 	}
-	st, _, rgVote2 := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates/"+rgID+"/decisions", ownerJWT, map[string]string{
+	st, _, rgVote2 := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates/"+rgID+"/decisions", ownerJWT, map[string]string{
 		"If-Match":        `"2"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -676,7 +676,7 @@ func TestP2_B5_B6_B7_S1_S3_GateAuthorVersionBindingsMultiRoleAndExpiry(t *testin
 	}
 
 	// 4. role_grant opener is recorded as author_user_id and cannot self-approve -> 403
-	st, _, rgOwnerOpenBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates", ownerJWT, map[string]string{
+	st, _, rgOwnerOpenBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates", ownerJWT, map[string]string{
 		"If-Match":        `"0"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -700,7 +700,7 @@ func TestP2_B5_B6_B7_S1_S3_GateAuthorVersionBindingsMultiRoleAndExpiry(t *testin
 		t.Fatalf("role_grant author_user_id = %v, want usr-uria-owner", rgOwnerOpened["author_user_id"])
 	}
 	rgOwnerID := rgOwnerOpened["gate_decision_id"].(string)
-	st, _, rgSelfApprove := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates/"+rgOwnerID+"/decisions", ownerJWT, map[string]string{
+	st, _, rgSelfApprove := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates/"+rgOwnerID+"/decisions", ownerJWT, map[string]string{
 		"If-Match":        `"1"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -730,7 +730,7 @@ func (f *failingDownstreamDecisionRepo) UpsertNode(ctx context.Context, node aud
 
 func TestP2_B8_StaleDownstreamFailureRollsBackPostgresTx(t *testing.T) {
 	pool := testutil.NewTestDB(t)
-	txMgr := platform.NewTxManager(pool)
+	txMgr := pgxdb.NewTxManager(pool)
 	es := postgres.NewEventStore(pool)
 	realRepo := postgres.NewDecisionRepository(pool)
 
@@ -840,7 +840,7 @@ func TestP2_B8_StaleDownstreamFailureRollsBackPostgresTx(t *testing.T) {
 }
 
 func TestP2_R2B4_MultiRoleAuditorCannotDisableUser(t *testing.T) {
-	env := setupP2TestServer(t, 3*time.Second)
+	env := httpharness.SetupAuthGateServer(t, 3*time.Second)
 
 	for _, u := range []identity.DirectoryUser{
 		{
@@ -862,13 +862,13 @@ func TestP2_R2B4_MultiRoleAuditorCannotDisableUser(t *testing.T) {
 			RevocationEpoch: 1,
 		},
 	} {
-		if err := env.authStore.UpsertUser(context.Background(), u); err != nil {
+		if err := env.AuthStore.UpsertUser(context.Background(), u); err != nil {
 			t.Fatalf("upsert %s: %v", u.UserID, err)
 		}
 	}
 
-	targetBuilderJWT := env.testJWTForUser(t, "usr-alpha-builder", "dev.builder@example.com", []string{"builder"}, []string{"bu-alpha"})
-	st, _, patBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/me/tokens", targetBuilderJWT, nil, map[string]any{
+	targetBuilderJWT := env.TestJWTForUser(t, "usr-alpha-builder", "dev.builder@example.com", []string{"builder"}, []string{"bu-alpha"})
+	st, _, patBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/me/tokens", targetBuilderJWT, nil, map[string]any{
 		"name": "target-active-pat",
 	})
 	if st != http.StatusCreated {
@@ -881,8 +881,8 @@ func TestP2_R2B4_MultiRoleAuditorCannotDisableUser(t *testing.T) {
 		t.Fatalf("unmarshal target PAT: %v", err)
 	}
 
-	auditorOwnerJWT := env.testJWTForUser(t, "usr-auditor-bu-owner", "aud.owner@example.com", []string{"auditor", "bu_owner"}, []string{"bu-alpha"})
-	auditorAdminJWT := env.testJWTForUser(t, "usr-auditor-platform-admin", "aud.admin@example.com", []string{"auditor", "platform_admin"}, []string{"bu-alpha", "bu-beta"})
+	auditorOwnerJWT := env.TestJWTForUser(t, "usr-auditor-bu-owner", "aud.owner@example.com", []string{"auditor", "bu_owner"}, []string{"bu-alpha"})
+	auditorAdminJWT := env.TestJWTForUser(t, "usr-auditor-platform-admin", "aud.admin@example.com", []string{"auditor", "platform_admin"}, []string{"bu-alpha", "bu-beta"})
 
 	for _, tc := range []struct {
 		name string
@@ -891,20 +891,20 @@ func TestP2_R2B4_MultiRoleAuditorCannotDisableUser(t *testing.T) {
 		{"[auditor, bu_owner]", auditorOwnerJWT},
 		{"[auditor, platform_admin]", auditorAdminJWT},
 	} {
-		st, _, body := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/admin/users/usr-alpha-builder/disable", tc.jwt, nil, nil)
+		st, _, body := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/admin/users/usr-alpha-builder/disable", tc.jwt, nil, nil)
 		if st != http.StatusForbidden {
 			t.Fatalf("%s disable status = %d, want 403, body=%s", tc.name, st, string(body))
 		}
 	}
 
-	targetAfter, err := env.authStore.LookupByUserID(context.Background(), "usr-alpha-builder")
+	targetAfter, err := env.AuthStore.LookupByUserID(context.Background(), "usr-alpha-builder")
 	if err != nil {
 		t.Fatalf("lookup target user: %v", err)
 	}
 	if targetAfter.Disabled {
 		t.Fatalf("target user disabled = true after rejected auditor disable attempts, want false")
 	}
-	st, _, meBody := doBearerJSON(t, http.MethodGet, env.srv.URL+"/api/v1/me", minted.Token, nil, nil)
+	st, _, meBody := httpharness.DoBearerJSON(t, http.MethodGet, env.Srv.URL+"/api/v1/me", minted.Token, nil, nil)
 	if st != http.StatusOK {
 		t.Fatalf("target PAT after rejected auditor disable status = %d, want 200, body=%s", st, string(meBody))
 	}
@@ -921,7 +921,7 @@ func (f *failingRevokeTokenStore) RevokeAllByOwner(context.Context, string, time
 
 func TestP2_R2S3_DisableUserRollsBackWhenRevokeAllFails(t *testing.T) {
 	pool := testutil.NewTestDB(t)
-	txMgr := platform.NewTxManager(pool)
+	txMgr := pgxdb.NewTxManager(pool)
 	authStore := postgres.NewAuthStore(pool)
 	repoRoot := "../../../../"
 	if err := directory.LoadMockDirectory(context.Background(), repoRoot+"seed/mock_directory.yaml", authStore, nil); err != nil {
@@ -968,11 +968,11 @@ func TestP2_R2S3_DisableUserRollsBackWhenRevokeAllFails(t *testing.T) {
 }
 
 func TestP2_R3B1_UpsertUserDirectoryChangeBumpsRevocationEpoch(t *testing.T) {
-	env := setupP2TestServer(t, 3*time.Second)
+	env := httpharness.SetupAuthGateServer(t, 3*time.Second)
 	ctx := context.Background()
-	opsJWT := env.testJWTForUser(t, "usr-ops-release", "ops.release@example.com", []string{"operations"}, []string{"bu-alpha", "bu-beta"})
+	opsJWT := env.TestJWTForUser(t, "usr-ops-release", "ops.release@example.com", []string{"operations"}, []string{"bu-alpha", "bu-beta"})
 
-	u0, err := env.authStore.LookupByUserID(ctx, "usr-alpha-builder")
+	u0, err := env.AuthStore.LookupByUserID(ctx, "usr-alpha-builder")
 	if err != nil {
 		t.Fatalf("lookup usr-alpha-builder: %v", err)
 	}
@@ -981,10 +981,10 @@ func TestP2_R3B1_UpsertUserDirectoryChangeBumpsRevocationEpoch(t *testing.T) {
 	}
 
 	// Identical UpsertUser must NOT bump revocation_epoch
-	if err := env.authStore.UpsertUser(ctx, u0); err != nil {
+	if err := env.AuthStore.UpsertUser(ctx, u0); err != nil {
 		t.Fatalf("idempotent UpsertUser: %v", err)
 	}
-	uSame, err := env.authStore.LookupByUserID(ctx, "usr-alpha-builder")
+	uSame, err := env.AuthStore.LookupByUserID(ctx, "usr-alpha-builder")
 	if err != nil {
 		t.Fatalf("lookup after identical upsert: %v", err)
 	}
@@ -995,10 +995,10 @@ func TestP2_R3B1_UpsertUserDirectoryChangeBumpsRevocationEpoch(t *testing.T) {
 	// Modifying roles via UpsertUser MUST bump revocation_epoch to 2
 	uRoleChanged := u0
 	uRoleChanged.Roles = []identity.Role{identity.RoleBuilder, identity.RoleSeller}
-	if err := env.authStore.UpsertUser(ctx, uRoleChanged); err != nil {
+	if err := env.AuthStore.UpsertUser(ctx, uRoleChanged); err != nil {
 		t.Fatalf("UpsertUser role change: %v", err)
 	}
-	u1, err := env.authStore.LookupByUserID(ctx, "usr-alpha-builder")
+	u1, err := env.AuthStore.LookupByUserID(ctx, "usr-alpha-builder")
 	if err != nil {
 		t.Fatalf("lookup after role change: %v", err)
 	}
@@ -1007,7 +1007,7 @@ func TestP2_R3B1_UpsertUserDirectoryChangeBumpsRevocationEpoch(t *testing.T) {
 	}
 
 	// Opening role_grant with stale epoch 1 -> 409 Conflict
-	st, _, staleBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates", opsJWT, map[string]string{
+	st, _, staleBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates", opsJWT, map[string]string{
 		"If-Match":        `"0"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -1027,7 +1027,7 @@ func TestP2_R3B1_UpsertUserDirectoryChangeBumpsRevocationEpoch(t *testing.T) {
 	}
 
 	// Opening role_grant with new epoch 2 -> 201 Created
-	st, _, okBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates", opsJWT, map[string]string{
+	st, _, okBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates", opsJWT, map[string]string{
 		"If-Match":        `"0"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -1049,10 +1049,10 @@ func TestP2_R3B1_UpsertUserDirectoryChangeBumpsRevocationEpoch(t *testing.T) {
 	// Modifying BU IDs via UpsertUser MUST bump revocation_epoch to 3
 	uBUChanged := u1
 	uBUChanged.BUIDs = []string{"bu-alpha", "bu-beta"}
-	if err := env.authStore.UpsertUser(ctx, uBUChanged); err != nil {
+	if err := env.AuthStore.UpsertUser(ctx, uBUChanged); err != nil {
 		t.Fatalf("UpsertUser BU change: %v", err)
 	}
-	u2, err := env.authStore.LookupByUserID(ctx, "usr-alpha-builder")
+	u2, err := env.AuthStore.LookupByUserID(ctx, "usr-alpha-builder")
 	if err != nil {
 		t.Fatalf("lookup after BU change: %v", err)
 	}
@@ -1060,7 +1060,7 @@ func TestP2_R3B1_UpsertUserDirectoryChangeBumpsRevocationEpoch(t *testing.T) {
 		t.Fatalf("revocation_epoch after BU change = %d, want 3", u2.RevocationEpoch)
 	}
 
-	st, _, stale2Body := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates", opsJWT, map[string]string{
+	st, _, stale2Body := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates", opsJWT, map[string]string{
 		"If-Match":        `"0"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -1081,10 +1081,10 @@ func TestP2_R3B1_UpsertUserDirectoryChangeBumpsRevocationEpoch(t *testing.T) {
 }
 
 func TestP2_R3B2_GateSoDExcludesOriginalProposerAndLastModifier(t *testing.T) {
-	env := setupP2TestServer(t, 3*time.Second)
+	env := httpharness.SetupAuthGateServer(t, 3*time.Second)
 	ctx := context.Background()
 
-	if err := env.authStore.UpsertUser(ctx, identity.DirectoryUser{
+	if err := env.AuthStore.UpsertUser(ctx, identity.DirectoryUser{
 		UserID:      "usr-alpha-node-owner",
 		Email:       "node.owner@example.com",
 		DisplayName: "Node Owner",
@@ -1095,18 +1095,18 @@ func TestP2_R3B2_GateSoDExcludesOriginalProposerAndLastModifier(t *testing.T) {
 		t.Fatalf("upsert node owner user: %v", err)
 	}
 
-	builderAJWT := env.testJWTForUser(t, "usr-alpha-builder", "dev.builder@example.com", []string{"builder"}, []string{"bu-alpha"})
-	builderBJWT := env.testJWTForUser(t, "usr-alpha-builder-2", "dev2.builder@example.com", []string{"builder"}, []string{"bu-alpha"})
-	nodeOwnerJWT := env.testJWTForUser(t, "usr-alpha-node-owner", "node.owner@example.com", []string{"builder"}, []string{"bu-alpha"})
-	opsJWT := env.testJWTForUser(t, "usr-ops-release", "ops.release@example.com", []string{"operations"}, []string{"bu-alpha", "bu-beta"})
-	ownerJWT := env.testJWTForUser(t, "usr-uria-owner", "uria.buowner@example.com", []string{"bu_owner"}, []string{"bu-alpha", "bu-beta"})
+	builderAJWT := env.TestJWTForUser(t, "usr-alpha-builder", "dev.builder@example.com", []string{"builder"}, []string{"bu-alpha"})
+	builderBJWT := env.TestJWTForUser(t, "usr-alpha-builder-2", "dev2.builder@example.com", []string{"builder"}, []string{"bu-alpha"})
+	nodeOwnerJWT := env.TestJWTForUser(t, "usr-alpha-node-owner", "node.owner@example.com", []string{"builder"}, []string{"bu-alpha"})
+	opsJWT := env.TestJWTForUser(t, "usr-ops-release", "ops.release@example.com", []string{"operations"}, []string{"bu-alpha", "bu-beta"})
+	ownerJWT := env.TestJWTForUser(t, "usr-uria-owner", "uria.buowner@example.com", []string{"bu_owner"}, []string{"bu-alpha", "bu-beta"})
 
 	// Agent owned by Builder A creates v1, while node OwnerUserID is a distinct third user (usr-alpha-node-owner).
 	actorA, err := identity.NewActor("tok-agent-proposer", identity.RoleAgent, identity.ViaMCP, "usr-alpha-builder")
 	if err != nil {
 		t.Fatalf("actorA: %v", err)
 	}
-	v1, err := env.decSvc.CreateNode(ctx, appdecision.CreateNodeCommand{
+	v1, err := env.DecSvc.CreateNode(ctx, appdecision.CreateNodeCommand{
 		BUID:        "bu-alpha",
 		NodeType:    "spec",
 		Title:       "Dual-Author SoD Spec",
@@ -1125,7 +1125,7 @@ func TestP2_R3B2_GateSoDExcludesOriginalProposerAndLastModifier(t *testing.T) {
 		t.Fatalf("actorB: %v", err)
 	}
 	newSummary := "v2 revised by Builder B"
-	v2, err := env.decSvc.ReviseNode(ctx, appdecision.ReviseNodeCommand{
+	v2, err := env.DecSvc.ReviseNode(ctx, appdecision.ReviseNodeCommand{
 		BUID:            "bu-alpha",
 		NodeID:          v1.NodeID,
 		ExpectedVersion: 1,
@@ -1140,7 +1140,7 @@ func TestP2_R3B2_GateSoDExcludesOriginalProposerAndLastModifier(t *testing.T) {
 	}
 
 	// Ops opens Gate1 on v2
-	st, _, openBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates", opsJWT, map[string]string{
+	st, _, openBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates", opsJWT, map[string]string{
 		"If-Match":        `"0"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -1161,7 +1161,7 @@ func TestP2_R3B2_GateSoDExcludesOriginalProposerAndLastModifier(t *testing.T) {
 	g1ID := opened["gate_decision_id"].(string)
 
 	// Builder A (human owner of original Agent proposer, distinct from node OwnerUserID) CANNOT approve -> 403
-	st, _, bodyA := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates/"+g1ID+"/decisions", builderAJWT, map[string]string{
+	st, _, bodyA := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates/"+g1ID+"/decisions", builderAJWT, map[string]string{
 		"If-Match":        `"1"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -1173,7 +1173,7 @@ func TestP2_R3B2_GateSoDExcludesOriginalProposerAndLastModifier(t *testing.T) {
 	}
 
 	// Builder B (last modifier) CANNOT approve -> 403
-	st, _, bodyB := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates/"+g1ID+"/decisions", builderBJWT, map[string]string{
+	st, _, bodyB := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates/"+g1ID+"/decisions", builderBJWT, map[string]string{
 		"If-Match":        `"1"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -1185,7 +1185,7 @@ func TestP2_R3B2_GateSoDExcludesOriginalProposerAndLastModifier(t *testing.T) {
 	}
 
 	// Node Owner (distinct third user) ALSO CANNOT approve -> 403
-	st, _, bodyNodeOwner := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates/"+g1ID+"/decisions", nodeOwnerJWT, map[string]string{
+	st, _, bodyNodeOwner := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates/"+g1ID+"/decisions", nodeOwnerJWT, map[string]string{
 		"If-Match":        `"1"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -1197,7 +1197,7 @@ func TestP2_R3B2_GateSoDExcludesOriginalProposerAndLastModifier(t *testing.T) {
 	}
 
 	// Third eligible approver (bu_owner) CAN approve -> 200 active
-	st, _, bodyOwner := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates/"+g1ID+"/decisions", ownerJWT, map[string]string{
+	st, _, bodyOwner := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates/"+g1ID+"/decisions", ownerJWT, map[string]string{
 		"If-Match":        `"1"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -1214,7 +1214,7 @@ func TestP2_R3B2_GateSoDExcludesOriginalProposerAndLastModifier(t *testing.T) {
 	}
 
 	// role_grant target user CANNOT approve their own role_grant even if they hold an eligible role -> 403
-	st, _, rgOpenBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates", opsJWT, map[string]string{
+	st, _, rgOpenBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates", opsJWT, map[string]string{
 		"If-Match":        `"0"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -1236,7 +1236,7 @@ func TestP2_R3B2_GateSoDExcludesOriginalProposerAndLastModifier(t *testing.T) {
 	_ = json.Unmarshal(rgOpenBody, &rgOpened)
 	rgID := rgOpened["gate_decision_id"].(string)
 
-	st, _, rgSelfTargetBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates/"+rgID+"/decisions", ownerJWT, map[string]string{
+	st, _, rgSelfTargetBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates/"+rgID+"/decisions", ownerJWT, map[string]string{
 		"If-Match":        `"1"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -1249,18 +1249,18 @@ func TestP2_R3B2_GateSoDExcludesOriginalProposerAndLastModifier(t *testing.T) {
 }
 
 func TestP2_R3B3_DecideGateTargetDriftExpiresGateAndReturns409(t *testing.T) {
-	env := setupP2TestServer(t, 3*time.Second)
+	env := httpharness.SetupAuthGateServer(t, 3*time.Second)
 	ctx := context.Background()
 
-	builder1JWT := env.testJWTForUser(t, "usr-alpha-builder", "dev.builder@example.com", []string{"builder"}, []string{"bu-alpha"})
-	ownerJWT := env.testJWTForUser(t, "usr-uria-owner", "uria.buowner@example.com", []string{"bu_owner"}, []string{"bu-alpha", "bu-beta"})
-	sellerJWT := env.testJWTForUser(t, "usr-eason-seller", "eason.seller@example.com", []string{"seller"}, []string{"bu-alpha"})
+	builder1JWT := env.TestJWTForUser(t, "usr-alpha-builder", "dev.builder@example.com", []string{"builder"}, []string{"bu-alpha"})
+	ownerJWT := env.TestJWTForUser(t, "usr-uria-owner", "uria.buowner@example.com", []string{"bu_owner"}, []string{"bu-alpha", "bu-beta"})
+	sellerJWT := env.TestJWTForUser(t, "usr-eason-seller", "eason.seller@example.com", []string{"seller"}, []string{"bu-alpha"})
 
 	actorA, err := identity.NewActor("usr-alpha-builder", identity.RoleBuilder, identity.ViaWeb, "")
 	if err != nil {
 		t.Fatalf("actorA: %v", err)
 	}
-	nodeV1, err := env.decSvc.CreateNode(ctx, appdecision.CreateNodeCommand{
+	nodeV1, err := env.DecSvc.CreateNode(ctx, appdecision.CreateNodeCommand{
 		BUID:                  "bu-alpha",
 		NodeType:              "spec",
 		Title:                 "Drift Detection Spec",
@@ -1275,7 +1275,7 @@ func TestP2_R3B3_DecideGateTargetDriftExpiresGateAndReturns409(t *testing.T) {
 	}
 
 	// Open drop_paying_customer Gate on v1 (5 paying customers)
-	st, _, openBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates", builder1JWT, map[string]string{
+	st, _, openBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates", builder1JWT, map[string]string{
 		"If-Match":        `"0"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -1298,7 +1298,7 @@ func TestP2_R3B3_DecideGateTargetDriftExpiresGateAndReturns409(t *testing.T) {
 	gID := opened["gate_decision_id"].(string)
 
 	// Vote 1: bu_owner approves -> pending (ver 2)
-	st, hdrV1, v1Body := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates/"+gID+"/decisions", ownerJWT, map[string]string{
+	st, hdrV1, v1Body := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates/"+gID+"/decisions", ownerJWT, map[string]string{
 		"If-Match":        `"1"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -1320,7 +1320,7 @@ func TestP2_R3B3_DecideGateTargetDriftExpiresGateAndReturns409(t *testing.T) {
 
 	// Upstream decision node is revised to v2 between vote 1 and vote 2!
 	revSummary := "v2 revised mid-signoff"
-	v2Node, err := env.decSvc.ReviseNode(ctx, appdecision.ReviseNodeCommand{
+	v2Node, err := env.DecSvc.ReviseNode(ctx, appdecision.ReviseNodeCommand{
 		BUID:            "bu-alpha",
 		NodeID:          nodeV1.NodeID,
 		ExpectedVersion: 1,
@@ -1336,7 +1336,7 @@ func TestP2_R3B3_DecideGateTargetDriftExpiresGateAndReturns409(t *testing.T) {
 
 	// Vote 2: seller attempts to approve -> MUST return 409 Conflict (GATE_TARGET_DRIFTED, gate_state=expired)
 	idemKeyDrift := uuid.NewString()
-	st, hdrDrift, driftBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates/"+gID+"/decisions", sellerJWT, map[string]string{
+	st, hdrDrift, driftBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates/"+gID+"/decisions", sellerJWT, map[string]string{
 		"If-Match":        etagV1,
 		"Idempotency-Key": idemKeyDrift,
 	}, map[string]any{
@@ -1358,7 +1358,7 @@ func TestP2_R3B3_DecideGateTargetDriftExpiresGateAndReturns409(t *testing.T) {
 	}
 
 	// Idempotent replay of drifted 409 response returns identical 409, Content-Type, ETag, and body without writing duplicate events
-	stReplay, hdrReplay, replayBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates/"+gID+"/decisions", sellerJWT, map[string]string{
+	stReplay, hdrReplay, replayBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates/"+gID+"/decisions", sellerJWT, map[string]string{
 		"If-Match":        etagV1,
 		"Idempotency-Key": idemKeyDrift,
 	}, map[string]any{
@@ -1386,7 +1386,7 @@ func TestP2_R3B3_DecideGateTargetDriftExpiresGateAndReturns409(t *testing.T) {
 	}
 
 	// GET Gate confirms state == expired (NOT active)
-	stGet, _, getBody := doBearerJSON(t, http.MethodGet, env.srv.URL+"/api/v1/business-units/bu-alpha/gates/"+gID, sellerJWT, nil, nil)
+	stGet, _, getBody := httpharness.DoBearerJSON(t, http.MethodGet, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates/"+gID, sellerJWT, nil, nil)
 	if stGet != http.StatusOK {
 		t.Fatalf("GET drifted gate status=%d body=%s", stGet, string(getBody))
 	}
@@ -1397,12 +1397,12 @@ func TestP2_R3B3_DecideGateTargetDriftExpiresGateAndReturns409(t *testing.T) {
 	}
 
 	// Event stream MUST contain exactly 1 GateExpired and MUST NOT contain GateDecisionActivated
-	assertGateExpiredOnlyOnce(t, ctx, env, gID)
+	env.AssertGateExpiredOnlyOnce(t, ctx, gID)
 
 	// role_grant drift: open role_grant at epoch 1 -> platform_admin vote 1 -> target user's roles change (epoch becomes 2) -> bu_owner vote 2 -> 409 expired
-	opsJWT := env.testJWTForUser(t, "usr-ops-release", "ops.release@example.com", []string{"operations"}, []string{"bu-alpha", "bu-beta"})
-	adminJWT := env.testJWTForUser(t, "usr-platform-admin", "sys.admin@example.com", []string{"platform_admin"}, []string{"bu-alpha", "bu-beta"})
-	stRGOpen, _, rgOpenBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates", opsJWT, map[string]string{
+	opsJWT := env.TestJWTForUser(t, "usr-ops-release", "ops.release@example.com", []string{"operations"}, []string{"bu-alpha", "bu-beta"})
+	adminJWT := env.TestJWTForUser(t, "usr-platform-admin", "sys.admin@example.com", []string{"platform_admin"}, []string{"bu-alpha", "bu-beta"})
+	stRGOpen, _, rgOpenBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates", opsJWT, map[string]string{
 		"If-Match":        `"0"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -1424,7 +1424,7 @@ func TestP2_R3B3_DecideGateTargetDriftExpiresGateAndReturns409(t *testing.T) {
 	_ = json.Unmarshal(rgOpenBody, &rgOpen)
 	rgID := rgOpen["gate_decision_id"].(string)
 
-	stRGV1, _, rgV1Body := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates/"+rgID+"/decisions", adminJWT, map[string]string{
+	stRGV1, _, rgV1Body := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates/"+rgID+"/decisions", adminJWT, map[string]string{
 		"If-Match":        `"1"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -1435,16 +1435,16 @@ func TestP2_R3B3_DecideGateTargetDriftExpiresGateAndReturns409(t *testing.T) {
 		t.Fatalf("role_grant vote 1 status=%d body=%s", stRGV1, string(rgV1Body))
 	}
 
-	targetUser, err := env.authStore.LookupByUserID(ctx, "usr-alpha-builder")
+	targetUser, err := env.AuthStore.LookupByUserID(ctx, "usr-alpha-builder")
 	if err != nil {
 		t.Fatalf("lookup usr-alpha-builder: %v", err)
 	}
 	targetUser.Roles = append(targetUser.Roles, identity.RoleSeller)
-	if err := env.authStore.UpsertUser(ctx, targetUser); err != nil {
+	if err := env.AuthStore.UpsertUser(ctx, targetUser); err != nil {
 		t.Fatalf("upsert usr-alpha-builder roles: %v", err)
 	}
 
-	stRGDrift, _, rgDriftBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates/"+rgID+"/decisions", ownerJWT, map[string]string{
+	stRGDrift, _, rgDriftBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates/"+rgID+"/decisions", ownerJWT, map[string]string{
 		"If-Match":        `"2"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -1461,7 +1461,7 @@ func TestP2_R3B3_DecideGateTargetDriftExpiresGateAndReturns409(t *testing.T) {
 	}
 
 	// Also verify R3-S1: whitespace in binding key -> 422 INVALID_BINDING_KEY
-	stWS, _, wsBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates", opsJWT, map[string]string{
+	stWS, _, wsBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates", opsJWT, map[string]string{
 		"If-Match":        `"0"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -1484,111 +1484,20 @@ func TestP2_R3B3_DecideGateTargetDriftExpiresGateAndReturns409(t *testing.T) {
 	}
 }
 
-func assertGateExpiredOnlyOnce(t *testing.T, ctx context.Context, env *p2TestEnv, gateDecisionID string) {
-	t.Helper()
-	es := postgres.NewEventStore(env.pool)
-	evts, err := es.ListAggregateEvents(ctx, gate.AggregateTypeGateDecision, gateDecisionID)
-	if err != nil {
-		t.Fatalf("list gate events: %v", err)
-	}
-	var expiredCount int
-	var sawActivated bool
-	for _, ev := range evts {
-		if ev.EventType == "GateExpired" {
-			expiredCount++
-		}
-		if ev.EventType == "GateDecisionActivated" {
-			sawActivated = true
-		}
-	}
-	if expiredCount != 1 || sawActivated {
-		t.Fatalf("gate events check failed: expiredCount=%d (want 1) sawActivated=%v (want false)", expiredCount, sawActivated)
-	}
-}
-
-func waitForPgLockBlockedByTx(t *testing.T, ctx context.Context, env *p2TestEnv, blockerPID int32, querySubstr string, earlyCh <-chan asyncHTTPResult) {
-	t.Helper()
-	for {
-		var waiting int
-		if err := env.pool.QueryRow(ctx, `
-			SELECT COUNT(*)
-			FROM pg_stat_activity
-			WHERE datname = current_database()
-			  AND pid <> pg_backend_pid()
-			  AND wait_event_type = 'Lock'
-			  AND $1 = ANY(pg_blocking_pids(pid))
-			  AND query LIKE $2
-		`, blockerPID, "%"+querySubstr+"%").Scan(&waiting); err != nil {
-			t.Fatalf("poll pg_stat_activity for lock blocked by pid %d on %q: %v", blockerPID, querySubstr, err)
-		}
-		if waiting >= 1 {
-			return
-		}
-		select {
-		case res := <-earlyCh:
-			t.Fatalf("request finished unexpectedly before blocking on %q (blocker pid %d): status=%d err=%v body=%s", querySubstr, blockerPID, res.status, res.err, string(res.body))
-		case <-ctx.Done():
-			t.Fatalf("timed out waiting for PostgreSQL lock wait blocked by pid %d on %q: %v", blockerPID, querySubstr, ctx.Err())
-		case <-time.After(15 * time.Millisecond):
-		}
-	}
-}
-
-type asyncHTTPResult struct {
-	status int
-	header http.Header
-	body   []byte
-	err    error
-}
-
-func doBearerJSONAsync(ctx context.Context, method, targetURL, bearer string, headers map[string]string, body any) asyncHTTPResult {
-	var reader io.Reader
-	if body != nil {
-		b, err := json.Marshal(body)
-		if err != nil {
-			return asyncHTTPResult{err: fmt.Errorf("marshal body: %w", err)}
-		}
-		reader = bytes.NewReader(b)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, targetURL, reader)
-	if err != nil {
-		return asyncHTTPResult{err: fmt.Errorf("new request: %w", err)}
-	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	if bearer != "" {
-		req.Header.Set("Authorization", "Bearer "+bearer)
-	}
-	for k, v := range headers {
-		req.Header.Set(k, v)
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return asyncHTTPResult{err: fmt.Errorf("do %s %s: %w", method, targetURL, err)}
-	}
-	defer resp.Body.Close()
-	respBytes, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return asyncHTTPResult{err: fmt.Errorf("read response: %w", err)}
-	}
-	return asyncHTTPResult{status: resp.StatusCode, header: resp.Header, body: respBytes}
-}
-
 func TestP2_R4B2_ConcurrentDecisionNodeDriftSerializedByLock(t *testing.T) {
-	env := setupP2TestServer(t, 3*time.Second)
+	env := httpharness.SetupAuthGateServer(t, 3*time.Second)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
-	builderJWT := env.testJWTForUser(t, "usr-alpha-builder", "dev.builder@example.com", []string{"builder"}, []string{"bu-alpha"})
-	ownerJWT := env.testJWTForUser(t, "usr-uria-owner", "uria.buowner@example.com", []string{"bu_owner"}, []string{"bu-alpha", "bu-beta"})
-	sellerJWT := env.testJWTForUser(t, "usr-eason-seller", "eason.seller@example.com", []string{"seller"}, []string{"bu-alpha"})
+	builderJWT := env.TestJWTForUser(t, "usr-alpha-builder", "dev.builder@example.com", []string{"builder"}, []string{"bu-alpha"})
+	ownerJWT := env.TestJWTForUser(t, "usr-uria-owner", "uria.buowner@example.com", []string{"bu_owner"}, []string{"bu-alpha", "bu-beta"})
+	sellerJWT := env.TestJWTForUser(t, "usr-eason-seller", "eason.seller@example.com", []string{"seller"}, []string{"bu-alpha"})
 
 	actorA, err := identity.NewActor("usr-alpha-builder", identity.RoleBuilder, identity.ViaWeb, "")
 	if err != nil {
 		t.Fatalf("actorA: %v", err)
 	}
-	nodeV1, err := env.decSvc.CreateNode(ctx, appdecision.CreateNodeCommand{
+	nodeV1, err := env.DecSvc.CreateNode(ctx, appdecision.CreateNodeCommand{
 		BUID:                  "bu-alpha",
 		NodeType:              "spec",
 		Title:                 "Concurrent Drift Spec",
@@ -1603,7 +1512,7 @@ func TestP2_R4B2_ConcurrentDecisionNodeDriftSerializedByLock(t *testing.T) {
 	}
 
 	// Open drop_paying_customer Gate on v1 (5 paying customers)
-	st, _, openBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates", builderJWT, map[string]string{
+	st, _, openBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates", builderJWT, map[string]string{
 		"If-Match":        `"0"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -1626,7 +1535,7 @@ func TestP2_R4B2_ConcurrentDecisionNodeDriftSerializedByLock(t *testing.T) {
 	gID := opened["gate_decision_id"].(string)
 
 	// Vote 1: bu_owner approves -> pending (ver 2)
-	st, hdrV1, v1Body := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates/"+gID+"/decisions", ownerJWT, map[string]string{
+	st, hdrV1, v1Body := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates/"+gID+"/decisions", ownerJWT, map[string]string{
 		"If-Match":        `"1"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -1657,19 +1566,19 @@ func TestP2_R4B2_ConcurrentDecisionNodeDriftSerializedByLock(t *testing.T) {
 		}
 	}()
 
-	txMgr := platform.NewTxManager(env.pool)
+	txMgr := pgxdb.NewTxManager(env.Pool)
 	go func() {
 		defer close(txBDone)
 		txBErrCh <- txMgr.WithinTx(ctx, func(txBCtx context.Context) error {
 			var seq int64
-			if err := pgxdb.Executor(txBCtx, env.pool).QueryRow(
+			if err := pgxdb.Executor(txBCtx, env.Pool).QueryRow(
 				txBCtx,
 				`SELECT last_event_seq FROM audit_chain_head WHERE stream_id = 'global' FOR UPDATE`,
 			).Scan(&seq); err != nil {
 				return fmt.Errorf("txB lock audit_chain_head: %w", err)
 			}
 			var pid int32
-			if err := pgxdb.Executor(txBCtx, env.pool).QueryRow(txBCtx, `SELECT pg_backend_pid()`).Scan(&pid); err != nil {
+			if err := pgxdb.Executor(txBCtx, env.Pool).QueryRow(txBCtx, `SELECT pg_backend_pid()`).Scan(&pid); err != nil {
 				return fmt.Errorf("txB pg_backend_pid: %w", err)
 			}
 			lockedCh <- pid
@@ -1680,7 +1589,7 @@ func TestP2_R4B2_ConcurrentDecisionNodeDriftSerializedByLock(t *testing.T) {
 			}
 
 			revSummary := "v2 revised concurrently during gate vote 2"
-			v2, err := env.decSvc.ReviseNodeTx(txBCtx, appdecision.ReviseNodeCommand{
+			v2, err := env.DecSvc.ReviseNodeTx(txBCtx, appdecision.ReviseNodeCommand{
 				BUID:            "bu-alpha",
 				NodeID:          nodeV1.NodeID,
 				ExpectedVersion: 1,
@@ -1707,9 +1616,9 @@ func TestP2_R4B2_ConcurrentDecisionNodeDriftSerializedByLock(t *testing.T) {
 	}
 
 	// Goroutine sends Vote 2 (seller) -> must block on LockTargetForDecision (audit_chain_head)
-	vote2Ch := make(chan asyncHTTPResult, 1)
+	vote2Ch := make(chan httpharness.AsyncHTTPResult, 1)
 	go func() {
-		vote2Ch <- doBearerJSONAsync(ctx, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates/"+gID+"/decisions", sellerJWT, map[string]string{
+		vote2Ch <- httpharness.DoBearerJSONAsync(ctx, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates/"+gID+"/decisions", sellerJWT, map[string]string{
 			"If-Match":        etagV1,
 			"Idempotency-Key": uuid.NewString(),
 		}, map[string]any{
@@ -1718,10 +1627,10 @@ func TestP2_R4B2_ConcurrentDecisionNodeDriftSerializedByLock(t *testing.T) {
 		})
 	}()
 
-	waitForPgLockBlockedByTx(t, ctx, env, txBPID, "/* gate-target-lock */", vote2Ch)
+	env.WaitForPgLockBlockedByTx(t, ctx, txBPID, "/* gate-target-lock */", vote2Ch)
 	select {
 	case res := <-vote2Ch:
-		t.Fatalf("vote 2 finished unexpectedly while Tx B held audit_chain_head lock: status=%d err=%v body=%s", res.status, res.err, string(res.body))
+		t.Fatalf("vote 2 finished unexpectedly while Tx B held audit_chain_head lock: status=%d err=%v body=%s", res.Status, res.Err, string(res.Body))
 	default:
 	}
 
@@ -1737,30 +1646,30 @@ func TestP2_R4B2_ConcurrentDecisionNodeDriftSerializedByLock(t *testing.T) {
 	}
 
 	// Vote 2 unblocks, re-reads v2 under lock, expires gate, and returns 409
-	var vote2Res asyncHTTPResult
+	var vote2Res httpharness.AsyncHTTPResult
 	select {
 	case vote2Res = <-vote2Ch:
 	case <-ctx.Done():
 		t.Fatalf("timed out waiting for vote 2 response: %v", ctx.Err())
 	}
-	if vote2Res.err != nil {
-		t.Fatalf("vote 2 request failed: %v", vote2Res.err)
+	if vote2Res.Err != nil {
+		t.Fatalf("vote 2 request failed: %v", vote2Res.Err)
 	}
-	if vote2Res.status != http.StatusConflict {
-		t.Fatalf("concurrent drifted vote 2 status = %d, want 409, body=%s", vote2Res.status, string(vote2Res.body))
+	if vote2Res.Status != http.StatusConflict {
+		t.Fatalf("concurrent drifted vote 2 status = %d, want 409, body=%s", vote2Res.Status, string(vote2Res.Body))
 	}
-	if !strings.Contains(vote2Res.header.Get("Content-Type"), "application/problem+json") {
-		t.Fatalf("vote 2 Content-Type = %q, want application/problem+json", vote2Res.header.Get("Content-Type"))
+	if !strings.Contains(vote2Res.Header.Get("Content-Type"), "application/problem+json") {
+		t.Fatalf("vote 2 Content-Type = %q, want application/problem+json", vote2Res.Header.Get("Content-Type"))
 	}
 	var pd map[string]any
-	if err := json.Unmarshal(vote2Res.body, &pd); err != nil {
+	if err := json.Unmarshal(vote2Res.Body, &pd); err != nil {
 		t.Fatalf("unmarshal vote 2 problem: %v", err)
 	}
 	if pd["code"] != "GATE_TARGET_DRIFTED" || pd["gate_state"] != "expired" {
 		t.Fatalf("unexpected concurrent drift problem payload: %v", pd)
 	}
 
-	stGet, _, getBody := doBearerJSON(t, http.MethodGet, env.srv.URL+"/api/v1/business-units/bu-alpha/gates/"+gID, sellerJWT, nil, nil)
+	stGet, _, getBody := httpharness.DoBearerJSON(t, http.MethodGet, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates/"+gID, sellerJWT, nil, nil)
 	if stGet != http.StatusOK {
 		t.Fatalf("GET gate status=%d body=%s", stGet, string(getBody))
 	}
@@ -1769,19 +1678,19 @@ func TestP2_R4B2_ConcurrentDecisionNodeDriftSerializedByLock(t *testing.T) {
 	if gotGate["state"] != "expired" {
 		t.Fatalf("GET gate state = %v, want expired", gotGate["state"])
 	}
-	assertGateExpiredOnlyOnce(t, ctx, env, gID)
+	env.AssertGateExpiredOnlyOnce(t, ctx, gID)
 }
 
 func TestP2_R4B2_ConcurrentRoleGrantDriftSerializedByLock(t *testing.T) {
-	env := setupP2TestServer(t, 3*time.Second)
+	env := httpharness.SetupAuthGateServer(t, 3*time.Second)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
-	opsJWT := env.testJWTForUser(t, "usr-ops-release", "ops.release@example.com", []string{"operations"}, []string{"bu-alpha", "bu-beta"})
-	adminJWT := env.testJWTForUser(t, "usr-platform-admin", "sys.admin@example.com", []string{"platform_admin"}, []string{"bu-alpha", "bu-beta"})
-	ownerJWT := env.testJWTForUser(t, "usr-uria-owner", "uria.buowner@example.com", []string{"bu_owner"}, []string{"bu-alpha", "bu-beta"})
+	opsJWT := env.TestJWTForUser(t, "usr-ops-release", "ops.release@example.com", []string{"operations"}, []string{"bu-alpha", "bu-beta"})
+	adminJWT := env.TestJWTForUser(t, "usr-platform-admin", "sys.admin@example.com", []string{"platform_admin"}, []string{"bu-alpha", "bu-beta"})
+	ownerJWT := env.TestJWTForUser(t, "usr-uria-owner", "uria.buowner@example.com", []string{"bu_owner"}, []string{"bu-alpha", "bu-beta"})
 
-	stRGOpen, _, rgOpenBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates", opsJWT, map[string]string{
+	stRGOpen, _, rgOpenBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates", opsJWT, map[string]string{
 		"If-Match":        `"0"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -1804,7 +1713,7 @@ func TestP2_R4B2_ConcurrentRoleGrantDriftSerializedByLock(t *testing.T) {
 	rgID := rgOpen["gate_decision_id"].(string)
 
 	// Vote 1: platform_admin approves -> pending (ver 2)
-	stRGV1, hdrV1, rgV1Body := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates/"+rgID+"/decisions", adminJWT, map[string]string{
+	stRGV1, hdrV1, rgV1Body := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates/"+rgID+"/decisions", adminJWT, map[string]string{
 		"If-Match":        `"1"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -1835,12 +1744,12 @@ func TestP2_R4B2_ConcurrentRoleGrantDriftSerializedByLock(t *testing.T) {
 		}
 	}()
 
-	txMgr := platform.NewTxManager(env.pool)
+	txMgr := pgxdb.NewTxManager(env.Pool)
 	go func() {
 		defer close(txBDone)
 		txBErrCh <- txMgr.WithinTx(ctx, func(txBCtx context.Context) error {
 			var lockedUID string
-			if err := pgxdb.Executor(txBCtx, env.pool).QueryRow(
+			if err := pgxdb.Executor(txBCtx, env.Pool).QueryRow(
 				txBCtx,
 				`SELECT user_id FROM directory_users WHERE user_id = $1 FOR UPDATE`,
 				"usr-alpha-builder",
@@ -1848,7 +1757,7 @@ func TestP2_R4B2_ConcurrentRoleGrantDriftSerializedByLock(t *testing.T) {
 				return fmt.Errorf("txB lock directory_users: %w", err)
 			}
 			var pid int32
-			if err := pgxdb.Executor(txBCtx, env.pool).QueryRow(txBCtx, `SELECT pg_backend_pid()`).Scan(&pid); err != nil {
+			if err := pgxdb.Executor(txBCtx, env.Pool).QueryRow(txBCtx, `SELECT pg_backend_pid()`).Scan(&pid); err != nil {
 				return fmt.Errorf("txB pg_backend_pid: %w", err)
 			}
 			lockedCh <- pid
@@ -1858,15 +1767,15 @@ func TestP2_R4B2_ConcurrentRoleGrantDriftSerializedByLock(t *testing.T) {
 				return txBCtx.Err()
 			}
 
-			targetUser, err := env.authStore.LookupByUserID(txBCtx, "usr-alpha-builder")
+			targetUser, err := env.AuthStore.LookupByUserID(txBCtx, "usr-alpha-builder")
 			if err != nil {
 				return fmt.Errorf("txB lookup user: %w", err)
 			}
 			targetUser.Roles = append(targetUser.Roles, identity.RoleSeller)
-			if err := env.authStore.UpsertUser(txBCtx, targetUser); err != nil {
+			if err := env.AuthStore.UpsertUser(txBCtx, targetUser); err != nil {
 				return fmt.Errorf("txB upsert user: %w", err)
 			}
-			updatedUser, err := env.authStore.LookupByUserID(txBCtx, "usr-alpha-builder")
+			updatedUser, err := env.AuthStore.LookupByUserID(txBCtx, "usr-alpha-builder")
 			if err != nil {
 				return fmt.Errorf("txB verify updated epoch: %w", err)
 			}
@@ -1887,9 +1796,9 @@ func TestP2_R4B2_ConcurrentRoleGrantDriftSerializedByLock(t *testing.T) {
 	}
 
 	// Goroutine sends Vote 2 (bu_owner) -> must block on LockTargetForDecision (directory_users)
-	vote2Ch := make(chan asyncHTTPResult, 1)
+	vote2Ch := make(chan httpharness.AsyncHTTPResult, 1)
 	go func() {
-		vote2Ch <- doBearerJSONAsync(ctx, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates/"+rgID+"/decisions", ownerJWT, map[string]string{
+		vote2Ch <- httpharness.DoBearerJSONAsync(ctx, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates/"+rgID+"/decisions", ownerJWT, map[string]string{
 			"If-Match":        etagV1,
 			"Idempotency-Key": uuid.NewString(),
 		}, map[string]any{
@@ -1898,10 +1807,10 @@ func TestP2_R4B2_ConcurrentRoleGrantDriftSerializedByLock(t *testing.T) {
 		})
 	}()
 
-	waitForPgLockBlockedByTx(t, ctx, env, txBPID, "/* gate-target-lock */", vote2Ch)
+	env.WaitForPgLockBlockedByTx(t, ctx, txBPID, "/* gate-target-lock */", vote2Ch)
 	select {
 	case res := <-vote2Ch:
-		t.Fatalf("role_grant vote 2 finished unexpectedly while Tx B held directory_users lock: status=%d err=%v body=%s", res.status, res.err, string(res.body))
+		t.Fatalf("role_grant vote 2 finished unexpectedly while Tx B held directory_users lock: status=%d err=%v body=%s", res.Status, res.Err, string(res.Body))
 	default:
 	}
 
@@ -1917,30 +1826,30 @@ func TestP2_R4B2_ConcurrentRoleGrantDriftSerializedByLock(t *testing.T) {
 	}
 
 	// Vote 2 unblocks, re-reads revocation_epoch=2 under lock, expires gate, and returns 409
-	var vote2Res asyncHTTPResult
+	var vote2Res httpharness.AsyncHTTPResult
 	select {
 	case vote2Res = <-vote2Ch:
 	case <-ctx.Done():
 		t.Fatalf("timed out waiting for role_grant vote 2 response: %v", ctx.Err())
 	}
-	if vote2Res.err != nil {
-		t.Fatalf("role_grant vote 2 request failed: %v", vote2Res.err)
+	if vote2Res.Err != nil {
+		t.Fatalf("role_grant vote 2 request failed: %v", vote2Res.Err)
 	}
-	if vote2Res.status != http.StatusConflict {
-		t.Fatalf("concurrent drifted role_grant vote 2 status = %d, want 409, body=%s", vote2Res.status, string(vote2Res.body))
+	if vote2Res.Status != http.StatusConflict {
+		t.Fatalf("concurrent drifted role_grant vote 2 status = %d, want 409, body=%s", vote2Res.Status, string(vote2Res.Body))
 	}
-	if !strings.Contains(vote2Res.header.Get("Content-Type"), "application/problem+json") {
-		t.Fatalf("role_grant vote 2 Content-Type = %q, want application/problem+json", vote2Res.header.Get("Content-Type"))
+	if !strings.Contains(vote2Res.Header.Get("Content-Type"), "application/problem+json") {
+		t.Fatalf("role_grant vote 2 Content-Type = %q, want application/problem+json", vote2Res.Header.Get("Content-Type"))
 	}
 	var pd map[string]any
-	if err := json.Unmarshal(vote2Res.body, &pd); err != nil {
+	if err := json.Unmarshal(vote2Res.Body, &pd); err != nil {
 		t.Fatalf("unmarshal role_grant vote 2 problem: %v", err)
 	}
 	if pd["code"] != "GATE_TARGET_DRIFTED" || pd["gate_state"] != "expired" {
 		t.Fatalf("unexpected concurrent role_grant drift problem payload: %v", pd)
 	}
 
-	stGet, _, getBody := doBearerJSON(t, http.MethodGet, env.srv.URL+"/api/v1/business-units/bu-alpha/gates/"+rgID, ownerJWT, nil, nil)
+	stGet, _, getBody := httpharness.DoBearerJSON(t, http.MethodGet, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates/"+rgID, ownerJWT, nil, nil)
 	if stGet != http.StatusOK {
 		t.Fatalf("GET role_grant gate status=%d body=%s", stGet, string(getBody))
 	}
@@ -1949,11 +1858,11 @@ func TestP2_R4B2_ConcurrentRoleGrantDriftSerializedByLock(t *testing.T) {
 	if gotGate["state"] != "expired" {
 		t.Fatalf("GET role_grant gate state = %v, want expired", gotGate["state"])
 	}
-	assertGateExpiredOnlyOnce(t, ctx, env, rgID)
+	env.AssertGateExpiredOnlyOnce(t, ctx, rgID)
 }
 
 func TestP2_R5B1_GateExpiresWhileWaitingOnTargetLock(t *testing.T) {
-	env := setupP2TestServer(t, 3*time.Second)
+	env := httpharness.SetupAuthGateServer(t, 3*time.Second)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
@@ -1970,25 +1879,25 @@ func TestP2_R5B1_GateExpiresWhileWaitingOnTargetLock(t *testing.T) {
 	t0 := time.Now().UTC().Truncate(time.Microsecond)
 	clockMicro.Store(t0.UnixMicro())
 
-	txMgr := platform.NewTxManager(env.pool)
-	es := postgres.NewEventStore(env.pool)
-	idem := postgres.NewIdempotencyStore(env.pool)
-	decRepo := postgres.NewDecisionRepository(env.pool)
-	gateRepo := postgres.NewGateRepository(env.pool)
+	txMgr := pgxdb.NewTxManager(env.Pool)
+	es := postgres.NewEventStore(env.Pool)
+	idem := postgres.NewIdempotencyStore(env.Pool)
+	decRepo := postgres.NewDecisionRepository(env.Pool)
+	gateRepo := postgres.NewGateRepository(env.Pool)
 
-	jwtVerifier, err := platform.NewHMACJWTVerifier(env.jwtSecret, env.issuer)
+	jwtVerifier, err := platform.NewHMACJWTVerifier(env.JWTSecret, env.Issuer)
 	if err != nil {
 		t.Fatalf("new jwt verifier: %v", err)
 	}
 	authorizer := authz.NewAuthorizer(matrix)
 	authSvc := authsvc.NewService(authsvc.Config{
 		TxManager:     txMgr,
-		Directory:     env.authStore,
-		Tokens:        env.authStore,
+		Directory:     env.AuthStore,
+		Tokens:        env.AuthStore,
 		Authorizer:    authorizer,
 		JWTVerifier:   jwtVerifier,
-		SessionSigner: platform.NewHMACSessionSigner(env.jwtSecret, env.issuer),
-		Issuer:        env.issuer,
+		SessionSigner: platform.NewHMACSessionSigner(env.JWTSecret, env.Issuer),
+		Issuer:        env.Issuer,
 		SessionTTL:    2 * time.Hour,
 		IDGen:         platform.NewULIDGenerator(),
 	})
@@ -1999,7 +1908,7 @@ func TestP2_R5B1_GateExpiresWhileWaitingOnTargetLock(t *testing.T) {
 	if err != nil {
 		t.Fatalf("new auth handler: %v", err)
 	}
-	gateSvc := appgate.NewService(txMgr, es, gateRepo, decRepo, env.authStore, matrix, platform.NewULIDGenerator(), idgen.UUIDv4()).
+	gateSvc := appgate.NewService(txMgr, es, gateRepo, decRepo, env.AuthStore, matrix, platform.NewULIDGenerator(), idgen.UUIDv4()).
 		WithNow(func() time.Time { return time.UnixMicro(clockMicro.Load()).UTC() })
 	gateHandler := httpapi.NewGateHandler(gateSvc, idem, authorizer, httpapi.ContextPrincipalResolver{})
 
@@ -2010,15 +1919,15 @@ func TestP2_R5B1_GateExpiresWhileWaitingOnTargetLock(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
-	builderJWT := env.testJWTForUser(t, "usr-alpha-builder", "dev.builder@example.com", []string{"builder"}, []string{"bu-alpha"})
-	ownerJWT := env.testJWTForUser(t, "usr-uria-owner", "uria.buowner@example.com", []string{"bu_owner"}, []string{"bu-alpha", "bu-beta"})
-	sellerJWT := env.testJWTForUser(t, "usr-eason-seller", "eason.seller@example.com", []string{"seller"}, []string{"bu-alpha"})
+	builderJWT := env.TestJWTForUser(t, "usr-alpha-builder", "dev.builder@example.com", []string{"builder"}, []string{"bu-alpha"})
+	ownerJWT := env.TestJWTForUser(t, "usr-uria-owner", "uria.buowner@example.com", []string{"bu_owner"}, []string{"bu-alpha", "bu-beta"})
+	sellerJWT := env.TestJWTForUser(t, "usr-eason-seller", "eason.seller@example.com", []string{"seller"}, []string{"bu-alpha"})
 
 	actorA, err := identity.NewActor("usr-alpha-builder", identity.RoleBuilder, identity.ViaWeb, "")
 	if err != nil {
 		t.Fatalf("actorA: %v", err)
 	}
-	nodeV1, err := env.decSvc.CreateNode(ctx, appdecision.CreateNodeCommand{
+	nodeV1, err := env.DecSvc.CreateNode(ctx, appdecision.CreateNodeCommand{
 		BUID:                  "bu-alpha",
 		NodeType:              "spec",
 		Title:                 "Lock Expiry Spec",
@@ -2032,7 +1941,7 @@ func TestP2_R5B1_GateExpiresWhileWaitingOnTargetLock(t *testing.T) {
 		t.Fatalf("create node v1: %v", err)
 	}
 
-	st, _, openBody := doBearerJSON(t, http.MethodPost, srv.URL+"/api/v1/business-units/bu-alpha/gates", builderJWT, map[string]string{
+	st, _, openBody := httpharness.DoBearerJSON(t, http.MethodPost, srv.URL+"/api/v1/business-units/bu-alpha/gates", builderJWT, map[string]string{
 		"If-Match":        `"0"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -2062,7 +1971,7 @@ func TestP2_R5B1_GateExpiresWhileWaitingOnTargetLock(t *testing.T) {
 
 	// Vote 1: bu_owner approves before expiry -> pending (ver 2)
 	clockMicro.Store(t0.Add(1 * time.Minute).UnixMicro())
-	st, hdrV1, v1Body := doBearerJSON(t, http.MethodPost, srv.URL+"/api/v1/business-units/bu-alpha/gates/"+gID+"/decisions", ownerJWT, map[string]string{
+	st, hdrV1, v1Body := httpharness.DoBearerJSON(t, http.MethodPost, srv.URL+"/api/v1/business-units/bu-alpha/gates/"+gID+"/decisions", ownerJWT, map[string]string{
 		"If-Match":        `"1"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -2097,14 +2006,14 @@ func TestP2_R5B1_GateExpiresWhileWaitingOnTargetLock(t *testing.T) {
 		defer close(txBDone)
 		txBErrCh <- txMgr.WithinTx(ctx, func(txBCtx context.Context) error {
 			var seq int64
-			if err := pgxdb.Executor(txBCtx, env.pool).QueryRow(
+			if err := pgxdb.Executor(txBCtx, env.Pool).QueryRow(
 				txBCtx,
 				`SELECT last_event_seq FROM audit_chain_head WHERE stream_id = 'global' FOR UPDATE`,
 			).Scan(&seq); err != nil {
 				return fmt.Errorf("txB lock audit_chain_head: %w", err)
 			}
 			var pid int32
-			if err := pgxdb.Executor(txBCtx, env.pool).QueryRow(txBCtx, `SELECT pg_backend_pid()`).Scan(&pid); err != nil {
+			if err := pgxdb.Executor(txBCtx, env.Pool).QueryRow(txBCtx, `SELECT pg_backend_pid()`).Scan(&pid); err != nil {
 				return fmt.Errorf("txB pg_backend_pid: %w", err)
 			}
 			lockedCh <- pid
@@ -2128,9 +2037,9 @@ func TestP2_R5B1_GateExpiresWhileWaitingOnTargetLock(t *testing.T) {
 
 	// Vote 2 enters DecideGateTx while clock is still before expires_at, then blocks on LockTargetForDecision
 	clockMicro.Store(t0.Add(2 * time.Minute).UnixMicro())
-	vote2Ch := make(chan asyncHTTPResult, 1)
+	vote2Ch := make(chan httpharness.AsyncHTTPResult, 1)
 	go func() {
-		vote2Ch <- doBearerJSONAsync(ctx, http.MethodPost, srv.URL+"/api/v1/business-units/bu-alpha/gates/"+gID+"/decisions", sellerJWT, map[string]string{
+		vote2Ch <- httpharness.DoBearerJSONAsync(ctx, http.MethodPost, srv.URL+"/api/v1/business-units/bu-alpha/gates/"+gID+"/decisions", sellerJWT, map[string]string{
 			"If-Match":        etagV1,
 			"Idempotency-Key": uuid.NewString(),
 		}, map[string]any{
@@ -2139,10 +2048,10 @@ func TestP2_R5B1_GateExpiresWhileWaitingOnTargetLock(t *testing.T) {
 		})
 	}()
 
-	waitForPgLockBlockedByTx(t, ctx, env, txBPID, "/* gate-target-lock */", vote2Ch)
+	env.WaitForPgLockBlockedByTx(t, ctx, txBPID, "/* gate-target-lock */", vote2Ch)
 	select {
 	case res := <-vote2Ch:
-		t.Fatalf("vote 2 finished unexpectedly while Tx B held lock: status=%d err=%v body=%s", res.status, res.err, string(res.body))
+		t.Fatalf("vote 2 finished unexpectedly while Tx B held lock: status=%d err=%v body=%s", res.Status, res.Err, string(res.Body))
 	default:
 	}
 
@@ -2158,30 +2067,30 @@ func TestP2_R5B1_GateExpiresWhileWaitingOnTargetLock(t *testing.T) {
 		t.Fatalf("timed out waiting for Tx B commit: %v", ctx.Err())
 	}
 
-	var vote2Res asyncHTTPResult
+	var vote2Res httpharness.AsyncHTTPResult
 	select {
 	case vote2Res = <-vote2Ch:
 	case <-ctx.Done():
 		t.Fatalf("timed out waiting for vote 2 response: %v", ctx.Err())
 	}
-	if vote2Res.err != nil {
-		t.Fatalf("vote 2 request failed: %v", vote2Res.err)
+	if vote2Res.Err != nil {
+		t.Fatalf("vote 2 request failed: %v", vote2Res.Err)
 	}
-	if vote2Res.status != http.StatusConflict {
-		t.Fatalf("expired-while-waiting vote 2 status = %d, want 409, body=%s", vote2Res.status, string(vote2Res.body))
+	if vote2Res.Status != http.StatusConflict {
+		t.Fatalf("expired-while-waiting vote 2 status = %d, want 409, body=%s", vote2Res.Status, string(vote2Res.Body))
 	}
-	if !strings.Contains(vote2Res.header.Get("Content-Type"), "application/problem+json") {
-		t.Fatalf("vote 2 Content-Type = %q, want application/problem+json", vote2Res.header.Get("Content-Type"))
+	if !strings.Contains(vote2Res.Header.Get("Content-Type"), "application/problem+json") {
+		t.Fatalf("vote 2 Content-Type = %q, want application/problem+json", vote2Res.Header.Get("Content-Type"))
 	}
 	var pd map[string]any
-	if err := json.Unmarshal(vote2Res.body, &pd); err != nil {
+	if err := json.Unmarshal(vote2Res.Body, &pd); err != nil {
 		t.Fatalf("unmarshal vote 2 problem: %v", err)
 	}
 	if pd["gate_state"] != "expired" {
 		t.Fatalf("vote 2 problem gate_state = %v, want expired, body=%v", pd["gate_state"], pd)
 	}
 
-	stGet, _, getBody := doBearerJSON(t, http.MethodGet, srv.URL+"/api/v1/business-units/bu-alpha/gates/"+gID, sellerJWT, nil, nil)
+	stGet, _, getBody := httpharness.DoBearerJSON(t, http.MethodGet, srv.URL+"/api/v1/business-units/bu-alpha/gates/"+gID, sellerJWT, nil, nil)
 	if stGet != http.StatusOK {
 		t.Fatalf("GET gate status=%d body=%s", stGet, string(getBody))
 	}
@@ -2190,7 +2099,7 @@ func TestP2_R5B1_GateExpiresWhileWaitingOnTargetLock(t *testing.T) {
 	if gotGate["state"] != "expired" {
 		t.Fatalf("GET gate state = %v, want expired", gotGate["state"])
 	}
-	assertGateExpiredOnlyOnce(t, ctx, env, gID)
+	env.AssertGateExpiredOnlyOnce(t, ctx, gID)
 
 	nodeAfter, err := decRepo.GetNode(ctx, "bu-alpha", nodeV1.NodeID)
 	if err != nil {
@@ -2233,7 +2142,7 @@ func (s *r5b2HookDirectoryStore) LookupByUserID(ctx context.Context, userID stri
 }
 
 func TestP2_R5B2_JWTRejectsStaleEpochWhenDirectoryUpsertedBeforeLookup(t *testing.T) {
-	env := setupP2TestServer(t, 3*time.Second)
+	env := httpharness.SetupAuthGateServer(t, 3*time.Second)
 	ctx := context.Background()
 
 	repoRoot, err := filepath.Abs(filepath.Join("..", "..", "..", ".."))
@@ -2244,23 +2153,23 @@ func TestP2_R5B2_JWTRejectsStaleEpochWhenDirectoryUpsertedBeforeLookup(t *testin
 	if err != nil {
 		t.Fatalf("load gate matrix: %v", err)
 	}
-	jwtVerifier, err := platform.NewHMACJWTVerifier(env.jwtSecret, env.issuer)
+	jwtVerifier, err := platform.NewHMACJWTVerifier(env.JWTSecret, env.Issuer)
 	if err != nil {
 		t.Fatalf("new jwt verifier: %v", err)
 	}
 	hookDir := &r5b2HookDirectoryStore{
-		Store:        env.authStore,
+		Store:        env.AuthStore,
 		targetUserID: "usr-alpha-builder",
 	}
 	authorizer := authz.NewAuthorizer(matrix)
 	authSvc := authsvc.NewService(authsvc.Config{
-		TxManager:     platform.NewTxManager(env.pool),
+		TxManager:     pgxdb.NewTxManager(env.Pool),
 		Directory:     hookDir,
-		Tokens:        env.authStore,
+		Tokens:        env.AuthStore,
 		Authorizer:    authorizer,
 		JWTVerifier:   jwtVerifier,
-		SessionSigner: platform.NewHMACSessionSigner(env.jwtSecret, env.issuer),
-		Issuer:        env.issuer,
+		SessionSigner: platform.NewHMACSessionSigner(env.JWTSecret, env.Issuer),
+		Issuer:        env.Issuer,
 		SessionTTL:    2 * time.Hour,
 		IDGen:         platform.NewULIDGenerator(),
 	})
@@ -2271,7 +2180,7 @@ func TestP2_R5B2_JWTRejectsStaleEpochWhenDirectoryUpsertedBeforeLookup(t *testin
 	if err != nil {
 		t.Fatalf("new auth handler: %v", err)
 	}
-	decHandler := httpapi.NewDecisionHandler(env.decSvc, postgres.NewIdempotencyStore(env.pool), httpapi.ContextPrincipalResolver{})
+	decHandler := httpapi.NewDecisionHandler(env.DecSvc, postgres.NewIdempotencyStore(env.Pool), httpapi.ContextPrincipalResolver{})
 	mux := http.NewServeMux()
 	apiProtectedMux := http.NewServeMux()
 	decHandler.RegisterRoutes(apiProtectedMux)
@@ -2281,10 +2190,10 @@ func TestP2_R5B2_JWTRejectsStaleEpochWhenDirectoryUpsertedBeforeLookup(t *testin
 	defer srv.Close()
 
 	// Epoch 1 JWT issued before directory upgrade
-	staleEpoch1JWT := env.testJWTForUser(t, "usr-alpha-builder", "dev.builder@example.com", []string{"builder"}, []string{"bu-alpha"})
+	staleEpoch1JWT := env.TestJWTForUser(t, "usr-alpha-builder", "dev.builder@example.com", []string{"builder"}, []string{"bu-alpha"})
 
 	// First request triggers concurrent UpsertUser (adding bu_owner + bu-beta, bumping epoch -> 2) before LookupByUserID returns
-	stMe, _, meBody := doBearerJSON(t, http.MethodGet, srv.URL+"/api/v1/me", staleEpoch1JWT, nil, nil)
+	stMe, _, meBody := httpharness.DoBearerJSON(t, http.MethodGet, srv.URL+"/api/v1/me", staleEpoch1JWT, nil, nil)
 	if hookDir.onHookErr != nil {
 		t.Fatalf("directory hook error: %v", hookDir.onHookErr)
 	}
@@ -2296,7 +2205,7 @@ func TestP2_R5B2_JWTRejectsStaleEpochWhenDirectoryUpsertedBeforeLookup(t *testin
 	}
 
 	// Subsequent attempt with stale epoch 1 JWT must NOT gain bu-beta access or new roles
-	stBeta, _, betaBody := doBearerJSON(t, http.MethodPost, srv.URL+"/api/v1/business-units/bu-beta/decisions", staleEpoch1JWT, map[string]string{
+	stBeta, _, betaBody := httpharness.DoBearerJSON(t, http.MethodPost, srv.URL+"/api/v1/business-units/bu-beta/decisions", staleEpoch1JWT, map[string]string{
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
 		"node_type":     "spec",
@@ -2309,7 +2218,7 @@ func TestP2_R5B2_JWTRejectsStaleEpochWhenDirectoryUpsertedBeforeLookup(t *testin
 		t.Fatalf("POST bu-beta/decisions with stale epoch 1 JWT status = %d, want 401, body=%s", stBeta, string(betaBody))
 	}
 
-	updatedUser, err := env.authStore.LookupByUserID(ctx, "usr-alpha-builder")
+	updatedUser, err := env.AuthStore.LookupByUserID(ctx, "usr-alpha-builder")
 	if err != nil {
 		t.Fatalf("lookup updated user: %v", err)
 	}
@@ -2319,8 +2228,8 @@ func TestP2_R5B2_JWTRejectsStaleEpochWhenDirectoryUpsertedBeforeLookup(t *testin
 
 	// Fresh epoch 2 JWT succeeds
 	now := time.Now().UTC()
-	freshEpoch2JWT, err := platform.SignHS256Token(env.jwtSecret, jwt.MapClaims{
-		"iss":    env.issuer,
+	freshEpoch2JWT, err := platform.SignHS256Token(env.JWTSecret, jwt.MapClaims{
+		"iss":    env.Issuer,
 		"sub":    "usr-alpha-builder",
 		"email":  "dev.builder@example.com",
 		"roles":  []string{"builder", "bu_owner"},
@@ -2332,18 +2241,18 @@ func TestP2_R5B2_JWTRejectsStaleEpochWhenDirectoryUpsertedBeforeLookup(t *testin
 	if err != nil {
 		t.Fatalf("sign epoch 2 jwt: %v", err)
 	}
-	stFresh, _, freshBody := doBearerJSON(t, http.MethodGet, srv.URL+"/api/v1/me", freshEpoch2JWT, nil, nil)
+	stFresh, _, freshBody := httpharness.DoBearerJSON(t, http.MethodGet, srv.URL+"/api/v1/me", freshEpoch2JWT, nil, nil)
 	if stFresh != http.StatusOK {
 		t.Fatalf("GET /me with fresh epoch 2 JWT status = %d, want 200, body=%s", stFresh, string(freshBody))
 	}
 }
 
 func TestP2_R5B3_DisableUserSerializesBUExpansionUnderRowLock(t *testing.T) {
-	env := setupP2TestServer(t, 3*time.Second)
+	env := httpharness.SetupAuthGateServer(t, 3*time.Second)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
-	if err := env.authStore.UpsertUser(ctx, identity.DirectoryUser{
+	if err := env.AuthStore.UpsertUser(ctx, identity.DirectoryUser{
 		UserID:          "usr-alpha-only-owner",
 		Email:           "alpha.owner@example.com",
 		DisplayName:     "Alpha Only Owner",
@@ -2354,7 +2263,7 @@ func TestP2_R5B3_DisableUserSerializesBUExpansionUnderRowLock(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("upsert alpha owner: %v", err)
 	}
-	if err := env.authStore.UpsertUser(ctx, identity.DirectoryUser{
+	if err := env.AuthStore.UpsertUser(ctx, identity.DirectoryUser{
 		UserID:          "usr-r5b3-target",
 		Email:           "r5b3.target@example.com",
 		DisplayName:     "R5B3 Target",
@@ -2366,11 +2275,11 @@ func TestP2_R5B3_DisableUserSerializesBUExpansionUnderRowLock(t *testing.T) {
 		t.Fatalf("upsert r5b3 target: %v", err)
 	}
 
-	alphaOwnerJWT := env.testJWTForUser(t, "usr-alpha-only-owner", "alpha.owner@example.com", []string{"bu_owner"}, []string{"bu-alpha"})
-	targetJWT := env.testJWTForUser(t, "usr-r5b3-target", "r5b3.target@example.com", []string{"builder"}, []string{"bu-alpha"})
+	alphaOwnerJWT := env.TestJWTForUser(t, "usr-alpha-only-owner", "alpha.owner@example.com", []string{"bu_owner"}, []string{"bu-alpha"})
+	targetJWT := env.TestJWTForUser(t, "usr-r5b3-target", "r5b3.target@example.com", []string{"builder"}, []string{"bu-alpha"})
 
 	// Target mints an active PAT before concurrent disable attempt
-	stPAT, _, patBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/me/tokens", targetJWT, nil, map[string]any{
+	stPAT, _, patBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/me/tokens", targetJWT, nil, map[string]any{
 		"name": "r5b3-active-pat",
 	})
 	if stPAT != http.StatusCreated {
@@ -2382,7 +2291,7 @@ func TestP2_R5B3_DisableUserSerializesBUExpansionUnderRowLock(t *testing.T) {
 	if err := json.Unmarshal(patBody, &minted); err != nil {
 		t.Fatalf("unmarshal PAT: %v", err)
 	}
-	stPre, _, preBody := doBearerJSON(t, http.MethodGet, env.srv.URL+"/api/v1/me", minted.Token, nil, nil)
+	stPre, _, preBody := httpharness.DoBearerJSON(t, http.MethodGet, env.Srv.URL+"/api/v1/me", minted.Token, nil, nil)
 	if stPre != http.StatusOK {
 		t.Fatalf("pre-disable PAT /me status=%d body=%s", stPre, string(preBody))
 	}
@@ -2403,12 +2312,12 @@ func TestP2_R5B3_DisableUserSerializesBUExpansionUnderRowLock(t *testing.T) {
 		}
 	}()
 
-	txMgr := platform.NewTxManager(env.pool)
+	txMgr := pgxdb.NewTxManager(env.Pool)
 	go func() {
 		defer close(txBDone)
 		txBErrCh <- txMgr.WithinTx(ctx, func(txBCtx context.Context) error {
 			var lockedUID string
-			if err := pgxdb.Executor(txBCtx, env.pool).QueryRow(
+			if err := pgxdb.Executor(txBCtx, env.Pool).QueryRow(
 				txBCtx,
 				`SELECT user_id FROM directory_users WHERE user_id = $1 FOR UPDATE`,
 				"usr-r5b3-target",
@@ -2416,7 +2325,7 @@ func TestP2_R5B3_DisableUserSerializesBUExpansionUnderRowLock(t *testing.T) {
 				return fmt.Errorf("txB lock directory_users: %w", err)
 			}
 			var pid int32
-			if err := pgxdb.Executor(txBCtx, env.pool).QueryRow(txBCtx, `SELECT pg_backend_pid()`).Scan(&pid); err != nil {
+			if err := pgxdb.Executor(txBCtx, env.Pool).QueryRow(txBCtx, `SELECT pg_backend_pid()`).Scan(&pid); err != nil {
 				return fmt.Errorf("txB pg_backend_pid: %w", err)
 			}
 			lockedCh <- pid
@@ -2426,15 +2335,15 @@ func TestP2_R5B3_DisableUserSerializesBUExpansionUnderRowLock(t *testing.T) {
 				return txBCtx.Err()
 			}
 
-			u, err := env.authStore.LookupByUserID(txBCtx, "usr-r5b3-target")
+			u, err := env.AuthStore.LookupByUserID(txBCtx, "usr-r5b3-target")
 			if err != nil {
 				return fmt.Errorf("txB lookup target: %w", err)
 			}
 			u.BUIDs = []string{"bu-alpha", "bu-beta"}
-			if err := env.authStore.UpsertUser(txBCtx, u); err != nil {
+			if err := env.AuthStore.UpsertUser(txBCtx, u); err != nil {
 				return fmt.Errorf("txB upsert target: %w", err)
 			}
-			updated, err := env.authStore.LookupByUserID(txBCtx, "usr-r5b3-target")
+			updated, err := env.AuthStore.LookupByUserID(txBCtx, "usr-r5b3-target")
 			if err != nil {
 				return fmt.Errorf("txB verify updated user: %w", err)
 			}
@@ -2455,15 +2364,15 @@ func TestP2_R5B3_DisableUserSerializesBUExpansionUnderRowLock(t *testing.T) {
 	}
 
 	// Goroutine calls DisableUser as bu-alpha-only owner -> must block on LookupByUserID FOR UPDATE inside WithinTx
-	disableCh := make(chan asyncHTTPResult, 1)
+	disableCh := make(chan httpharness.AsyncHTTPResult, 1)
 	go func() {
-		disableCh <- doBearerJSONAsync(ctx, http.MethodPost, env.srv.URL+"/api/v1/admin/users/usr-r5b3-target/disable", alphaOwnerJWT, nil, nil)
+		disableCh <- httpharness.DoBearerJSONAsync(ctx, http.MethodPost, env.Srv.URL+"/api/v1/admin/users/usr-r5b3-target/disable", alphaOwnerJWT, nil, nil)
 	}()
 
-	waitForPgLockBlockedByTx(t, ctx, env, txBPID, "directory_users%FOR UPDATE", disableCh)
+	env.WaitForPgLockBlockedByTx(t, ctx, txBPID, "directory_users%FOR UPDATE", disableCh)
 	select {
 	case res := <-disableCh:
-		t.Fatalf("disable finished unexpectedly while Tx B held directory_users lock: status=%d err=%v body=%s", res.status, res.err, string(res.body))
+		t.Fatalf("disable finished unexpectedly while Tx B held directory_users lock: status=%d err=%v body=%s", res.Status, res.Err, string(res.Body))
 	default:
 	}
 
@@ -2479,20 +2388,20 @@ func TestP2_R5B3_DisableUserSerializesBUExpansionUnderRowLock(t *testing.T) {
 	}
 
 	// DisableUser unblocks, reads updated bu-beta under row lock, rejects with 403 Forbidden
-	var disableRes asyncHTTPResult
+	var disableRes httpharness.AsyncHTTPResult
 	select {
 	case disableRes = <-disableCh:
 	case <-ctx.Done():
 		t.Fatalf("timed out waiting for disable response: %v", ctx.Err())
 	}
-	if disableRes.err != nil {
-		t.Fatalf("disable request failed: %v", disableRes.err)
+	if disableRes.Err != nil {
+		t.Fatalf("disable request failed: %v", disableRes.Err)
 	}
-	if disableRes.status != http.StatusForbidden {
-		t.Fatalf("concurrent cross-BU disable status = %d, want 403, body=%s", disableRes.status, string(disableRes.body))
+	if disableRes.Status != http.StatusForbidden {
+		t.Fatalf("concurrent cross-BU disable status = %d, want 403, body=%s", disableRes.Status, string(disableRes.Body))
 	}
 
-	targetAfter, err := env.authStore.LookupByUserID(ctx, "usr-r5b3-target")
+	targetAfter, err := env.AuthStore.LookupByUserID(ctx, "usr-r5b3-target")
 	if err != nil {
 		t.Fatalf("lookup target after: %v", err)
 	}
@@ -2503,17 +2412,17 @@ func TestP2_R5B3_DisableUserSerializesBUExpansionUnderRowLock(t *testing.T) {
 		t.Fatalf("target user revocation_epoch = %d, want 2", targetAfter.RevocationEpoch)
 	}
 
-	stPost, _, postBody := doBearerJSON(t, http.MethodGet, env.srv.URL+"/api/v1/me", minted.Token, nil, nil)
+	stPost, _, postBody := httpharness.DoBearerJSON(t, http.MethodGet, env.Srv.URL+"/api/v1/me", minted.Token, nil, nil)
 	if stPost != http.StatusOK {
 		t.Fatalf("target PAT after rejected disable status = %d, want 200, body=%s", stPost, string(postBody))
 	}
 }
 
 func TestP2_R6B1_RoleGrantRequestedBUScopesValidationAndApproverScope(t *testing.T) {
-	env := setupP2TestServer(t, 3*time.Second)
+	env := httpharness.SetupAuthGateServer(t, 3*time.Second)
 	ctx := context.Background()
 
-	if err := env.authStore.UpsertUser(ctx, identity.DirectoryUser{
+	if err := env.AuthStore.UpsertUser(ctx, identity.DirectoryUser{
 		UserID:          "usr-alpha-only-owner",
 		Email:           "alpha.owner@example.com",
 		DisplayName:     "Alpha Only Owner",
@@ -2525,14 +2434,14 @@ func TestP2_R6B1_RoleGrantRequestedBUScopesValidationAndApproverScope(t *testing
 		t.Fatalf("upsert alpha-only owner: %v", err)
 	}
 
-	opsJWT := env.testJWTForUser(t, "usr-ops-release", "ops.release@example.com", []string{"operations"}, []string{"bu-alpha", "bu-beta"})
-	adminJWT := env.testJWTForUser(t, "usr-platform-admin", "sys.admin@example.com", []string{"platform_admin"}, []string{"bu-alpha", "bu-beta"})
-	alphaOnlyOwnerJWT := env.testJWTForUser(t, "usr-alpha-only-owner", "alpha.owner@example.com", []string{"bu_owner"}, []string{"bu-alpha"})
-	uriaOwnerJWT := env.testJWTForUser(t, "usr-uria-owner", "uria.buowner@example.com", []string{"bu_owner"}, []string{"bu-alpha", "bu-beta"})
+	opsJWT := env.TestJWTForUser(t, "usr-ops-release", "ops.release@example.com", []string{"operations"}, []string{"bu-alpha", "bu-beta"})
+	adminJWT := env.TestJWTForUser(t, "usr-platform-admin", "sys.admin@example.com", []string{"platform_admin"}, []string{"bu-alpha", "bu-beta"})
+	alphaOnlyOwnerJWT := env.TestJWTForUser(t, "usr-alpha-only-owner", "alpha.owner@example.com", []string{"bu_owner"}, []string{"bu-alpha"})
+	uriaOwnerJWT := env.TestJWTForUser(t, "usr-uria-owner", "uria.buowner@example.com", []string{"bu_owner"}, []string{"bu-alpha", "bu-beta"})
 
 	// 1. Invalid requested_bu_scopes -> HTTP 422
 	for _, badScope := range []string{"invalid_bu", "", "bu-alpha,", "*", "bu-beta"} {
-		st, _, body := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates", opsJWT, map[string]string{
+		st, _, body := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates", opsJWT, map[string]string{
 			"If-Match":        `"0"`,
 			"Idempotency-Key": uuid.NewString(),
 		}, map[string]any{
@@ -2554,7 +2463,7 @@ func TestP2_R6B1_RoleGrantRequestedBUScopesValidationAndApproverScope(t *testing
 
 	// Non-platform_admin opener who only covers bu-alpha CANNOT open cross-BU role_grant ("bu-alpha,bu-beta") -> 403 before idempotency cache
 	openBlockedKey := uuid.NewString()
-	stOpenBlocked, _, openBlockedBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates", alphaOnlyOwnerJWT, map[string]string{
+	stOpenBlocked, _, openBlockedBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates", alphaOnlyOwnerJWT, map[string]string{
 		"If-Match":        `"0"`,
 		"Idempotency-Key": openBlockedKey,
 	}, map[string]any{
@@ -2574,7 +2483,7 @@ func TestP2_R6B1_RoleGrantRequestedBUScopesValidationAndApproverScope(t *testing
 	}
 
 	// 2. Cross-BU role_grant ("bu-alpha,bu-beta") opened on bu-alpha by ops (who covers bu-alpha + bu-beta)
-	stCrossOpen, _, crossOpenBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates", opsJWT, map[string]string{
+	stCrossOpen, _, crossOpenBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates", opsJWT, map[string]string{
 		"If-Match":        `"0"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -2599,7 +2508,7 @@ func TestP2_R6B1_RoleGrantRequestedBUScopesValidationAndApproverScope(t *testing
 	crossGateID := crossGate["gate_decision_id"].(string)
 
 	// Vote 1: platform_admin approves -> pending (ver 2)
-	stV1, hdrV1, v1Body := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates/"+crossGateID+"/decisions", adminJWT, map[string]string{
+	stV1, hdrV1, v1Body := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates/"+crossGateID+"/decisions", adminJWT, map[string]string{
 		"If-Match":        `"1"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -2616,7 +2525,7 @@ func TestP2_R6B1_RoleGrantRequestedBUScopesValidationAndApproverScope(t *testing
 
 	// Single-BU owner (bu-alpha only) tries to approve cross-BU role_grant -> MUST return 403, stay pending, 0 GateDecisionActivated events, no idempotency record
 	rejectedIdemKey := uuid.NewString()
-	stSingleOwnerReject, _, singleOwnerBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates/"+crossGateID+"/decisions", alphaOnlyOwnerJWT, map[string]string{
+	stSingleOwnerReject, _, singleOwnerBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates/"+crossGateID+"/decisions", alphaOnlyOwnerJWT, map[string]string{
 		"If-Match":        etagV1,
 		"Idempotency-Key": rejectedIdemKey,
 	}, map[string]any{
@@ -2628,14 +2537,14 @@ func TestP2_R6B1_RoleGrantRequestedBUScopesValidationAndApproverScope(t *testing
 	}
 
 	var idemCount int
-	if err := env.pool.QueryRow(ctx, `SELECT COUNT(*) FROM idempotency_records WHERE idempotency_key IN ($1, $2)`, openBlockedKey, rejectedIdemKey).Scan(&idemCount); err != nil {
+	if err := env.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM idempotency_records WHERE idempotency_key IN ($1, $2)`, openBlockedKey, rejectedIdemKey).Scan(&idemCount); err != nil {
 		t.Fatalf("count idempotency_records: %v", err)
 	}
 	if idemCount != 0 {
 		t.Fatalf("idempotency_records count for rejected 403 = %d, want 0 (authz must run before idempotency store)", idemCount)
 	}
 
-	stGetPending, _, getPendingBody := doBearerJSON(t, http.MethodGet, env.srv.URL+"/api/v1/business-units/bu-alpha/gates/"+crossGateID, adminJWT, nil, nil)
+	stGetPending, _, getPendingBody := httpharness.DoBearerJSON(t, http.MethodGet, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates/"+crossGateID, adminJWT, nil, nil)
 	if stGetPending != http.StatusOK {
 		t.Fatalf("GET cross-BU gate status = %d, body=%s", stGetPending, string(getPendingBody))
 	}
@@ -2645,7 +2554,7 @@ func TestP2_R6B1_RoleGrantRequestedBUScopesValidationAndApproverScope(t *testing
 		t.Fatalf("cross-BU gate state after rejected single-BU owner = %v, want pending", pendingGate["state"])
 	}
 
-	es := postgres.NewEventStore(env.pool)
+	es := postgres.NewEventStore(env.Pool)
 	evtsBefore, err := es.ListAggregateEvents(ctx, gate.AggregateTypeGateDecision, crossGateID)
 	if err != nil {
 		t.Fatalf("list cross-BU gate events: %v", err)
@@ -2657,7 +2566,7 @@ func TestP2_R6B1_RoleGrantRequestedBUScopesValidationAndApproverScope(t *testing
 	}
 
 	// 3. bu_owner covering both bu-alpha and bu-beta (uria.buowner) approves -> active!
-	stV2, _, v2Body := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates/"+crossGateID+"/decisions", uriaOwnerJWT, map[string]string{
+	stV2, _, v2Body := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates/"+crossGateID+"/decisions", uriaOwnerJWT, map[string]string{
 		"If-Match":        etagV1,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -2688,7 +2597,7 @@ func TestP2_R6B1_RoleGrantRequestedBUScopesValidationAndApproverScope(t *testing
 	}
 
 	// 4. Single-BU ("bu-alpha") role_grant approved by bu-alpha-only bu_owner + platform_admin -> active!
-	stSingleOpen, _, singleOpenBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates", alphaOnlyOwnerJWT, map[string]string{
+	stSingleOpen, _, singleOpenBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates", alphaOnlyOwnerJWT, map[string]string{
 		"If-Match":        `"0"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -2713,7 +2622,7 @@ func TestP2_R6B1_RoleGrantRequestedBUScopesValidationAndApproverScope(t *testing
 	}
 
 	// ops opens a single-BU role_grant so alphaOnlyOwnerJWT + platform_admin can dual-sign it
-	stSingleOpenOps, _, singleOpenOpsBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates", opsJWT, map[string]string{
+	stSingleOpenOps, _, singleOpenOpsBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates", opsJWT, map[string]string{
 		"If-Match":        `"0"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -2735,7 +2644,7 @@ func TestP2_R6B1_RoleGrantRequestedBUScopesValidationAndApproverScope(t *testing
 	_ = json.Unmarshal(singleOpenOpsBody, &singleOpsGate)
 	singleOpsGateID := singleOpsGate["gate_decision_id"].(string)
 
-	stS1, hdrS1, s1Body := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates/"+singleOpsGateID+"/decisions", alphaOnlyOwnerJWT, map[string]string{
+	stS1, hdrS1, s1Body := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates/"+singleOpsGateID+"/decisions", alphaOnlyOwnerJWT, map[string]string{
 		"If-Match":        `"1"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -2750,7 +2659,7 @@ func TestP2_R6B1_RoleGrantRequestedBUScopesValidationAndApproverScope(t *testing
 		etagS1 = `"2"`
 	}
 
-	stS2, _, s2Body := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates/"+singleOpsGateID+"/decisions", adminJWT, map[string]string{
+	stS2, _, s2Body := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates/"+singleOpsGateID+"/decisions", adminJWT, map[string]string{
 		"If-Match":        etagS1,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -2768,11 +2677,11 @@ func TestP2_R6B1_RoleGrantRequestedBUScopesValidationAndApproverScope(t *testing
 }
 
 func TestP2_R7B1_AuditorCannotIssueOrRevokePersonalTokens(t *testing.T) {
-	env := setupP2TestServer(t, 3*time.Second)
+	env := httpharness.SetupAuthGateServer(t, 3*time.Second)
 	ctx := context.Background()
 
 	// Seed multi-role [auditor, builder] user
-	if err := env.authStore.UpsertUser(ctx, identity.DirectoryUser{
+	if err := env.AuthStore.UpsertUser(ctx, identity.DirectoryUser{
 		UserID:          "usr-auditor-builder",
 		Email:           "aud.builder@example.com",
 		DisplayName:     "Auditor+Builder",
@@ -2796,7 +2705,7 @@ func TestP2_R7B1_AuditorCannotIssueOrRevokePersonalTokens(t *testing.T) {
 		{pureExistingTokID, "usr-audit-viewer", "hash-existing-pure-auditor"},
 		{multiExistingTokID, "usr-auditor-builder", "hash-existing-multi-auditor"},
 	} {
-		if err := env.authStore.Create(ctx, identity.AgentTokenMeta{
+		if err := env.AuthStore.Create(ctx, identity.AgentTokenMeta{
 			TokenID:     tc.tokenID,
 			OwnerUserID: tc.ownerID,
 			Name:        "pre-existing-token",
@@ -2809,19 +2718,19 @@ func TestP2_R7B1_AuditorCannotIssueOrRevokePersonalTokens(t *testing.T) {
 	}
 
 	var countBefore int
-	if err := env.pool.QueryRow(ctx, `SELECT COUNT(*) FROM agent_tokens`).Scan(&countBefore); err != nil {
+	if err := env.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM agent_tokens`).Scan(&countBefore); err != nil {
 		t.Fatalf("count agent_tokens before: %v", err)
 	}
 
-	pureAuditorJWT := env.testJWTForUser(t, "usr-audit-viewer", "audit.viewer@example.com", []string{"auditor"}, []string{"bu-alpha", "bu-beta"})
-	multiAuditorJWT := env.testJWTForUser(t, "usr-auditor-builder", "aud.builder@example.com", []string{"auditor", "builder"}, []string{"bu-alpha"})
+	pureAuditorJWT := env.TestJWTForUser(t, "usr-audit-viewer", "audit.viewer@example.com", []string{"auditor"}, []string{"bu-alpha", "bu-beta"})
+	multiAuditorJWT := env.TestJWTForUser(t, "usr-auditor-builder", "aud.builder@example.com", []string{"auditor", "builder"}, []string{"bu-alpha"})
 
 	// 1. Pure auditor GET /api/v1/me and GET /api/v1/me/tokens MUST still return 200
-	stMe, _, meBody := doBearerJSON(t, http.MethodGet, env.srv.URL+"/api/v1/me", pureAuditorJWT, nil, nil)
+	stMe, _, meBody := httpharness.DoBearerJSON(t, http.MethodGet, env.Srv.URL+"/api/v1/me", pureAuditorJWT, nil, nil)
 	if stMe != http.StatusOK {
 		t.Fatalf("pure auditor GET /api/v1/me status = %d, want 200, body=%s", stMe, string(meBody))
 	}
-	stList, _, listBody := doBearerJSON(t, http.MethodGet, env.srv.URL+"/api/v1/me/tokens", pureAuditorJWT, nil, nil)
+	stList, _, listBody := httpharness.DoBearerJSON(t, http.MethodGet, env.Srv.URL+"/api/v1/me/tokens", pureAuditorJWT, nil, nil)
 	if stList != http.StatusOK {
 		t.Fatalf("pure auditor GET /api/v1/me/tokens status = %d, want 200, body=%s", stList, string(listBody))
 	}
@@ -2835,7 +2744,7 @@ func TestP2_R7B1_AuditorCannotIssueOrRevokePersonalTokens(t *testing.T) {
 		{"pure auditor (usr-audit-viewer)", pureAuditorJWT, pureExistingTokID},
 		{"multi-role [auditor, builder]", multiAuditorJWT, multiExistingTokID},
 	} {
-		stCreate, hdrCreate, createBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/me/tokens", tc.jwt, nil, map[string]any{
+		stCreate, hdrCreate, createBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/me/tokens", tc.jwt, nil, map[string]any{
 			"name": "blocked-auditor-pat",
 		})
 		if stCreate != http.StatusForbidden {
@@ -2845,7 +2754,7 @@ func TestP2_R7B1_AuditorCannotIssueOrRevokePersonalTokens(t *testing.T) {
 			t.Fatalf("%s POST /api/v1/me/tokens Content-Type = %q, want application/problem+json", tc.name, ct)
 		}
 
-		stDelete, hdrDelete, deleteBody := doBearerJSON(t, http.MethodDelete, env.srv.URL+"/api/v1/me/tokens/"+tc.tokenID, tc.jwt, nil, nil)
+		stDelete, hdrDelete, deleteBody := httpharness.DoBearerJSON(t, http.MethodDelete, env.Srv.URL+"/api/v1/me/tokens/"+tc.tokenID, tc.jwt, nil, nil)
 		if stDelete != http.StatusForbidden {
 			t.Fatalf("%s DELETE /api/v1/me/tokens/%s status = %d, want 403, body=%s", tc.name, tc.tokenID, stDelete, string(deleteBody))
 		}
@@ -2856,7 +2765,7 @@ func TestP2_R7B1_AuditorCannotIssueOrRevokePersonalTokens(t *testing.T) {
 
 	// 3. Direct DB check: zero new rows added, and revoked_at on pre-existing tokens remains NULL
 	var countAfterHTTP int
-	if err := env.pool.QueryRow(ctx, `SELECT COUNT(*) FROM agent_tokens`).Scan(&countAfterHTTP); err != nil {
+	if err := env.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM agent_tokens`).Scan(&countAfterHTTP); err != nil {
 		t.Fatalf("count agent_tokens after HTTP: %v", err)
 	}
 	if countAfterHTTP != countBefore {
@@ -2864,7 +2773,7 @@ func TestP2_R7B1_AuditorCannotIssueOrRevokePersonalTokens(t *testing.T) {
 	}
 	for _, tokID := range []string{pureExistingTokID, multiExistingTokID} {
 		var revokedAt *time.Time
-		if err := env.pool.QueryRow(ctx, `SELECT revoked_at FROM agent_tokens WHERE token_id = $1`, tokID).Scan(&revokedAt); err != nil {
+		if err := env.Pool.QueryRow(ctx, `SELECT revoked_at FROM agent_tokens WHERE token_id = $1`, tokID).Scan(&revokedAt); err != nil {
 			t.Fatalf("query revoked_at for %s: %v", tokID, err)
 		}
 		if revokedAt != nil {
@@ -2873,17 +2782,17 @@ func TestP2_R7B1_AuditorCannotIssueOrRevokePersonalTokens(t *testing.T) {
 	}
 
 	// 4. Direct application-layer calls to authsvc.IssueAgentToken & RevokeAgentToken with auditor Principals MUST return CodeForbidden
-	jwtVerifier, err := platform.NewHMACJWTVerifier(env.jwtSecret, env.issuer)
+	jwtVerifier, err := platform.NewHMACJWTVerifier(env.JWTSecret, env.Issuer)
 	if err != nil {
 		t.Fatalf("NewHMACJWTVerifier: %v", err)
 	}
 	authSvc := authsvc.NewService(authsvc.Config{
-		TxManager:     platform.NewTxManager(env.pool),
-		Directory:     env.authStore,
-		Tokens:        env.authStore,
+		TxManager:     pgxdb.NewTxManager(env.Pool),
+		Directory:     env.AuthStore,
+		Tokens:        env.AuthStore,
 		JWTVerifier:   jwtVerifier,
-		SessionSigner: platform.NewHMACSessionSigner(env.jwtSecret, env.issuer),
-		Issuer:        env.issuer,
+		SessionSigner: platform.NewHMACSessionSigner(env.JWTSecret, env.Issuer),
+		Issuer:        env.Issuer,
 		IDGen:         platform.NewULIDGenerator(),
 	})
 
@@ -2925,7 +2834,7 @@ func TestP2_R7B1_AuditorCannotIssueOrRevokePersonalTokens(t *testing.T) {
 
 	// Re-verify DB unchanged after direct application-layer calls
 	var countAfterApp int
-	if err := env.pool.QueryRow(ctx, `SELECT COUNT(*) FROM agent_tokens`).Scan(&countAfterApp); err != nil {
+	if err := env.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM agent_tokens`).Scan(&countAfterApp); err != nil {
 		t.Fatalf("count agent_tokens after app calls: %v", err)
 	}
 	if countAfterApp != countBefore {
@@ -2933,7 +2842,7 @@ func TestP2_R7B1_AuditorCannotIssueOrRevokePersonalTokens(t *testing.T) {
 	}
 	for _, tokID := range []string{pureExistingTokID, multiExistingTokID} {
 		var revokedAt *time.Time
-		if err := env.pool.QueryRow(ctx, `SELECT revoked_at FROM agent_tokens WHERE token_id = $1`, tokID).Scan(&revokedAt); err != nil {
+		if err := env.Pool.QueryRow(ctx, `SELECT revoked_at FROM agent_tokens WHERE token_id = $1`, tokID).Scan(&revokedAt); err != nil {
 			t.Fatalf("query revoked_at after app calls for %s: %v", tokID, err)
 		}
 		if revokedAt != nil {
@@ -2985,11 +2894,11 @@ func TestP2_R7B1_AuditorCannotIssueOrRevokePersonalTokens(t *testing.T) {
 }
 
 func TestP2_R8B1_PlatformAdminBusinessPlaintextAndAuditIsolation(t *testing.T) {
-	env := setupP2TestServer(t, 3*time.Second)
+	env := httpharness.SetupAuthGateServer(t, 3*time.Second)
 	ctx := context.Background()
 
 	// Seed a multi-role [platform_admin, builder] user in bu-alpha
-	if err := env.authStore.UpsertUser(ctx, identity.DirectoryUser{
+	if err := env.AuthStore.UpsertUser(ctx, identity.DirectoryUser{
 		UserID:          "usr-r8b1-admin-builder",
 		Email:           "r8b1.admin.builder@example.com",
 		DisplayName:     "R8B1 Admin+Builder",
@@ -3001,14 +2910,14 @@ func TestP2_R8B1_PlatformAdminBusinessPlaintextAndAuditIsolation(t *testing.T) {
 		t.Fatalf("upsert usr-r8b1-admin-builder: %v", err)
 	}
 
-	builderJWT := env.testJWTForUser(t, "usr-alpha-builder", "dev.builder@example.com", []string{"builder"}, []string{"bu-alpha"})
-	opsJWT := env.testJWTForUser(t, "usr-ops-release", "ops.release@example.com", []string{"operations"}, []string{"bu-alpha", "bu-beta"})
-	auditorJWT := env.testJWTForUser(t, "usr-audit-viewer", "audit.viewer@example.com", []string{"auditor"}, []string{"bu-alpha", "bu-beta"})
-	adminJWT := env.testJWTForUser(t, "usr-platform-admin", "sys.admin@example.com", []string{"platform_admin"}, []string{"bu-alpha", "bu-beta"})
-	multiAdminBuilderJWT := env.testJWTForUser(t, "usr-r8b1-admin-builder", "r8b1.admin.builder@example.com", []string{"platform_admin", "builder"}, []string{"bu-alpha"})
+	builderJWT := env.TestJWTForUser(t, "usr-alpha-builder", "dev.builder@example.com", []string{"builder"}, []string{"bu-alpha"})
+	opsJWT := env.TestJWTForUser(t, "usr-ops-release", "ops.release@example.com", []string{"operations"}, []string{"bu-alpha", "bu-beta"})
+	auditorJWT := env.TestJWTForUser(t, "usr-audit-viewer", "audit.viewer@example.com", []string{"auditor"}, []string{"bu-alpha", "bu-beta"})
+	adminJWT := env.TestJWTForUser(t, "usr-platform-admin", "sys.admin@example.com", []string{"platform_admin"}, []string{"bu-alpha", "bu-beta"})
+	multiAdminBuilderJWT := env.TestJWTForUser(t, "usr-r8b1-admin-builder", "r8b1.admin.builder@example.com", []string{"platform_admin", "builder"}, []string{"bu-alpha"})
 
 	// Also mint a PAT owned by usr-platform-admin to verify agent-owned isolation
-	stPat, _, patBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/me/tokens", adminJWT, nil, map[string]any{
+	stPat, _, patBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/me/tokens", adminJWT, nil, map[string]any{
 		"name":   "admin-agent-pat",
 		"scopes": []string{"mcp:read"},
 	})
@@ -3026,7 +2935,7 @@ func TestP2_R8B1_PlatformAdminBusinessPlaintextAndAuditIsolation(t *testing.T) {
 	const sensitiveBindingSecret = "SECRET-ALPHA-COMMIT-2026"
 
 	// 1. Business account (usr-alpha-builder) creates two DecisionNodes, an ImpactEdge, and a business Gate1
-	stN1, _, n1Body := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes", builderJWT, map[string]string{
+	stN1, _, n1Body := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes", builderJWT, map[string]string{
 		"If-Match":        `"0"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -3047,7 +2956,7 @@ func TestP2_R8B1_PlatformAdminBusinessPlaintextAndAuditIsolation(t *testing.T) {
 	}
 	node1ID := node1["node_id"].(string)
 
-	stN2, _, n2Body := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes", builderJWT, map[string]string{
+	stN2, _, n2Body := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes", builderJWT, map[string]string{
 		"If-Match":        `"0"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -3067,7 +2976,7 @@ func TestP2_R8B1_PlatformAdminBusinessPlaintextAndAuditIsolation(t *testing.T) {
 	}
 	node2ID := node2["node_id"].(string)
 
-	stEdge, _, edgeBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/impact-edges", builderJWT, map[string]string{
+	stEdge, _, edgeBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/impact-edges", builderJWT, map[string]string{
 		"If-Match":        `"0"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -3080,7 +2989,7 @@ func TestP2_R8B1_PlatformAdminBusinessPlaintextAndAuditIsolation(t *testing.T) {
 		t.Fatalf("create impact edge status = %d, want 201, body=%s", stEdge, string(edgeBody))
 	}
 
-	stG1, _, g1Body := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates", builderJWT, map[string]string{
+	stG1, _, g1Body := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates", builderJWT, map[string]string{
 		"If-Match":        `"0"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -3103,7 +3012,7 @@ func TestP2_R8B1_PlatformAdminBusinessPlaintextAndAuditIsolation(t *testing.T) {
 	gate1ID := gate1["gate_decision_id"].(string)
 
 	// Also open a role_grant gate on bu-alpha so GET /gates returns role_grant only for platform_admin
-	stRG, _, rgBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates", opsJWT, map[string]string{
+	stRG, _, rgBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates", opsJWT, map[string]string{
 		"If-Match":        `"0"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -3128,7 +3037,7 @@ func TestP2_R8B1_PlatformAdminBusinessPlaintextAndAuditIsolation(t *testing.T) {
 	roleGrantID := roleGrant["gate_decision_id"].(string)
 
 	// 2. Verify multi-role [platform_admin, builder] cannot write business decision nodes (consistent with business Gate sign-off)
-	stWriteBlocked, hdrWriteBlocked, writeBlockedBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes", multiAdminBuilderJWT, map[string]string{
+	stWriteBlocked, hdrWriteBlocked, writeBlockedBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes", multiAdminBuilderJWT, map[string]string{
 		"If-Match":        `"0"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -3168,7 +3077,7 @@ func TestP2_R8B1_PlatformAdminBusinessPlaintextAndAuditIsolation(t *testing.T) {
 
 	for _, caller := range adminCallers {
 		for _, ep := range blockedEndpoints {
-			st, hdr, body := doBearerJSON(t, http.MethodGet, env.srv.URL+ep, caller.token, nil, nil)
+			st, hdr, body := httpharness.DoBearerJSON(t, http.MethodGet, env.Srv.URL+ep, caller.token, nil, nil)
 			if st != http.StatusForbidden {
 				t.Fatalf("%s GET %s status = %d, want 403, body=%s", caller.name, ep, st, string(body))
 			}
@@ -3182,7 +3091,7 @@ func TestP2_R8B1_PlatformAdminBusinessPlaintextAndAuditIsolation(t *testing.T) {
 		}
 
 		// GET /gates -> 200 containing ONLY role_grant, never Gate1 or its business bindings
-		stGates, _, gatesBody := doBearerJSON(t, http.MethodGet, env.srv.URL+"/api/v1/business-units/bu-alpha/gates", caller.token, nil, nil)
+		stGates, _, gatesBody := httpharness.DoBearerJSON(t, http.MethodGet, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates", caller.token, nil, nil)
 		if stGates != http.StatusOK {
 			t.Fatalf("%s GET /gates status = %d, want 200, body=%s", caller.name, stGates, string(gatesBody))
 		}
@@ -3201,13 +3110,13 @@ func TestP2_R8B1_PlatformAdminBusinessPlaintextAndAuditIsolation(t *testing.T) {
 		}
 
 		// GET /gates/{role_grant_id} -> 200
-		stRGGet, _, rgGetBody := doBearerJSON(t, http.MethodGet, env.srv.URL+"/api/v1/business-units/bu-alpha/gates/"+roleGrantID, caller.token, nil, nil)
+		stRGGet, _, rgGetBody := httpharness.DoBearerJSON(t, http.MethodGet, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates/"+roleGrantID, caller.token, nil, nil)
 		if stRGGet != http.StatusOK {
 			t.Fatalf("%s GET /gates/{role_grant_id} status = %d, want 200, body=%s", caller.name, stRGGet, string(rgGetBody))
 		}
 
 		// GET /api/v1/audit/verify-chain -> 200 (pure system metadata, no business plaintext)
-		stChain, _, chainBody := doBearerJSON(t, http.MethodGet, env.srv.URL+"/api/v1/audit/verify-chain", caller.token, nil, nil)
+		stChain, _, chainBody := httpharness.DoBearerJSON(t, http.MethodGet, env.Srv.URL+"/api/v1/audit/verify-chain", caller.token, nil, nil)
 		if stChain != http.StatusOK {
 			t.Fatalf("%s GET /audit/verify-chain status = %d, want 200, body=%s", caller.name, stChain, string(chainBody))
 		}
@@ -3237,39 +3146,39 @@ func TestP2_R8B1_PlatformAdminBusinessPlaintextAndAuditIsolation(t *testing.T) {
 		{"business builder (usr-alpha-builder)", builderJWT},
 		{"auditor (usr-audit-viewer)", auditorJWT},
 	} {
-		stListNodes, _, listNodesBody := doBearerJSON(t, http.MethodGet, env.srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes", reader.token, nil, nil)
+		stListNodes, _, listNodesBody := httpharness.DoBearerJSON(t, http.MethodGet, env.Srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes", reader.token, nil, nil)
 		if stListNodes != http.StatusOK || !strings.Contains(string(listNodesBody), sensitivePlaintext) {
 			t.Fatalf("%s GET decision-nodes status=%d body=%s", reader.name, stListNodes, string(listNodesBody))
 		}
 
-		stGetNode, _, getNodeBody := doBearerJSON(t, http.MethodGet, env.srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+node1ID, reader.token, nil, nil)
+		stGetNode, _, getNodeBody := httpharness.DoBearerJSON(t, http.MethodGet, env.Srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+node1ID, reader.token, nil, nil)
 		if stGetNode != http.StatusOK || !strings.Contains(string(getNodeBody), sensitivePlaintext) {
 			t.Fatalf("%s GET decision-nodes/{id} status=%d body=%s", reader.name, stGetNode, string(getNodeBody))
 		}
 
-		stEdges, _, edgesBody := doBearerJSON(t, http.MethodGet, env.srv.URL+"/api/v1/business-units/bu-alpha/impact-edges", reader.token, nil, nil)
+		stEdges, _, edgesBody := httpharness.DoBearerJSON(t, http.MethodGet, env.Srv.URL+"/api/v1/business-units/bu-alpha/impact-edges", reader.token, nil, nil)
 		if stEdges != http.StatusOK || !strings.Contains(string(edgesBody), node1ID) {
 			t.Fatalf("%s GET impact-edges status=%d body=%s", reader.name, stEdges, string(edgesBody))
 		}
 
 		for _, auditEp := range []string{"/api/v1/audit/events?bu_id=bu-alpha", "/api/v1/audit/events"} {
-			stAudit, _, auditBody := doBearerJSON(t, http.MethodGet, env.srv.URL+auditEp, reader.token, nil, nil)
+			stAudit, _, auditBody := httpharness.DoBearerJSON(t, http.MethodGet, env.Srv.URL+auditEp, reader.token, nil, nil)
 			if stAudit != http.StatusOK || !strings.Contains(string(auditBody), sensitivePlaintext) {
 				t.Fatalf("%s GET %s status=%d body=%s", reader.name, auditEp, stAudit, string(auditBody))
 			}
 		}
 
-		stGetGate1, _, getGate1Body := doBearerJSON(t, http.MethodGet, env.srv.URL+"/api/v1/business-units/bu-alpha/gates/"+gate1ID, reader.token, nil, nil)
+		stGetGate1, _, getGate1Body := httpharness.DoBearerJSON(t, http.MethodGet, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates/"+gate1ID, reader.token, nil, nil)
 		if stGetGate1 != http.StatusOK || !strings.Contains(string(getGate1Body), sensitiveBindingSecret) {
 			t.Fatalf("%s GET gates/{gate1_id} status=%d body=%s", reader.name, stGetGate1, string(getGate1Body))
 		}
 
-		stListGates, _, listGatesBody := doBearerJSON(t, http.MethodGet, env.srv.URL+"/api/v1/business-units/bu-alpha/gates", reader.token, nil, nil)
+		stListGates, _, listGatesBody := httpharness.DoBearerJSON(t, http.MethodGet, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates", reader.token, nil, nil)
 		if stListGates != http.StatusOK || !strings.Contains(string(listGatesBody), gate1ID) || !strings.Contains(string(listGatesBody), roleGrantID) {
 			t.Fatalf("%s GET gates status=%d body=%s", reader.name, stListGates, string(listGatesBody))
 		}
 
-		stChain, _, chainBody := doBearerJSON(t, http.MethodGet, env.srv.URL+"/api/v1/audit/verify-chain", reader.token, nil, nil)
+		stChain, _, chainBody := httpharness.DoBearerJSON(t, http.MethodGet, env.Srv.URL+"/api/v1/audit/verify-chain", reader.token, nil, nil)
 		if stChain != http.StatusOK {
 			t.Fatalf("%s GET verify-chain status=%d body=%s", reader.name, stChain, string(chainBody))
 		}
@@ -3277,15 +3186,15 @@ func TestP2_R8B1_PlatformAdminBusinessPlaintextAndAuditIsolation(t *testing.T) {
 }
 
 func TestP2_R9B1_AgentPATCannotReadRawAuditEvents(t *testing.T) {
-	env := setupP2TestServer(t, 3*time.Second)
+	env := httpharness.SetupAuthGateServer(t, 3*time.Second)
 
-	builderJWT := env.testJWTForUser(t, "usr-alpha-builder", "dev.builder@example.com", []string{"builder"}, []string{"bu-alpha"})
-	sellerJWT := env.testJWTForUser(t, "usr-eason-seller", "eason.seller@example.com", []string{"seller"}, []string{"bu-alpha"})
-	auditorJWT := env.testJWTForUser(t, "usr-audit-viewer", "audit.viewer@example.com", []string{"auditor"}, []string{"bu-alpha", "bu-beta"})
+	builderJWT := env.TestJWTForUser(t, "usr-alpha-builder", "dev.builder@example.com", []string{"builder"}, []string{"bu-alpha"})
+	sellerJWT := env.TestJWTForUser(t, "usr-eason-seller", "eason.seller@example.com", []string{"seller"}, []string{"bu-alpha"})
+	auditorJWT := env.TestJWTForUser(t, "usr-audit-viewer", "audit.viewer@example.com", []string{"auditor"}, []string{"bu-alpha", "bu-beta"})
 
 	// 1. Mint real PATs for regular business accounts (builder & seller) via POST /api/v1/me/tokens
 	mintPAT := func(ownerName, jwtToken string) string {
-		st, _, body := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/me/tokens", jwtToken, nil, map[string]any{
+		st, _, body := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/me/tokens", jwtToken, nil, map[string]any{
 			"name":   ownerName + "-pat",
 			"scopes": []string{"mcp:read", "mcp:write"},
 		})
@@ -3309,7 +3218,7 @@ func TestP2_R9B1_AgentPATCannotReadRawAuditEvents(t *testing.T) {
 
 	// 2. Create a DecisionNode containing sensitive business plaintext so raw audit events carry it
 	const sensitiveAuditPayload = "SECRET-AUDIT-PAYLOAD-2026"
-	stCreate, _, createBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes", builderJWT, map[string]string{
+	stCreate, _, createBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes", builderJWT, map[string]string{
 		"If-Match":        `"0"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -3334,7 +3243,7 @@ func TestP2_R9B1_AgentPATCannotReadRawAuditEvents(t *testing.T) {
 		{"seller PAT (usr-eason-seller)", sellerPAT},
 	} {
 		for _, auditEp := range []string{"/api/v1/audit/events?bu_id=bu-alpha", "/api/v1/audit/events"} {
-			st, hdr, body := doBearerJSON(t, http.MethodGet, env.srv.URL+auditEp, patCaller.token, nil, nil)
+			st, hdr, body := httpharness.DoBearerJSON(t, http.MethodGet, env.Srv.URL+auditEp, patCaller.token, nil, nil)
 			if st != http.StatusForbidden {
 				t.Fatalf("%s GET %s status = %d, want 403, body=%s", patCaller.name, auditEp, st, string(body))
 			}
@@ -3382,7 +3291,7 @@ func TestP2_R9B1_AgentPATCannotReadRawAuditEvents(t *testing.T) {
 			},
 		},
 	} {
-		st, hdr, body := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/gates", builderPAT, map[string]string{
+		st, hdr, body := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/gates", builderPAT, map[string]string{
 			"If-Match":        `"0"`,
 			"Idempotency-Key": uuid.NewString(),
 		}, tc.body)
@@ -3404,27 +3313,27 @@ func TestP2_R9B1_AgentPATCannotReadRawAuditEvents(t *testing.T) {
 		{"human auditor (usr-audit-viewer)", auditorJWT},
 	} {
 		for _, auditEp := range []string{"/api/v1/audit/events?bu_id=bu-alpha", "/api/v1/audit/events"} {
-			st, _, body := doBearerJSON(t, http.MethodGet, env.srv.URL+auditEp, human.token, nil, nil)
+			st, _, body := httpharness.DoBearerJSON(t, http.MethodGet, env.Srv.URL+auditEp, human.token, nil, nil)
 			if st != http.StatusOK || !strings.Contains(string(body), sensitiveAuditPayload) {
 				t.Fatalf("%s GET %s status=%d body=%s", human.name, auditEp, st, string(body))
 			}
 		}
 	}
 
-	stNodes, _, nodesBody := doBearerJSON(t, http.MethodGet, env.srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes", builderPAT, nil, nil)
+	stNodes, _, nodesBody := httpharness.DoBearerJSON(t, http.MethodGet, env.Srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes", builderPAT, nil, nil)
 	if stNodes != http.StatusOK || !strings.Contains(string(nodesBody), sensitiveAuditPayload) {
 		t.Fatalf("builder PAT GET decision-nodes status=%d body=%s", stNodes, string(nodesBody))
 	}
 }
 
 func TestP2_R10B1_AgentPATCanOnlyReviseProposedNodes(t *testing.T) {
-	env := setupP2TestServer(t, 3*time.Second)
+	env := httpharness.SetupAuthGateServer(t, 3*time.Second)
 
-	builderJWT := env.testJWTForUser(t, "usr-alpha-builder", "dev.builder@example.com", []string{"builder"}, []string{"bu-alpha"})
-	sellerJWT := env.testJWTForUser(t, "usr-eason-seller", "eason.seller@example.com", []string{"seller"}, []string{"bu-alpha"})
+	builderJWT := env.TestJWTForUser(t, "usr-alpha-builder", "dev.builder@example.com", []string{"builder"}, []string{"bu-alpha"})
+	sellerJWT := env.TestJWTForUser(t, "usr-eason-seller", "eason.seller@example.com", []string{"seller"}, []string{"bu-alpha"})
 
 	// 1. Mint a real PAT for regular business account usr-alpha-builder
-	stMint, _, mintBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/me/tokens", builderJWT, nil, map[string]any{
+	stMint, _, mintBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/me/tokens", builderJWT, nil, map[string]any{
 		"name":   "r10b1-builder-pat",
 		"scopes": []string{"mcp:read", "mcp:write"},
 	})
@@ -3441,7 +3350,7 @@ func TestP2_R10B1_AgentPATCanOnlyReviseProposedNodes(t *testing.T) {
 
 	// Create upstream node (Proposed) and downstream node (Active) linked via depends_on
 	createNode := func(title, summary string) string {
-		st, _, body := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes", builderJWT, map[string]string{
+		st, _, body := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes", builderJWT, map[string]string{
 			"If-Match":        `"0"`,
 			"Idempotency-Key": uuid.NewString(),
 		}, map[string]any{
@@ -3467,7 +3376,7 @@ func TestP2_R10B1_AgentPATCanOnlyReviseProposedNodes(t *testing.T) {
 	upstreamID := createNode("R10B1 Upstream Node", "Initial Proposed summary")
 	downstreamID := createNode("R10B1 Downstream Node", "Initial Downstream summary")
 
-	stConfirmDown, _, confirmDownBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+downstreamID+"/confirm", sellerJWT, map[string]string{
+	stConfirmDown, _, confirmDownBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+downstreamID+"/confirm", sellerJWT, map[string]string{
 		"If-Match":        `"1"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -3479,7 +3388,7 @@ func TestP2_R10B1_AgentPATCanOnlyReviseProposedNodes(t *testing.T) {
 		t.Fatalf("confirm downstream status = %d, want 200, body=%s", stConfirmDown, string(confirmDownBody))
 	}
 
-	stEdge, _, edgeBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/impact-edges", builderJWT, map[string]string{
+	stEdge, _, edgeBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/impact-edges", builderJWT, map[string]string{
 		"If-Match":        `"0"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -3494,7 +3403,7 @@ func TestP2_R10B1_AgentPATCanOnlyReviseProposedNodes(t *testing.T) {
 	// 2. While upstream is Proposed, builder PAT CAN revise it -> 200 OK
 	proposedIdemKey := uuid.NewString()
 	const proposedRevisedSummary = "PAT revised Proposed draft"
-	stPatchProposed, _, patchProposedBody := doBearerJSON(t, http.MethodPatch, env.srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+upstreamID, builderPAT, map[string]string{
+	stPatchProposed, _, patchProposedBody := httpharness.DoBearerJSON(t, http.MethodPatch, env.Srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+upstreamID, builderPAT, map[string]string{
 		"If-Match":        `"1"`,
 		"Idempotency-Key": proposedIdemKey,
 	}, map[string]any{
@@ -3506,7 +3415,7 @@ func TestP2_R10B1_AgentPATCanOnlyReviseProposedNodes(t *testing.T) {
 
 	// 3. Seller confirms upstream node -> Active (version becomes 3), and keeps downstream Active
 	//    (step 2's revision of the Proposed upstream propagated Stale to the linked Active downstream).
-	stConfirmUp, _, confirmUpBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+upstreamID+"/confirm", sellerJWT, map[string]string{
+	stConfirmUp, _, confirmUpBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+upstreamID+"/confirm", sellerJWT, map[string]string{
 		"If-Match":        `"2"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -3517,7 +3426,7 @@ func TestP2_R10B1_AgentPATCanOnlyReviseProposedNodes(t *testing.T) {
 	if stConfirmUp != http.StatusOK {
 		t.Fatalf("confirm upstream status = %d, want 200, body=%s", stConfirmUp, string(confirmUpBody))
 	}
-	stKeepDown, _, keepDownBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+downstreamID+"/low-risk-transitions", sellerJWT, map[string]string{
+	stKeepDown, _, keepDownBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+downstreamID+"/low-risk-transitions", sellerJWT, map[string]string{
 		"If-Match":        `"3"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -3532,7 +3441,7 @@ func TestP2_R10B1_AgentPATCanOnlyReviseProposedNodes(t *testing.T) {
 
 	countEvents := func() int64 {
 		var cnt int64
-		if err := env.pool.QueryRow(context.Background(), `SELECT COUNT(*) FROM events`).Scan(&cnt); err != nil {
+		if err := env.Pool.QueryRow(context.Background(), `SELECT COUNT(*) FROM events`).Scan(&cnt); err != nil {
 			t.Fatalf("count events: %v", err)
 		}
 		return cnt
@@ -3541,7 +3450,7 @@ func TestP2_R10B1_AgentPATCanOnlyReviseProposedNodes(t *testing.T) {
 		t.Helper()
 		var gotSummary, gotState string
 		var gotVer int64
-		if err := env.pool.QueryRow(
+		if err := env.Pool.QueryRow(
 			context.Background(),
 			`SELECT summary, aggregate_version, lifecycle_state FROM decision_nodes_projection WHERE bu_id = 'bu-alpha' AND node_id = $1`,
 			upstreamID,
@@ -3556,7 +3465,7 @@ func TestP2_R10B1_AgentPATCanOnlyReviseProposedNodes(t *testing.T) {
 			t.Fatalf("events count changed: got %d, want %d", gotEvents, expectedEvents)
 		}
 		var downState string
-		if err := env.pool.QueryRow(
+		if err := env.Pool.QueryRow(
 			context.Background(),
 			`SELECT lifecycle_state FROM decision_nodes_projection WHERE bu_id = 'bu-alpha' AND node_id = $1`,
 			downstreamID,
@@ -3585,7 +3494,7 @@ func TestP2_R10B1_AgentPATCanOnlyReviseProposedNodes(t *testing.T) {
 		{"old step-2 Idempotency-Key + old If-Match", `"1"`, proposedIdemKey, proposedRevisedSummary},
 		{"old step-2 Idempotency-Key + latest If-Match", `"3"`, proposedIdemKey, proposedRevisedSummary},
 	} {
-		st, hdr, body := doBearerJSON(t, http.MethodPatch, env.srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+upstreamID, builderPAT, map[string]string{
+		st, hdr, body := httpharness.DoBearerJSON(t, http.MethodPatch, env.Srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+upstreamID, builderPAT, map[string]string{
 			"If-Match":        attempt.ifMatch,
 			"Idempotency-Key": attempt.idemKey,
 		}, map[string]any{
@@ -3601,7 +3510,7 @@ func TestP2_R10B1_AgentPATCanOnlyReviseProposedNodes(t *testing.T) {
 	}
 
 	// 5. Transition upstream node to Stale (non-Proposed), then builder PAT attempts PATCH -> 403 & no DB change
-	stMarkStale, _, markStaleBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+upstreamID+"/low-risk-transitions", builderJWT, map[string]string{
+	stMarkStale, _, markStaleBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+upstreamID+"/low-risk-transitions", builderJWT, map[string]string{
 		"If-Match":        `"3"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -3615,7 +3524,7 @@ func TestP2_R10B1_AgentPATCanOnlyReviseProposedNodes(t *testing.T) {
 	}
 	eventsAfterStale := countEvents()
 
-	stPatchStale, hdrStale, bodyStale := doBearerJSON(t, http.MethodPatch, env.srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+upstreamID, builderPAT, map[string]string{
+	stPatchStale, hdrStale, bodyStale := httpharness.DoBearerJSON(t, http.MethodPatch, env.Srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+upstreamID, builderPAT, map[string]string{
 		"If-Match":        `"4"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -3630,7 +3539,7 @@ func TestP2_R10B1_AgentPATCanOnlyReviseProposedNodes(t *testing.T) {
 	assertNodeUnchanged(proposedRevisedSummary, 4, string(decision.StateStale), eventsAfterStale)
 
 	// 6. Control: reactivate upstream to Active, then human usr-alpha-builder JWT revises Active node -> 200 OK & propagates Stale downstream!
-	stKeep, _, keepBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+upstreamID+"/low-risk-transitions", sellerJWT, map[string]string{
+	stKeep, _, keepBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+upstreamID+"/low-risk-transitions", sellerJWT, map[string]string{
 		"If-Match":        `"4"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -3644,7 +3553,7 @@ func TestP2_R10B1_AgentPATCanOnlyReviseProposedNodes(t *testing.T) {
 	}
 
 	const humanRevisedSummary = "Human builder revised Active node"
-	stHumanPatch, _, humanPatchBody := doBearerJSON(t, http.MethodPatch, env.srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+upstreamID, builderJWT, map[string]string{
+	stHumanPatch, _, humanPatchBody := httpharness.DoBearerJSON(t, http.MethodPatch, env.Srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+upstreamID, builderJWT, map[string]string{
 		"If-Match":        `"5"`,
 		"Idempotency-Key": uuid.NewString(),
 	}, map[string]any{
@@ -3655,7 +3564,7 @@ func TestP2_R10B1_AgentPATCanOnlyReviseProposedNodes(t *testing.T) {
 	}
 
 	var downStateAfter, downReasonAfter string
-	if err := env.pool.QueryRow(
+	if err := env.Pool.QueryRow(
 		context.Background(),
 		`SELECT lifecycle_state, stale_reason FROM decision_nodes_projection WHERE bu_id = 'bu-alpha' AND node_id = $1`,
 		downstreamID,

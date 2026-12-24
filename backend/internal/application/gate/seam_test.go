@@ -9,8 +9,8 @@ import (
 
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/gate"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/identity"
-	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/auditstore"
 	portsgate "github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/gate"
+	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/testutil"
 )
 
 type customTaskRunResolver struct {
@@ -46,36 +46,10 @@ func (r *customTaskRunResolver) CheckDrift(_ context.Context, _ string, _ *gate.
 	return portsgate.DriftCheckResult{}, nil
 }
 
-type mapGateRepo struct {
-	views map[gate.GateDecisionID]auditstore.GateDecisionView
-}
-
-func (r *mapGateRepo) LockTargetForDecision(context.Context, string, string) error { return nil }
-func (r *mapGateRepo) UpsertGate(_ context.Context, gd auditstore.GateDecisionView) error {
-	r.views[gd.GateDecisionID] = gd
-	return nil
-}
-func (r *mapGateRepo) GetGate(_ context.Context, _ string, id gate.GateDecisionID) (auditstore.GateDecisionView, error) {
-	v, ok := r.views[id]
-	if !ok {
-		return auditstore.GateDecisionView{}, auditstore.ErrNotFound
-	}
-	return v, nil
-}
-func (r *mapGateRepo) ListGates(context.Context, string) ([]auditstore.GateDecisionView, error) {
-	return nil, nil
-}
-func (r *mapGateRepo) FindLatestActiveGate(context.Context, string, string, gate.GateID) (auditstore.GateDecisionView, bool, error) {
-	return auditstore.GateDecisionView{}, false, nil
-}
-func (r *mapGateRepo) ListGatesForTarget(context.Context, string, string) ([]auditstore.GateDecisionView, error) {
-	return nil, nil
-}
-
 func TestTargetResolverSeam_SwapsTargetHandlingWithoutCoreChanges(t *testing.T) {
 	fixedNow := time.Date(2026, 5, 1, 10, 0, 0, 0, time.UTC)
-	es := &stubEventStore{}
-	gateRepo := &mapGateRepo{views: make(map[gate.GateDecisionID]auditstore.GateDecisionView)}
+	es := testutil.NewMemEventStore()
+	gateRepo := testutil.NewMemGateRepo()
 	matrix := gate.PolicyMatrix{
 		Rules: map[gate.GateID]gate.PolicyRule{
 			gate.Gate3: {
@@ -90,7 +64,7 @@ func TestTargetResolverSeam_SwapsTargetHandlingWithoutCoreChanges(t *testing.T) 
 	}
 
 	resolver := &customTaskRunResolver{authorID: "usr-taskrun-author"}
-	svc := NewService(stubTxManager{}, es, gateRepo, nil, nil, matrix, idgen.UUIDv4(), idgen.UUIDv4()).
+	svc := NewService(testutil.NewMemTxManager(es, gateRepo), es, gateRepo, nil, nil, matrix, idgen.UUIDv4(), idgen.UUIDv4()).
 		WithNow(func() time.Time { return fixedNow }).
 		WithTargetResolver(resolver)
 
