@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -25,78 +24,6 @@ type DecisionRepository struct {
 // NewDecisionRepository constructs a PostgreSQL DecisionRepository.
 func NewDecisionRepository(pool *pgxpool.Pool) *DecisionRepository {
 	return &DecisionRepository{pool: pool}
-}
-
-func (r *DecisionRepository) UpsertBusinessUnit(ctx context.Context, bu auditstore.BusinessUnitView) error {
-	exec := pgxdb.Executor(ctx, r.pool)
-	createdAt := bu.CreatedAt
-	if createdAt.IsZero() {
-		createdAt = time.Now().UTC()
-	}
-	if _, err := exec.Exec(
-		ctx,
-		`INSERT INTO business_units_projection (bu_id, name, description, visibility_group, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, NOW())
-		ON CONFLICT (bu_id) DO UPDATE SET
-			name = EXCLUDED.name,
-			description = EXCLUDED.description,
-			visibility_group = EXCLUDED.visibility_group,
-			updated_at = NOW()`,
-		bu.BUID, bu.Name, bu.Description, bu.VisibilityGroup, createdAt.UTC(),
-	); err != nil {
-		return fmt.Errorf("postgres upsert business unit: %w", err)
-	}
-	return nil
-}
-
-func (r *DecisionRepository) ListBusinessUnits(ctx context.Context, permittedBUIDs []string) ([]auditstore.BusinessUnitView, error) {
-	if len(permittedBUIDs) == 0 {
-		return []auditstore.BusinessUnitView{}, nil
-	}
-	exec := pgxdb.Executor(ctx, r.pool)
-	rows, err := exec.Query(
-		ctx,
-		`SELECT bu_id, name, description, visibility_group, created_at
-		FROM business_units_projection
-		WHERE bu_id = ANY($1)
-		ORDER BY bu_id ASC`,
-		permittedBUIDs,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("postgres list business units: %w", err)
-	}
-	defer rows.Close()
-
-	var out []auditstore.BusinessUnitView
-	for rows.Next() {
-		var bu auditstore.BusinessUnitView
-		if err := rows.Scan(&bu.BUID, &bu.Name, &bu.Description, &bu.VisibilityGroup, &bu.CreatedAt); err != nil {
-			return nil, fmt.Errorf("postgres scan business unit: %w", err)
-		}
-		bu.CreatedAt = bu.CreatedAt.UTC()
-		out = append(out, bu)
-	}
-	return out, rows.Err()
-}
-
-func (r *DecisionRepository) GetBusinessUnit(ctx context.Context, buID string) (auditstore.BusinessUnitView, error) {
-	exec := pgxdb.Executor(ctx, r.pool)
-	var bu auditstore.BusinessUnitView
-	err := exec.QueryRow(
-		ctx,
-		`SELECT bu_id, name, description, visibility_group, created_at
-		FROM business_units_projection
-		WHERE bu_id = $1`,
-		buID,
-	).Scan(&bu.BUID, &bu.Name, &bu.Description, &bu.VisibilityGroup, &bu.CreatedAt)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return auditstore.BusinessUnitView{}, auditstore.ErrNotFound
-		}
-		return auditstore.BusinessUnitView{}, fmt.Errorf("postgres get business unit: %w", err)
-	}
-	bu.CreatedAt = bu.CreatedAt.UTC()
-	return bu, nil
 }
 
 func (r *DecisionRepository) UpsertNode(ctx context.Context, node auditstore.DecisionNodeView) error {
@@ -227,77 +154,6 @@ func (r *DecisionRepository) ListNodes(ctx context.Context, buID string) ([]audi
 	return out, rows.Err()
 }
 
-func (r *DecisionRepository) UpsertEdge(ctx context.Context, edge decision.ImpactEdge, lastEventSeq int64) error {
-	exec := pgxdb.Executor(ctx, r.pool)
-	if _, err := exec.Exec(
-		ctx,
-		`INSERT INTO impact_edges_projection (
-			edge_id, bu_id, source_node_id, target_node_id, edge_type,
-			aggregate_version, is_active, last_event_seq, updated_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-		ON CONFLICT (edge_id) DO UPDATE SET
-			bu_id = EXCLUDED.bu_id,
-			source_node_id = EXCLUDED.source_node_id,
-			target_node_id = EXCLUDED.target_node_id,
-			edge_type = EXCLUDED.edge_type,
-			aggregate_version = EXCLUDED.aggregate_version,
-			is_active = EXCLUDED.is_active,
-			last_event_seq = EXCLUDED.last_event_seq,
-			updated_at = EXCLUDED.updated_at`,
-		string(edge.ID),
-		edge.BUID,
-		string(edge.SourceNodeID),
-		string(edge.TargetNodeID),
-		string(edge.EdgeType),
-		edge.AggregateVersion,
-		edge.IsActive,
-		lastEventSeq,
-		edge.UpdatedAt.UTC(),
-	); err != nil {
-		return fmt.Errorf("postgres upsert edge: %w", err)
-	}
-	return nil
-}
-
-func (r *DecisionRepository) ListEdges(ctx context.Context, buID string) ([]decision.ImpactEdge, error) {
-	exec := pgxdb.Executor(ctx, r.pool)
-	rows, err := exec.Query(
-		ctx,
-		`SELECT edge_id, bu_id, source_node_id, target_node_id, edge_type, aggregate_version, is_active, updated_at
-		FROM impact_edges_projection
-		WHERE bu_id = $1
-		ORDER BY updated_at ASC, edge_id ASC`,
-		buID,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("postgres list edges: %w", err)
-	}
-	defer rows.Close()
-	return scanEdgeRows(rows)
-}
-
-func (r *DecisionRepository) ListDownstreamEdges(ctx context.Context, buID string, upstreamNodeID decision.NodeID) ([]decision.ImpactEdge, error) {
-	exec := pgxdb.Executor(ctx, r.pool)
-	rows, err := exec.Query(
-		ctx,
-		`SELECT edge_id, bu_id, source_node_id, target_node_id, edge_type, aggregate_version, is_active, updated_at
-		FROM impact_edges_projection
-		WHERE bu_id = $1 AND is_active = TRUE
-		  AND (
-			(target_node_id = $2 AND edge_type IN ('depends_on', 'implements'))
-			OR
-			(source_node_id = $2 AND edge_type = 'supports')
-		  )
-		ORDER BY updated_at ASC, edge_id ASC`,
-		buID, string(upstreamNodeID),
-	)
-	if err != nil {
-		return nil, fmt.Errorf("postgres list downstream edges: %w", err)
-	}
-	defer rows.Close()
-	return scanEdgeRows(rows)
-}
-
 type rowScanner interface {
 	Scan(dest ...any) error
 }
@@ -372,30 +228,6 @@ func scanNodeRow(row rowScanner) (auditstore.DecisionNodeView, error) {
 		}
 	}
 	return n, nil
-}
-
-func scanEdgeRows(rows pgx.Rows) ([]decision.ImpactEdge, error) {
-	var out []decision.ImpactEdge
-	for rows.Next() {
-		var (
-			e         decision.ImpactEdge
-			edgeID    string
-			srcID     string
-			dstID     string
-			edgeType  string
-			updatedAt time.Time
-		)
-		if err := rows.Scan(&edgeID, &e.BUID, &srcID, &dstID, &edgeType, &e.AggregateVersion, &e.IsActive, &updatedAt); err != nil {
-			return nil, fmt.Errorf("postgres scan edge: %w", err)
-		}
-		e.ID = decision.EdgeID(edgeID)
-		e.SourceNodeID = decision.NodeID(srcID)
-		e.TargetNodeID = decision.NodeID(dstID)
-		e.EdgeType = decision.EdgeType(edgeType)
-		e.UpdatedAt = updatedAt.UTC()
-		out = append(out, e)
-	}
-	return out, rows.Err()
 }
 
 func nullIfEmpty(s string) *string {
