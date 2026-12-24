@@ -1,28 +1,16 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { apiClient, isAbortError } from '../api/client';
+import { useState, type FormEvent } from 'react';
+import { apiClient } from '../api/client';
+import {
+  DEFAULT_GATE_BINDINGS_PLACEHOLDER,
+  GATE_BINDINGS_PLACEHOLDERS,
+  GATE_IDS,
+} from '../constants/domain';
+import { useAbortableAction } from '../hooks/useAbortableAction';
 import type { DecisionNode, GateDecision, UserInfo } from '../types/api';
 import { ProblemAlert } from './ProblemAlert';
 
-const GATE_IDS = [
-  'Gate1',
-  'Gate2',
-  'TCA',
-  'Gate3',
-  'promise_change',
-  'drop_paying_customer',
-];
-
 function bindingsPlaceholderForGate(gateId: string): string {
-  switch (gateId) {
-    case 'Gate1':
-      return '範例：{"spec_manifest": "sha256:...", "base_commit": "<40-hex-commit>"}';
-    case 'Gate2':
-      return '範例：{"spec_manifest": "sha256:...", "plan": "sha256:...", "base_commit": "<40-hex-commit>", "risk_policy": "standard", "permission_manifest": "mcp:read"}';
-    case 'promise_change':
-      return '範例：{"promise_version_digest": "sha256:...", "impact_graph_digest": "sha256:...", "why_context_snapshot": "sha256:..."}';
-    default:
-      return '範例：{"summary_digest": "sha256:..."}';
-  }
+  return GATE_BINDINGS_PLACEHOLDERS[gateId] ?? DEFAULT_GATE_BINDINGS_PLACEHOLDER;
 }
 
 function formatBindingValue(val: unknown): string {
@@ -30,6 +18,27 @@ function formatBindingValue(val: unknown): string {
     return JSON.stringify(val);
   }
   return String(val);
+}
+
+function parseBindingsJSON(rawText: string): Record<string, string | number> | string {
+  const trimmed = rawText.trim();
+  if (!trimmed) {
+    return '請填入實際的不可變資源綁定 Bindings（不可為空白）。';
+  }
+  let parsedRaw: unknown;
+  try {
+    parsedRaw = JSON.parse(trimmed);
+  } catch {
+    return 'Bindings 格式錯誤：請輸入合法的 JSON 物件（例如 {"key": "value"}）。';
+  }
+  if (!parsedRaw || typeof parsedRaw !== 'object' || Array.isArray(parsedRaw)) {
+    return 'Bindings 必須為 JSON 物件（不可為陣列或純量值）。';
+  }
+  const parsed = parsedRaw as Record<string, string | number>;
+  if (Object.keys(parsed).length === 0) {
+    return 'Bindings 不可為空物件，請填入實際資源綁定鍵值。';
+  }
+  return parsed;
 }
 
 interface GateInboxViewProps {
@@ -47,16 +56,8 @@ export function GateInboxView({ buId, user, nodes, gates, loading, onRefresh }: 
   const [bindingsText, setBindingsText] = useState('');
   const [noteByGate, setNoteByGate] = useState<Record<string, string>>({});
   const [roleByGate, setRoleByGate] = useState<Record<string, string>>({});
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<unknown>(null);
   const [successMsg, setSuccessMsg] = useState('');
-  const actionAbortRef = useRef<AbortController | null>(null);
-
-  useEffect(() => {
-    return () => {
-      actionAbortRef.current?.abort();
-    };
-  }, []);
+  const action = useAbortableAction();
 
   const selectedNode = nodes.find((n) => n.node_id === targetNodeId) || nodes[0];
 
@@ -64,41 +65,15 @@ export function GateInboxView({ buId, user, nodes, gates, loading, onRefresh }: 
     e.preventDefault();
     if (!buId || !selectedNode) return;
 
-    const trimmedBindings = bindingsText.trim();
-    if (!trimmedBindings) {
+    const parsedBindings = parseBindingsJSON(bindingsText);
+    if (typeof parsedBindings === 'string') {
       setSuccessMsg('');
-      setError(new Error('請填入實際的不可變資源綁定 Bindings（不可為空白）。'));
+      action.setError(new Error(parsedBindings));
       return;
     }
 
-    let parsedRaw: unknown;
-    try {
-      parsedRaw = JSON.parse(trimmedBindings);
-    } catch {
-      setSuccessMsg('');
-      setError(new Error('Bindings 格式錯誤：請輸入合法的 JSON 物件（例如 {"key": "value"}）。'));
-      return;
-    }
-    if (!parsedRaw || typeof parsedRaw !== 'object' || Array.isArray(parsedRaw)) {
-      setSuccessMsg('');
-      setError(new Error('Bindings 必須為 JSON 物件（不可為陣列或純量值）。'));
-      return;
-    }
-    const parsedBindings = parsedRaw as Record<string, string | number>;
-    if (Object.keys(parsedBindings).length === 0) {
-      setSuccessMsg('');
-      setError(new Error('Bindings 不可為空物件，請填入實際資源綁定鍵值。'));
-      return;
-    }
-
-    actionAbortRef.current?.abort();
-    const controller = new AbortController();
-    actionAbortRef.current = controller;
-
-    setError(null);
     setSuccessMsg('');
-    setSubmitting(true);
-    try {
+    await action.run(async ({ signal, isCurrent }) => {
       const created = await apiClient.openGate(
         buId,
         {
@@ -108,33 +83,21 @@ export function GateInboxView({ buId, user, nodes, gates, loading, onRefresh }: 
           target_aggregate_version: selectedNode.aggregate_version,
           bindings: parsedBindings,
         },
-        controller.signal,
+        signal,
       );
-      if (controller.signal.aborted) return;
+      if (!isCurrent()) throw new DOMException('Aborted', 'AbortError');
       setBindingsText('');
       setSuccessMsg(`已開立關卡 ${created.gate_decision_id}（${created.gate_id}）`);
       await onRefresh();
-    } catch (err) {
-      if (isAbortError(err) || controller.signal.aborted) return;
-      setError(err);
-    } finally {
-      if (!controller.signal.aborted) {
-        setSubmitting(false);
-      }
-    }
+    });
   }
 
   async function handleDecide(g: GateDecision, decision: 'approve' | 'reject') {
-    actionAbortRef.current?.abort();
-    const controller = new AbortController();
-    actionAbortRef.current = controller;
-
-    setError(null);
     setSuccessMsg('');
-    setSubmitting(true);
-    try {
-      const eligible = g.required_roles.find((r) => user.roles.includes(r)) || user.roles[0] || '';
-      const chosenRole = roleByGate[g.gate_decision_id] || eligible;
+    const eligible = g.required_roles.find((r) => user.roles.includes(r)) || user.roles[0] || '';
+    const chosenRole = roleByGate[g.gate_decision_id] || eligible;
+
+    await action.run(async ({ signal, isCurrent }) => {
       const updated = await apiClient.decideGate(
         buId,
         g.gate_decision_id,
@@ -144,24 +107,17 @@ export function GateInboxView({ buId, user, nodes, gates, loading, onRefresh }: 
           approver_role: chosenRole,
           note: noteByGate[g.gate_decision_id] || `${decision} via Web UI`,
         },
-        controller.signal,
+        signal,
       );
-      if (controller.signal.aborted) return;
+      if (!isCurrent()) throw new DOMException('Aborted', 'AbortError');
       setSuccessMsg(`關卡 ${updated.gate_decision_id} 狀態已更新為 ${updated.state}`);
       await onRefresh();
-    } catch (err) {
-      if (isAbortError(err) || controller.signal.aborted) return;
-      setError(err);
-    } finally {
-      if (!controller.signal.aborted) {
-        setSubmitting(false);
-      }
-    }
+    });
   }
 
   return (
     <div className="form-stack">
-      <ProblemAlert error={error} />
+      <ProblemAlert error={action.error} />
       {successMsg ? <div className="alert alert-ok">{successMsg}</div> : null}
 
       <div className="grid-2">
@@ -180,10 +136,9 @@ export function GateInboxView({ buId, user, nodes, gates, loading, onRefresh }: 
                 className="select"
                 value={gateId}
                 onChange={(e) => {
-                  const next = e.target.value;
-                  setGateId(next);
+                  setGateId(e.target.value);
                   setBindingsText('');
-                  setError(null);
+                  action.setError(null);
                 }}
               >
                 {GATE_IDS.map((g) => (
@@ -233,7 +188,7 @@ export function GateInboxView({ buId, user, nodes, gates, loading, onRefresh }: 
               type="submit"
               className="btn btn-primary"
               data-testid="open-gate-btn"
-              disabled={submitting || !selectedNode}
+              disabled={action.loading || !selectedNode}
             >
               開立關卡
             </button>
@@ -322,7 +277,7 @@ export function GateInboxView({ buId, user, nodes, gates, loading, onRefresh }: 
                           type="button"
                           className="btn btn-ok btn-sm"
                           data-testid={`approve-gate-${g.gate_decision_id}`}
-                          disabled={submitting}
+                          disabled={action.loading}
                           onClick={() => void handleDecide(g, 'approve')}
                         >
                           核准
@@ -331,7 +286,7 @@ export function GateInboxView({ buId, user, nodes, gates, loading, onRefresh }: 
                           type="button"
                           className="btn btn-danger btn-sm"
                           data-testid={`reject-gate-${g.gate_decision_id}`}
-                          disabled={submitting}
+                          disabled={action.loading}
                           onClick={() => void handleDecide(g, 'reject')}
                         >
                           拒絕

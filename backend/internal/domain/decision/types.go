@@ -122,15 +122,7 @@ func (r RiskTier) IsValid() bool {
 
 // ComputeRiskTier deterministically derives the risk tier for a node.
 func ComputeRiskTier(nodeType NodeType, activePayingCustomers int) RiskTier {
-	if activePayingCustomers > 0 {
-		return RiskHigh
-	}
-	switch nodeType {
-	case NodePromise, NodeSpec, NodeAPI, NodeDatabase, NodeIntegration, NodeBuild:
-		return RiskHigh
-	default:
-		return RiskLow
-	}
+	return ComputeRiskTierWith(nil, nodeType, activePayingCustomers)
 }
 
 // EdgeType enumerates the 5 canonical Impact Edge semantics.
@@ -164,7 +156,8 @@ func (e EdgeType) IsValid() bool {
 
 // PropagatesStale reports whether upstream changes propagate Stale across this edge type.
 func (e EdgeType) PropagatesStale() bool {
-	return e == EdgeDependsOn || e == EdgeImplements || e == EdgeSupports
+	sem, ok := e.Semantic()
+	return ok && sem.PropagatesStale
 }
 
 // WhyReference captures an immutable evidence link justifying a decision.

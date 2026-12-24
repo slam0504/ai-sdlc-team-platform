@@ -97,12 +97,17 @@ func ChunkAllowedByScope(chunk KnowledgeChunk, scope ACLScope) bool {
 	return slices.Contains(scope.PermittedGroups, chunk.VisibilityGroup)
 }
 
+// HasReadableBusinessRole reports whether roles includes at least one business or auditor role.
+func HasReadableBusinessRole(roles []identity.Role) bool {
+	return slices.Contains(roles, identity.RoleSeller) ||
+		slices.Contains(roles, identity.RoleBuilder) ||
+		slices.Contains(roles, identity.RoleOperations) ||
+		slices.Contains(roles, identity.RoleBUOwner) ||
+		slices.Contains(roles, identity.RoleAuditor)
+}
+
 func hasReadableBusinessRole(p identity.Principal) bool {
-	return p.OwnerHasRole(identity.RoleSeller) ||
-		p.OwnerHasRole(identity.RoleBuilder) ||
-		p.OwnerHasRole(identity.RoleOperations) ||
-		p.OwnerHasRole(identity.RoleBUOwner) ||
-		p.OwnerHasRole(identity.RoleAuditor)
+	return HasReadableBusinessRole(p.Roles)
 }
 
 func exactUniqueSorted(items []string) []string {

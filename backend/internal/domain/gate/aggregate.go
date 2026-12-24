@@ -111,7 +111,7 @@ func NewGateDecision(p NewGateDecisionParams) (*GateDecision, error) {
 	if authorID == "" {
 		return nil, ddd.NewRuleViolation("AUTHOR_USER_ID_REQUIRED", "author_user_id is required")
 	}
-	if err := validateBindings(p.Rule.RequiredBindings, p.Bindings); err != nil {
+	if err := validateBindings(p.Rule, p.Bindings); err != nil {
 		return nil, err
 	}
 	if p.GateID == GateRoleGrant {
@@ -380,7 +380,7 @@ func cloneBindings(in []BindingEntry) []BindingEntry {
 	return slices.Clone(in)
 }
 
-func validateBindings(required []string, bindings []BindingEntry) error {
+func validateBindings(rule PolicyRule, bindings []BindingEntry) error {
 	seen := make(map[string]BindingEntry, len(bindings))
 	for _, b := range bindings {
 		if strings.TrimSpace(b.Key) != b.Key {
@@ -396,7 +396,7 @@ func validateBindings(required []string, bindings []BindingEntry) error {
 		if b.Kind != BindingKindString && b.Kind != BindingKindInt {
 			return ddd.NewRuleViolation("INVALID_GATE_BINDING", "binding "+key+" has unsupported kind: "+string(b.Kind))
 		}
-		if expected := expectedBindingKind(key); expected != "" && b.Kind != expected {
+		if expected := rule.ExpectedBindingKind(key); expected != "" && b.Kind != expected {
 			return ddd.NewRuleViolation("INVALID_BINDING_TYPE", fmt.Sprintf("binding %s must have type %s, got %s", key, expected, b.Kind))
 		}
 		switch b.Kind {
@@ -411,7 +411,7 @@ func validateBindings(required []string, bindings []BindingEntry) error {
 		}
 		seen[key] = b
 	}
-	for _, reqKey := range required {
+	for _, reqKey := range rule.RequiredBindings {
 		if _, ok := seen[reqKey]; !ok {
 			return ddd.NewRuleViolation("MISSING_REQUIRED_BINDING", "missing required gate binding: "+reqKey)
 		}
@@ -420,38 +420,7 @@ func validateBindings(required []string, bindings []BindingEntry) error {
 }
 
 func expectedBindingKind(key string) BindingKind {
-	switch key {
-	case "affected_paying_customer_count":
-		return BindingKindInt
-	case "spec_manifest",
-		"base_commit",
-		"plan",
-		"risk_policy",
-		"permission_manifest",
-		"gate2_approval",
-		"oracle_surface",
-		"expected_red",
-		"negative_control",
-		"mutation",
-		"taskrun_snapshot",
-		"implementation_evidence_set",
-		"required_check_manifest",
-		"review_section",
-		"promise_version_digest",
-		"impact_graph_digest",
-		"why_context_snapshot",
-		"customer_migration_plan_digest",
-		"erasure_request_id",
-		"subject_key_id",
-		"legal_basis_digest",
-		"target_principal_id",
-		"requested_role_diff",
-		"requested_bu_scopes",
-		"justification_digest":
-		return BindingKindString
-	default:
-		return BindingKindString
-	}
+	return ExpectedBindingKind(key)
 }
 
 // ParseRequestedBUScopes validates, normalizes, and deduplicates a comma-separated

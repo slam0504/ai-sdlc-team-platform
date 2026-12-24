@@ -303,45 +303,20 @@ func (n *DecisionNode) ConfirmLowRisk(actorRole identity.Role, note string, whyR
 	if n.lifecycleState.IsTerminal() {
 		return ddd.NewRuleViolation("TERMINAL_STATE_IMMUTABLE", "terminal decision node cannot be confirmed")
 	}
-	if n.lifecycleState != StateProposed {
-		return ddd.NewRuleViolation("INVALID_STATE_TRANSITION", "only Proposed nodes can be confirmed via low-risk confirm")
+	rule, trimmedNote, err := validateActionTransition(
+		ActionConfirmLowRisk, n.lifecycleState, n.riskTier, n.activePayingCustomers, actorRole, note,
+	)
+	if err != nil {
+		return err
 	}
-	if n.riskTier != RiskLow {
-		return ddd.NewRuleViolation("HIGH_RISK_REQUIRES_GATE", "high-risk nodes cannot use low-risk confirmation")
-	}
-	if actorRole != identity.RoleSeller {
-		return ddd.NewRuleViolation("ROLE_NOT_ALLOWED", "only seller can confirm a low-risk Proposed node")
-	}
-	trimmedNote := strings.TrimSpace(note)
-	if trimmedNote == "" {
-		return ddd.NewRuleViolation("CONFIRMATION_NOTE_REQUIRED", "confirmation_note is required")
-	}
-
-	from := n.lifecycleState
-	ts := normalizeTime(now)
-	n.lifecycleState = StateActive
-	n.staleReason = ""
-	if len(whyRefs) > 0 {
-		n.whyRefs = append(n.whyRefs, whyRefs...)
-	}
-	n.updatedAt = ts
-	n.IncrementVersion()
-
-	n.Record(DecisionNodeActivated{
-		BaseEvent:        newBaseNodeEvent(eventID, "DecisionNodeActivated", n.ID(), n.Version(), ts),
-		BUID:             n.buID,
-		FromState:        from,
-		ActorRole:        actorRole,
-		ConfirmationNote: trimmedNote,
-		WhyRefs:          slices.Clone(whyRefs),
-	})
-	return nil
+	return n.applyTransition(rule, actorRole, trimmedNote, whyRefs, eventID, now)
 }
 
 // MarkStale transitions an Active node to Stale with a non-empty reason.
 func (n *DecisionNode) MarkStale(actorRole identity.Role, reason, eventID string, now time.Time) error {
-	if actorRole != identity.RoleBuilder && actorRole != identity.RoleOperations && actorRole != identity.RoleAgent {
-		return ddd.NewRuleViolation("ROLE_NOT_ALLOWED", "role cannot mark node as Stale")
+	rule, _ := lookupRuleByActionAndState(ActionMarkStale, StateActive)
+	if !rule.AllowsRole(actorRole) {
+		return ddd.NewRuleViolation("ROLE_NOT_ALLOWED", rule.RoleErrorMessage)
 	}
 	return n.markStaleInternal(actorRole, reason, eventID, now)
 }
@@ -365,20 +340,8 @@ func (n *DecisionNode) markStaleInternal(actorRole identity.Role, reason, eventI
 	if trimmedReason == "" {
 		return ddd.NewRuleViolation("STALE_REASON_REQUIRED", "stale reason is required")
 	}
-
-	ts := normalizeTime(now)
-	n.lifecycleState = StateStale
-	n.staleReason = trimmedReason
-	n.updatedAt = ts
-	n.IncrementVersion()
-
-	n.Record(DecisionNodeMarkedStale{
-		BaseEvent: newBaseNodeEvent(eventID, "DecisionNodeMarkedStale", n.ID(), n.Version(), ts),
-		BUID:      n.buID,
-		Reason:    trimmedReason,
-		ActorRole: actorRole,
-	})
-	return nil
+	rule, _ := lookupRuleByActionAndState(ActionMarkStale, StateActive)
+	return n.applyTransition(rule, actorRole, trimmedReason, nil, eventID, now)
 }
 
 // TransitionLowRisk executes low-risk state transitions and enforces terminal immutability.
@@ -389,149 +352,85 @@ func (n *DecisionNode) TransitionLowRisk(target LifecycleState, actorRole identi
 	if !target.IsValid() {
 		return ddd.NewRuleViolation("INVALID_STATE_TRANSITION", "unsupported target lifecycle_state")
 	}
-
-	switch target {
-	case StateStale:
-		return n.MarkStale(actorRole, note, eventID, now)
-	case StateLikelyOverturned:
-		return n.markLikelyOverturned(actorRole, note, eventID, now)
-	case StateActive:
-		return n.reactivateLowRisk(actorRole, note, eventID, now)
-	case StateSuperseded:
-		return n.supersedeLowRisk(actorRole, note, eventID, now)
-	case StateDropped:
-		return n.dropLowRisk(actorRole, note, eventID, now)
-	default:
+	action, ok := DefaultActionForLowRiskTarget(target)
+	if !ok {
 		return ddd.NewRuleViolation("INVALID_STATE_TRANSITION", "unsupported low-risk target state: "+string(target))
 	}
+	if action == ActionMarkStale {
+		return n.MarkStale(actorRole, note, eventID, now)
+	}
+	rule, trimmedNote, err := validateActionTransition(
+		action, n.lifecycleState, n.riskTier, n.activePayingCustomers, actorRole, note,
+	)
+	if err != nil {
+		return err
+	}
+	return n.applyTransition(rule, actorRole, trimmedNote, nil, eventID, now)
 }
 
-func (n *DecisionNode) markLikelyOverturned(actorRole identity.Role, note, eventID string, now time.Time) error {
-	if n.lifecycleState != StateActive {
-		return ddd.NewRuleViolation("INVALID_STATE_TRANSITION", "only Active nodes can be marked LikelyOverturned")
-	}
-	if actorRole != identity.RoleSeller && actorRole != identity.RoleOperations && actorRole != identity.RoleAgent {
-		return ddd.NewRuleViolation("ROLE_NOT_ALLOWED", "role cannot mark node as LikelyOverturned")
-	}
-	trimmedNote := strings.TrimSpace(note)
-	if trimmedNote == "" {
-		return ddd.NewRuleViolation("CONFIRMATION_NOTE_REQUIRED", "confirmation_note is required")
-	}
-
+func (n *DecisionNode) applyTransition(
+	rule TransitionRule,
+	actorRole identity.Role,
+	trimmedNote string,
+	whyRefs []WhyReference,
+	eventID string,
+	now time.Time,
+) error {
+	from := n.lifecycleState
 	ts := normalizeTime(now)
-	n.lifecycleState = StateLikelyOverturned
+	n.lifecycleState = rule.TargetState
+	if rule.TargetState == StateActive {
+		n.staleReason = ""
+		if len(whyRefs) > 0 {
+			n.whyRefs = append(n.whyRefs, whyRefs...)
+		}
+	} else if rule.TargetState == StateStale {
+		n.staleReason = trimmedNote
+	}
 	n.updatedAt = ts
 	n.IncrementVersion()
 
-	n.Record(DecisionNodeMarkedLikelyOverturned{
-		BaseEvent: newBaseNodeEvent(eventID, "DecisionNodeMarkedLikelyOverturned", n.ID(), n.Version(), ts),
-		BUID:      n.buID,
-		Reason:    trimmedNote,
-		ActorRole: actorRole,
-	})
-	return nil
-}
-
-func (n *DecisionNode) reactivateLowRisk(actorRole identity.Role, note, eventID string, now time.Time) error {
-	if n.riskTier != RiskLow {
-		return ddd.NewRuleViolation("HIGH_RISK_REQUIRES_GATE", "high-risk nodes require gate sign-off to activate")
-	}
-	switch n.lifecycleState {
+	switch rule.TargetState {
+	case StateActive:
+		n.Record(DecisionNodeActivated{
+			BaseEvent:        newBaseNodeEvent(eventID, "DecisionNodeActivated", n.ID(), n.Version(), ts),
+			BUID:             n.buID,
+			FromState:        from,
+			ActorRole:        actorRole,
+			ConfirmationNote: trimmedNote,
+			WhyRefs:          slices.Clone(whyRefs),
+		})
 	case StateStale:
-		if actorRole != identity.RoleBuilder && actorRole != identity.RoleSeller {
-			return ddd.NewRuleViolation("ROLE_NOT_ALLOWED", "only builder or seller can keep a Stale low-risk node Active")
-		}
+		n.Record(DecisionNodeMarkedStale{
+			BaseEvent: newBaseNodeEvent(eventID, "DecisionNodeMarkedStale", n.ID(), n.Version(), ts),
+			BUID:      n.buID,
+			Reason:    trimmedNote,
+			ActorRole: actorRole,
+		})
 	case StateLikelyOverturned:
-		if actorRole != identity.RoleSeller && actorRole != identity.RoleBUOwner {
-			return ddd.NewRuleViolation("ROLE_NOT_ALLOWED", "only seller or bu_owner can keep a LikelyOverturned node Active")
-		}
-	default:
-		return ddd.NewRuleViolation("INVALID_STATE_TRANSITION", "low-risk transition to Active requires Stale or LikelyOverturned source state")
+		n.Record(DecisionNodeMarkedLikelyOverturned{
+			BaseEvent: newBaseNodeEvent(eventID, "DecisionNodeMarkedLikelyOverturned", n.ID(), n.Version(), ts),
+			BUID:      n.buID,
+			Reason:    trimmedNote,
+			ActorRole: actorRole,
+		})
+	case StateSuperseded:
+		n.Record(DecisionNodeSuperseded{
+			BaseEvent:        newBaseNodeEvent(eventID, "DecisionNodeSuperseded", n.ID(), n.Version(), ts),
+			BUID:             n.buID,
+			FromState:        from,
+			ActorRole:        actorRole,
+			ConfirmationNote: trimmedNote,
+		})
+	case StateDropped:
+		n.Record(DecisionNodeDropped{
+			BaseEvent:        newBaseNodeEvent(eventID, "DecisionNodeDropped", n.ID(), n.Version(), ts),
+			BUID:             n.buID,
+			FromState:        from,
+			ActorRole:        actorRole,
+			ConfirmationNote: trimmedNote,
+		})
 	}
-	trimmedNote := strings.TrimSpace(note)
-	if trimmedNote == "" {
-		return ddd.NewRuleViolation("CONFIRMATION_NOTE_REQUIRED", "confirmation_note is required")
-	}
-
-	from := n.lifecycleState
-	ts := normalizeTime(now)
-	n.lifecycleState = StateActive
-	n.staleReason = ""
-	n.updatedAt = ts
-	n.IncrementVersion()
-
-	n.Record(DecisionNodeActivated{
-		BaseEvent:        newBaseNodeEvent(eventID, "DecisionNodeActivated", n.ID(), n.Version(), ts),
-		BUID:             n.buID,
-		FromState:        from,
-		ActorRole:        actorRole,
-		ConfirmationNote: trimmedNote,
-	})
-	return nil
-}
-
-func (n *DecisionNode) supersedeLowRisk(actorRole identity.Role, note, eventID string, now time.Time) error {
-	if n.riskTier != RiskLow {
-		return ddd.NewRuleViolation("HIGH_RISK_REQUIRES_GATE", "high-risk nodes require gate sign-off to supersede")
-	}
-	if n.lifecycleState != StateStale {
-		return ddd.NewRuleViolation("INVALID_STATE_TRANSITION", "low-risk supersede requires Stale source state")
-	}
-	if actorRole != identity.RoleBuilder && actorRole != identity.RoleSeller {
-		return ddd.NewRuleViolation("ROLE_NOT_ALLOWED", "only builder or seller can supersede a Stale low-risk node")
-	}
-	trimmedNote := strings.TrimSpace(note)
-	if trimmedNote == "" {
-		return ddd.NewRuleViolation("CONFIRMATION_NOTE_REQUIRED", "confirmation_note is required")
-	}
-
-	from := n.lifecycleState
-	ts := normalizeTime(now)
-	n.lifecycleState = StateSuperseded
-	n.updatedAt = ts
-	n.IncrementVersion()
-
-	n.Record(DecisionNodeSuperseded{
-		BaseEvent:        newBaseNodeEvent(eventID, "DecisionNodeSuperseded", n.ID(), n.Version(), ts),
-		BUID:             n.buID,
-		FromState:        from,
-		ActorRole:        actorRole,
-		ConfirmationNote: trimmedNote,
-	})
-	return nil
-}
-
-func (n *DecisionNode) dropLowRisk(actorRole identity.Role, note, eventID string, now time.Time) error {
-	if n.activePayingCustomers > 0 {
-		return ddd.NewRuleViolation("PAYING_CUSTOMER_DROP_REQUIRES_GATE", "nodes with active paying customers require drop_paying_customer gate")
-	}
-	if n.riskTier != RiskLow {
-		return ddd.NewRuleViolation("HIGH_RISK_REQUIRES_GATE", "high-risk nodes require gate sign-off to drop")
-	}
-	if n.lifecycleState != StateStale && n.lifecycleState != StateLikelyOverturned {
-		return ddd.NewRuleViolation("INVALID_STATE_TRANSITION", "low-risk drop requires Stale or LikelyOverturned source state")
-	}
-	if actorRole != identity.RoleBuilder && actorRole != identity.RoleSeller {
-		return ddd.NewRuleViolation("ROLE_NOT_ALLOWED", "only builder or seller can drop a low-risk node")
-	}
-	trimmedNote := strings.TrimSpace(note)
-	if trimmedNote == "" {
-		return ddd.NewRuleViolation("CONFIRMATION_NOTE_REQUIRED", "confirmation_note is required")
-	}
-
-	from := n.lifecycleState
-	ts := normalizeTime(now)
-	n.lifecycleState = StateDropped
-	n.updatedAt = ts
-	n.IncrementVersion()
-
-	n.Record(DecisionNodeDropped{
-		BaseEvent:        newBaseNodeEvent(eventID, "DecisionNodeDropped", n.ID(), n.Version(), ts),
-		BUID:             n.buID,
-		FromState:        from,
-		ActorRole:        actorRole,
-		ConfirmationNote: trimmedNote,
-	})
 	return nil
 }
 

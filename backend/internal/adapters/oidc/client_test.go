@@ -13,10 +13,10 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	httpclientstd "github.com/slam0504/go-ddd-adapters/httpclient/std"
 	"github.com/slam0504/go-ddd-core/pkg/errorsx"
 
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/oidc"
-	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/platform"
 )
 
 func TestClient_RejectsDiscoveryIssuerMismatchAndMissingEndpoints(t *testing.T) {
@@ -110,7 +110,7 @@ func TestClient_RejectsDiscoveryIssuerMismatchAndMissingEndpoints(t *testing.T) 
 	defer srv.Close()
 	srvURL = srv.URL
 
-	httpCli, err := platform.NewHTTPClient(2 * time.Second)
+	httpCli, err := httpclientstd.New(httpclientstd.WithTimeout(2 * time.Second))
 	if err != nil {
 		t.Fatalf("new http client: %v", err)
 	}

@@ -145,6 +145,12 @@ func TestNewACLScope_RoleAndAgentChecks(t *testing.T) {
 	}, nil)
 	assertRuleViolation(t, err, "ROLE_FORBIDDEN")
 
+	// Exported HasReadableBusinessRole check
+	if !collab.HasReadableBusinessRole([]identity.Role{identity.RoleSeller}) ||
+		collab.HasReadableBusinessRole([]identity.Role{identity.RolePlatformAdmin, identity.RoleAgent}) {
+		t.Fatal("HasReadableBusinessRole returned unexpected result")
+	}
+
 	// Zero BU or Zero Group rejected
 	_, err = collab.NewACLScope(identity.Principal{
 		UserID: "usr-no-bu",

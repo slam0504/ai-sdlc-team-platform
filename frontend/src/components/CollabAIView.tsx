@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { apiClient, isAbortError } from '../api/client';
+import { useEffect, useState, type FormEvent } from 'react';
+import { apiClient } from '../api/client';
+import { useAbortableAction } from '../hooks/useAbortableAction';
 import type { CollabAskResponse, CollabProviderStatus } from '../types/api';
 import { ProblemAlert } from './ProblemAlert';
 
@@ -7,56 +8,33 @@ export function CollabAIView() {
   const [providerStatus, setProviderStatus] = useState<CollabProviderStatus | null>(null);
   const [question, setQuestion] = useState('');
   const [answer, setAnswer] = useState<CollabAskResponse | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<unknown>(null);
 
-  const askAbortRef = useRef<AbortController | null>(null);
-  const askEpochRef = useRef(0);
+  const providerAction = useAbortableAction();
+  const askAction = useAbortableAction();
 
   useEffect(() => {
-    const controller = new AbortController();
-    apiClient
-      .getCollabProviders(controller.signal)
+    void providerAction
+      .run(({ signal }) => apiClient.getCollabProviders(signal))
       .then((res) => {
-        if (!controller.signal.aborted) setProviderStatus(res);
-      })
-      .catch((err) => {
-        if (!isAbortError(err) && !controller.signal.aborted) setError(err);
+        if (res.ok) setProviderStatus(res.data);
       });
-    return () => {
-      controller.abort();
-      askAbortRef.current?.abort();
-    };
-  }, []);
+  }, [providerAction.run]);
 
   async function handleAsk(e: FormEvent) {
     e.preventDefault();
     if (!question.trim()) return;
-    askAbortRef.current?.abort();
-    const controller = new AbortController();
-    askAbortRef.current = controller;
-    askEpochRef.current += 1;
-    const reqEpoch = askEpochRef.current;
-
-    setError(null);
-    setLoading(true);
-    try {
-      const res = await apiClient.askCollab({ question: question.trim() }, controller.signal);
-      if (controller.signal.aborted || askEpochRef.current !== reqEpoch) return;
-      setAnswer(res);
-    } catch (err) {
-      if (isAbortError(err) || controller.signal.aborted || askEpochRef.current !== reqEpoch) return;
-      setError(err);
-    } finally {
-      if (!controller.signal.aborted && askEpochRef.current === reqEpoch) {
-        setLoading(false);
-      }
+    providerAction.setError(null);
+    const res = await askAction.run(({ signal }) =>
+      apiClient.askCollab({ question: question.trim() }, signal),
+    );
+    if (res.ok) {
+      setAnswer(res.data);
     }
   }
 
   return (
     <div className="form-stack">
-      <ProblemAlert error={error} />
+      <ProblemAlert error={askAction.error ?? providerAction.error} />
 
       <section className="panel">
         <div className="panel-header">
@@ -96,9 +74,9 @@ export function CollabAIView() {
               type="submit"
               className="btn btn-primary"
               data-testid="collab-ask-btn"
-              disabled={loading}
+              disabled={askAction.loading}
             >
-              {loading ? '查詢中...' : '送出提問'}
+              {askAction.loading ? '查詢中...' : '送出提問'}
             </button>
           </div>
         </form>

@@ -2,8 +2,6 @@ package httpapi_test
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -19,47 +17,34 @@ import (
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/decision"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/gate"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/identity"
+	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/testutil/httpharness"
 )
 
-func sha256Hex(raw string) string {
-	sum := sha256.Sum256([]byte(raw))
-	return hex.EncodeToString(sum[:])
-}
-
-func mustActor(t *testing.T, userID string, role identity.Role) identity.Actor {
-	t.Helper()
-	a, err := identity.NewActor(userID, role, identity.ViaWeb, "")
-	if err != nil {
-		t.Fatalf("NewActor: %v", err)
-	}
-	return a
-}
-
 func TestP4_MCPAuthScopesRevocationAndSpoofing(t *testing.T) {
-	env := setupP4Harness(t)
+	env := httpharness.SetupAgentMCPServer(t)
 	ctx := context.Background()
 
-	promiseNode := env.seedActivePromise(t, "bu-alpha", "grp-alpha-core", "ALPHA-PROMISE-REG", "Alpha promise")
+	promiseNode := env.SeedActivePromise(t, "bu-alpha", "grp-alpha-core", "ALPHA-PROMISE-REG", "Alpha promise")
 
-	builderJWT := env.loginAs(t, "dev.builder@example.com", "sub-alpha-builder", "Alex")
-	adminJWT := env.loginAs(t, "sys.admin@example.com", "sub-platform-admin", "Taylor")
-	auditorJWT := env.loginAs(t, "audit.viewer@example.com", "sub-auditor", "Riley")
+	builderJWT := env.LoginAs(t, "dev.builder@example.com", "sub-alpha-builder", "Alex")
+	adminJWT := env.LoginAs(t, "sys.admin@example.com", "sub-platform-admin", "Taylor")
+	auditorJWT := env.LoginAs(t, "audit.viewer@example.com", "sub-auditor", "Riley")
 
 	// 1. Human JWT on /mcp -> 401 + WWW-Authenticate
-	stJWT, rpcJWT, bodyJWT := callMCPTool(t, env.srv.URL, builderJWT, "promise.read", map[string]any{"bu_id": "bu-alpha"})
+	stJWT, rpcJWT, bodyJWT := httpharness.DoMCP(t, env.Srv.URL, builderJWT, "promise.read", map[string]any{"bu_id": "bu-alpha"})
 	if stJWT != http.StatusUnauthorized {
 		t.Fatalf("human JWT on /mcp status = %d, want 401, body=%s, rpc=%+v", stJWT, string(bodyJWT), rpcJWT)
 	}
 
 	// 2. Missing Authorization header -> 401
-	stNoAuth, _, bodyNoAuth := callMCPTool(t, env.srv.URL, "", "promise.read", map[string]any{"bu_id": "bu-alpha"})
+	stNoAuth, _, bodyNoAuth := httpharness.DoMCP(t, env.Srv.URL, "", "promise.read", map[string]any{"bu_id": "bu-alpha"})
 	if stNoAuth != http.StatusUnauthorized {
 		t.Fatalf("missing auth on /mcp status = %d, want 401, body=%s", stNoAuth, string(bodyNoAuth))
 	}
 
 	// 3. platform_admin PAT on /mcp & HTTP -> 403 everywhere
-	adminPAT := env.mintPAT(t, adminJWT, "admin-pat", []string{"mcp:read", "mcp:write"})
-	stAdminMCP, _, bodyAdminMCP := callMCPTool(t, env.srv.URL, adminPAT, "promise.read", map[string]any{"bu_id": "bu-alpha"})
+	adminPAT := env.MintPAT(t, adminJWT, "admin-pat", []string{"mcp:read", "mcp:write"})
+	stAdminMCP, _, bodyAdminMCP := httpharness.DoMCP(t, env.Srv.URL, adminPAT, "promise.read", map[string]any{"bu_id": "bu-alpha"})
 	if stAdminMCP != http.StatusForbidden {
 		t.Fatalf("platform_admin PAT on /mcp status = %d, want 403, body=%s", stAdminMCP, string(bodyAdminMCP))
 	}
@@ -73,24 +58,24 @@ func TestP4_MCPAuthScopesRevocationAndSpoofing(t *testing.T) {
 		{http.MethodPut, "/api/v1/me/agent-profile", map[string]any{"agent_type": "codex"}},
 		{http.MethodGet, fmt.Sprintf("/api/v1/business-units/bu-alpha/decision-nodes/%s/handoff", promiseNode.NodeID), nil},
 	} {
-		st, _, b := doBearerJSON(t, ep.method, env.srv.URL+ep.path, adminJWT, nil, ep.body)
+		st, _, b := httpharness.DoBearerJSON(t, ep.method, env.Srv.URL+ep.path, adminJWT, nil, ep.body)
 		if st != http.StatusForbidden {
 			t.Fatalf("platform_admin %s %s status = %d, want 403, body=%s", ep.method, ep.path, st, string(b))
 		}
 	}
 
 	// 4. PAT Scopes Matrix: [] (default-deny), ["mcp:read"], ["mcp:write"]
-	emptyScopePAT := env.mintPAT(t, builderJWT, "empty-scope", []string{})
-	readOnlyPAT := env.mintPAT(t, builderJWT, "read-only", []string{"mcp:read"})
-	writeOnlyPAT := env.mintPAT(t, builderJWT, "write-only", []string{"mcp:write"})
+	emptyScopePAT := env.MintPAT(t, builderJWT, "empty-scope", []string{})
+	readOnlyPAT := env.MintPAT(t, builderJWT, "read-only", []string{"mcp:read"})
+	writeOnlyPAT := env.MintPAT(t, builderJWT, "write-only", []string{"mcp:write"})
 
-	if st, rpc, raw := callMCPTool(t, env.srv.URL, emptyScopePAT, "promise.read", map[string]any{"bu_id": "bu-alpha"}); st != http.StatusOK || rpc.Result == nil || !rpc.Result.IsError {
+	if st, rpc, raw := httpharness.DoMCP(t, env.Srv.URL, emptyScopePAT, "promise.read", map[string]any{"bu_id": "bu-alpha"}); st != http.StatusOK || rpc.Result == nil || !rpc.Result.IsError {
 		t.Fatalf("empty scope PAT promise.read must fail: st=%d body=%s", st, string(raw))
 	}
-	if st, rpc, raw := callMCPTool(t, env.srv.URL, writeOnlyPAT, "promise.read", map[string]any{"bu_id": "bu-alpha"}); st != http.StatusOK || rpc.Result == nil || !rpc.Result.IsError {
+	if st, rpc, raw := httpharness.DoMCP(t, env.Srv.URL, writeOnlyPAT, "promise.read", map[string]any{"bu_id": "bu-alpha"}); st != http.StatusOK || rpc.Result == nil || !rpc.Result.IsError {
 		t.Fatalf("write-only PAT promise.read must fail: st=%d body=%s", st, string(raw))
 	}
-	if st, rpc, raw := callMCPTool(t, env.srv.URL, readOnlyPAT, "promise.read", map[string]any{"bu_id": "bu-alpha"}); st != http.StatusOK || rpc.Result == nil || rpc.Result.IsError {
+	if st, rpc, raw := httpharness.DoMCP(t, env.Srv.URL, readOnlyPAT, "promise.read", map[string]any{"bu_id": "bu-alpha"}); st != http.StatusOK || rpc.Result == nil || rpc.Result.IsError {
 		t.Fatalf("read-only PAT promise.read should succeed: st=%d body=%s", st, string(raw))
 	}
 	specArgs := func(owner string) map[string]any {
@@ -108,44 +93,44 @@ func TestP4_MCPAuthScopesRevocationAndSpoofing(t *testing.T) {
 			"idempotency_key":   uuid.NewString(),
 		}
 	}
-	if st, rpc, raw := callMCPTool(t, env.srv.URL, readOnlyPAT, "spec.propose", specArgs("usr-alpha-builder")); st != http.StatusOK || rpc.Result == nil || !rpc.Result.IsError {
+	if st, rpc, raw := httpharness.DoMCP(t, env.Srv.URL, readOnlyPAT, "spec.propose", specArgs("usr-alpha-builder")); st != http.StatusOK || rpc.Result == nil || !rpc.Result.IsError {
 		t.Fatalf("read-only PAT spec.propose must fail: st=%d body=%s", st, string(raw))
 	}
 
 	// 5. owner_user_id spoofing rejected with 0 events
-	beforeSpoof := countEvents(t, env.pool)
-	if st, rpc, raw := callMCPTool(t, env.srv.URL, writeOnlyPAT, "spec.propose", specArgs("usr-uria-owner")); st != http.StatusOK || rpc.Result == nil || !rpc.Result.IsError {
+	beforeSpoof := env.CountEvents(t)
+	if st, rpc, raw := httpharness.DoMCP(t, env.Srv.URL, writeOnlyPAT, "spec.propose", specArgs("usr-uria-owner")); st != http.StatusOK || rpc.Result == nil || !rpc.Result.IsError {
 		t.Fatalf("owner_user_id spoofing must fail: st=%d body=%s", st, string(raw))
 	}
-	if after := countEvents(t, env.pool); after != beforeSpoof {
+	if after := env.CountEvents(t); after != beforeSpoof {
 		t.Fatalf("spoofing mutated events: before=%d after=%d", beforeSpoof, after)
 	}
 
 	// 6. auditor PUT /agent-profile -> 403; auditor PAT read succeeds, write fails
-	stAudPut, _, _ := doBearerJSON(t, http.MethodPut, env.srv.URL+"/api/v1/me/agent-profile", auditorJWT, nil, map[string]any{"agent_type": "codex"})
+	stAudPut, _, _ := httpharness.DoBearerJSON(t, http.MethodPut, env.Srv.URL+"/api/v1/me/agent-profile", auditorJWT, nil, map[string]any{"agent_type": "codex"})
 	if stAudPut != http.StatusForbidden {
 		t.Fatalf("auditor PUT /agent-profile status = %d, want 403", stAudPut)
 	}
 	// Seed an auditor-owned PAT directly via AuthStore to verify defense-in-depth
 	auditorPAT := "pat_auditor_test_" + strings.Repeat("a", 32)
-	if err := env.authStore.Create(ctx, identity.AgentTokenMeta{
+	if err := env.AuthStore.Create(ctx, identity.AgentTokenMeta{
 		TokenID:     "tok-auditor-reg",
 		OwnerUserID: "usr-audit-viewer",
 		Name:        "auditor-ro",
 		Scopes:      []string{"mcp:read", "mcp:write"},
 		ExpiresAt:   promiseNode.CreatedAt.Add(365 * 24 * time.Hour),
-	}, sha256Hex(auditorPAT)); err != nil {
+	}, httpharness.SHA256Hex(auditorPAT)); err != nil {
 		t.Fatalf("create auditor PAT: %v", err)
 	}
-	if st, rpc, raw := callMCPTool(t, env.srv.URL, auditorPAT, "promise.read", map[string]any{"bu_id": "bu-alpha"}); st != http.StatusOK || rpc.Result == nil || rpc.Result.IsError {
+	if st, rpc, raw := httpharness.DoMCP(t, env.Srv.URL, auditorPAT, "promise.read", map[string]any{"bu_id": "bu-alpha"}); st != http.StatusOK || rpc.Result == nil || rpc.Result.IsError {
 		t.Fatalf("auditor PAT promise.read should succeed: st=%d body=%s", st, string(raw))
 	}
-	if st, rpc, raw := callMCPTool(t, env.srv.URL, auditorPAT, "spec.propose", specArgs("usr-audit-viewer")); st != http.StatusOK || rpc.Result == nil || !rpc.Result.IsError {
+	if st, rpc, raw := httpharness.DoMCP(t, env.Srv.URL, auditorPAT, "spec.propose", specArgs("usr-audit-viewer")); st != http.StatusOK || rpc.Result == nil || !rpc.Result.IsError {
 		t.Fatalf("auditor PAT spec.propose must fail: st=%d body=%s", st, string(raw))
 	}
 
 	// 7. Revoked PAT and disabled owner immediately return 401 on /mcp
-	stList, _, listBody := doBearerJSON(t, http.MethodGet, env.srv.URL+"/api/v1/me/tokens", builderJWT, nil, nil)
+	stList, _, listBody := httpharness.DoBearerJSON(t, http.MethodGet, env.Srv.URL+"/api/v1/me/tokens", builderJWT, nil, nil)
 	if stList != http.StatusOK {
 		t.Fatalf("list tokens status = %d", stList)
 	}
@@ -162,30 +147,30 @@ func TestP4_MCPAuthScopesRevocationAndSpoofing(t *testing.T) {
 			readOnlyTokID = it.TokenID
 		}
 	}
-	stRev, _, _ := doBearerJSON(t, http.MethodDelete, env.srv.URL+"/api/v1/me/tokens/"+readOnlyTokID, builderJWT, nil, nil)
+	stRev, _, _ := httpharness.DoBearerJSON(t, http.MethodDelete, env.Srv.URL+"/api/v1/me/tokens/"+readOnlyTokID, builderJWT, nil, nil)
 	if stRev != http.StatusOK && stRev != http.StatusNoContent {
 		t.Fatalf("revoke token status = %d", stRev)
 	}
-	stRevMCP, _, _ := callMCPTool(t, env.srv.URL, readOnlyPAT, "promise.read", map[string]any{"bu_id": "bu-alpha"})
+	stRevMCP, _, _ := httpharness.DoMCP(t, env.Srv.URL, readOnlyPAT, "promise.read", map[string]any{"bu_id": "bu-alpha"})
 	if stRevMCP != http.StatusUnauthorized {
 		t.Fatalf("revoked PAT on /mcp status = %d, want 401", stRevMCP)
 	}
 
 	// 8. Happy path: goal.start -> taskrun.submit_evidence -> gate.request_approval (Gate3 pending)
-	fullPAT := env.mintPAT(t, builderJWT, "full-happy", []string{"mcp:read", "mcp:write"})
-	specHappy := env.seedNode(t, "bu-alpha", "grp-alpha-core", "spec", "HAPPY-SPEC-P4", "Happy path spec", "usr-alpha-builder", identity.RoleBuilder)
-	specHappy = env.activateNodeViaGate(t, "bu-alpha", specHappy.NodeID, specHappy.AggregateVersion, gate.Gate1, map[string]string{
+	fullPAT := env.MintPAT(t, builderJWT, "full-happy", []string{"mcp:read", "mcp:write"})
+	specHappy := env.SeedNode(t, "bu-alpha", "grp-alpha-core", "spec", "HAPPY-SPEC-P4", "Happy path spec", "usr-alpha-builder", identity.RoleBuilder)
+	specHappy = env.ActivateNodeViaGate(t, "bu-alpha", specHappy.NodeID, specHappy.AggregateVersion, gate.Gate1, map[string]string{
 		"spec_manifest": "sha256:happy-1",
 		"base_commit":   strings.Repeat("1", 40),
 	}, "usr-alpha-builder", "usr-alpha-builder-2", identity.RoleBuilder)
-	g2Happy := env.openAndApproveGate(t, "bu-alpha", gate.Gate2, specHappy.NodeID, specHappy.AggregateVersion, map[string]string{
+	g2Happy := env.OpenAndApproveGate(t, "bu-alpha", gate.Gate2, specHappy.NodeID, specHappy.AggregateVersion, map[string]string{
 		"spec_manifest":       "sha256:happy-1",
 		"plan":                "plan-happy",
 		"base_commit":         strings.Repeat("1", 40),
 		"risk_policy":         "high",
 		"permission_manifest": "mcp",
 	}, "usr-alpha-builder", []identity.Role{identity.RoleBuilder}, "usr-alpha-builder-2", identity.RoleBuilder)
-	env.openAndApproveGate(t, "bu-alpha", gate.GateTCA, specHappy.NodeID, specHappy.AggregateVersion, map[string]string{
+	env.OpenAndApproveGate(t, "bu-alpha", gate.GateTCA, specHappy.NodeID, specHappy.AggregateVersion, map[string]string{
 		"gate2_approval":   string(g2Happy.GateDecisionID),
 		"base_commit":      strings.Repeat("1", 40),
 		"oracle_surface":   "sha256:" + strings.Repeat("a", 64),
@@ -194,7 +179,7 @@ func TestP4_MCPAuthScopesRevocationAndSpoofing(t *testing.T) {
 		"mutation":         "sha256:" + strings.Repeat("d", 64),
 	}, "usr-alpha-builder", []identity.Role{identity.RoleBuilder}, "usr-alpha-builder-2", identity.RoleBuilder)
 
-	stStart, rpcStart, rawStart := callMCPTool(t, env.srv.URL, fullPAT, "goal.start", map[string]any{
+	stStart, rpcStart, rawStart := httpharness.DoMCP(t, env.Srv.URL, fullPAT, "goal.start", map[string]any{
 		"bu_id":           "bu-alpha",
 		"plan_link":       "bu://bu-alpha/nodes/" + string(specHappy.NodeID),
 		"owner_user_id":   "usr-alpha-builder",
@@ -207,7 +192,7 @@ func TestP4_MCPAuthScopesRevocationAndSpoofing(t *testing.T) {
 	var tr appagent.TaskRunPayloadV1
 	_ = json.Unmarshal(rpcStart.Result.StructuredContent, &tr)
 
-	stEv, rpcEv, rawEv := callMCPTool(t, env.srv.URL, fullPAT, "taskrun.submit_evidence", map[string]any{
+	stEv, rpcEv, rawEv := httpharness.DoMCP(t, env.Srv.URL, fullPAT, "taskrun.submit_evidence", map[string]any{
 		"bu_id":                 "bu-alpha",
 		"taskrun_id":            tr.TaskRunID,
 		"owner_user_id":         "usr-alpha-builder",
@@ -223,7 +208,7 @@ func TestP4_MCPAuthScopesRevocationAndSpoofing(t *testing.T) {
 	var evOut appagent.SubmitEvidenceResult
 	_ = json.Unmarshal(rpcEv.Result.StructuredContent, &evOut)
 
-	stG3, rpcG3, rawG3 := callMCPTool(t, env.srv.URL, fullPAT, "gate.request_approval", map[string]any{
+	stG3, rpcG3, rawG3 := httpharness.DoMCP(t, env.Srv.URL, fullPAT, "gate.request_approval", map[string]any{
 		"bu_id":                    "bu-alpha",
 		"target_gate":              "Gate3",
 		"target_aggregate_type":    "task_run",
@@ -254,7 +239,7 @@ func TestP4_MCPAuthScopesRevocationAndSpoofing(t *testing.T) {
 		{"task_run", tr.TaskRunID},
 		{gate.AggregateTypeGateDecision, g3Out.GateDecisionID},
 	} {
-		evts, err := env.es.ListAggregateEvents(ctx, agg.t, agg.id)
+		evts, err := env.ES.ListAggregateEvents(ctx, agg.t, agg.id)
 		if err != nil || len(evts) == 0 {
 			t.Fatalf("list events %s/%s: len=%d err=%v", agg.t, agg.id, len(evts), err)
 		}
@@ -266,17 +251,17 @@ func TestP4_MCPAuthScopesRevocationAndSpoofing(t *testing.T) {
 	}
 
 	// 9. Disable owner -> fullPAT on /mcp immediately returns 401
-	stDis, _, disBody := doBearerJSON(t, http.MethodPost, env.srv.URL+"/api/v1/admin/users/usr-alpha-builder/disable", adminJWT, nil, map[string]any{"reason": "offboarding"})
+	stDis, _, disBody := httpharness.DoBearerJSON(t, http.MethodPost, env.Srv.URL+"/api/v1/admin/users/usr-alpha-builder/disable", adminJWT, nil, map[string]any{"reason": "offboarding"})
 	if stDis != http.StatusOK {
 		t.Fatalf("disable user status = %d body=%s", stDis, string(disBody))
 	}
-	stDisMCP, _, _ := callMCPTool(t, env.srv.URL, fullPAT, "promise.read", map[string]any{"bu_id": "bu-alpha"})
+	stDisMCP, _, _ := httpharness.DoMCP(t, env.Srv.URL, fullPAT, "promise.read", map[string]any{"bu_id": "bu-alpha"})
 	if stDisMCP != http.StatusUnauthorized {
 		t.Fatalf("disabled owner PAT on /mcp status = %d, want 401", stDisMCP)
 	}
 
 	// 10. Visibility group isolation & padded BU/Group protection
-	execNode, err := env.decSvc.CreateNode(ctx, appdecision.CreateNodeCommand{
+	execNode, err := env.DecSvc.CreateNode(ctx, appdecision.CreateNodeCommand{
 		BUID:            "bu-alpha",
 		ExpectedVersion: 0,
 		NodeType:        "promise",
@@ -285,14 +270,14 @@ func TestP4_MCPAuthScopesRevocationAndSpoofing(t *testing.T) {
 		OwnerUserID:     "usr-uria-owner",
 		OwnerRole:       string(identity.RoleBUOwner),
 		VisibilityGroup: "grp-exec",
-		Actor:           mustActor(t, "usr-uria-owner", identity.RoleBUOwner),
+		Actor:           httpharness.MustActor(t, "usr-uria-owner", identity.RoleBUOwner),
 	})
 	if err != nil {
 		t.Fatalf("create grp-exec promise: %v", err)
 	}
-	builder2JWT := env.loginAs(t, "dev2.builder@example.com", "sub-alpha-builder-2", "Blair")
-	builder2PAT := env.mintPAT(t, builder2JWT, "b2-pat", []string{"mcp:read"})
-	if st, rpc, raw := callMCPTool(t, env.srv.URL, builder2PAT, "promise.read", map[string]any{
+	builder2JWT := env.LoginAs(t, "dev2.builder@example.com", "sub-alpha-builder-2", "Blair")
+	builder2PAT := env.MintPAT(t, builder2JWT, "b2-pat", []string{"mcp:read"})
+	if st, rpc, raw := httpharness.DoMCP(t, env.Srv.URL, builder2PAT, "promise.read", map[string]any{
 		"bu_id":      "bu-alpha",
 		"promise_id": string(execNode.NodeID),
 	}); st != http.StatusOK || rpc.Result == nil || !rpc.Result.IsError {
@@ -301,23 +286,23 @@ func TestP4_MCPAuthScopesRevocationAndSpoofing(t *testing.T) {
 }
 
 func TestP4_B1_MCPWriteIdempotencyReplayDeniedAfterGroupRevocation(t *testing.T) {
-	env := setupP4Harness(t)
+	env := httpharness.SetupAgentMCPServer(t)
 	ctx := context.Background()
 
-	promiseNode := env.seedActivePromise(t, "bu-alpha", "grp-alpha-core", "ALPHA-PROMISE-B1", "Restricted promise")
-	specNode := env.seedNode(t, "bu-alpha", "grp-alpha-core", "spec", "ALPHA-SPEC-B1-SECRET", "Restricted spec", "usr-alpha-builder", identity.RoleBuilder)
-	specNode = env.activateNodeViaGate(t, "bu-alpha", specNode.NodeID, specNode.AggregateVersion, gate.Gate1, map[string]string{
+	promiseNode := env.SeedActivePromise(t, "bu-alpha", "grp-alpha-core", "ALPHA-PROMISE-B1", "Restricted promise")
+	specNode := env.SeedNode(t, "bu-alpha", "grp-alpha-core", "spec", "ALPHA-SPEC-B1-SECRET", "Restricted spec", "usr-alpha-builder", identity.RoleBuilder)
+	specNode = env.ActivateNodeViaGate(t, "bu-alpha", specNode.NodeID, specNode.AggregateVersion, gate.Gate1, map[string]string{
 		"spec_manifest": "sha256:b1-spec-1",
 		"base_commit":   strings.Repeat("1", 40),
 	}, "usr-alpha-builder", "usr-alpha-builder-2", identity.RoleBuilder)
-	g2 := env.openAndApproveGate(t, "bu-alpha", gate.Gate2, specNode.NodeID, specNode.AggregateVersion, map[string]string{
+	g2 := env.OpenAndApproveGate(t, "bu-alpha", gate.Gate2, specNode.NodeID, specNode.AggregateVersion, map[string]string{
 		"spec_manifest":       "sha256:b1-spec-1",
 		"plan":                "plan-b1",
 		"base_commit":         strings.Repeat("1", 40),
 		"risk_policy":         "high",
 		"permission_manifest": "mcp",
 	}, "usr-alpha-builder", []identity.Role{identity.RoleBuilder}, "usr-alpha-builder-2", identity.RoleBuilder)
-	env.openAndApproveGate(t, "bu-alpha", gate.GateTCA, specNode.NodeID, specNode.AggregateVersion, map[string]string{
+	env.OpenAndApproveGate(t, "bu-alpha", gate.GateTCA, specNode.NodeID, specNode.AggregateVersion, map[string]string{
 		"gate2_approval":   string(g2.GateDecisionID),
 		"base_commit":      strings.Repeat("1", 40),
 		"oracle_surface":   "sha256:" + strings.Repeat("a", 64),
@@ -326,8 +311,8 @@ func TestP4_B1_MCPWriteIdempotencyReplayDeniedAfterGroupRevocation(t *testing.T)
 		"mutation":         "sha256:" + strings.Repeat("d", 64),
 	}, "usr-alpha-builder", []identity.Role{identity.RoleBuilder}, "usr-alpha-builder-2", identity.RoleBuilder)
 
-	builderJWT := env.loginAs(t, "dev.builder@example.com", "sub-alpha-builder", "Alex")
-	pat := env.mintPAT(t, builderJWT, "b1-pat", []string{"mcp:read", "mcp:write"})
+	builderJWT := env.LoginAs(t, "dev.builder@example.com", "sub-alpha-builder", "Alex")
+	pat := env.MintPAT(t, builderJWT, "b1-pat", []string{"mcp:read", "mcp:write"})
 
 	// 1. Call all 4 write tools with grp-alpha-core intact + verify normal idempotent replay
 	specArgs := map[string]any{
@@ -343,19 +328,19 @@ func TestP4_B1_MCPWriteIdempotencyReplayDeniedAfterGroupRevocation(t *testing.T)
 		"if_match":          `"0"`,
 		"idempotency_key":   uuid.NewString(),
 	}
-	stSpec, rpcSpec, rawSpec := callMCPTool(t, env.srv.URL, pat, "spec.propose", specArgs)
+	stSpec, rpcSpec, rawSpec := httpharness.DoMCP(t, env.Srv.URL, pat, "spec.propose", specArgs)
 	if stSpec != http.StatusOK || rpcSpec.Result == nil || rpcSpec.Result.IsError {
 		t.Fatalf("initial spec.propose failed: st=%d body=%s", stSpec, string(rawSpec))
 	}
 	var specOut appagent.SpecProposeResult
 	_ = json.Unmarshal(rpcSpec.Result.StructuredContent, &specOut)
 
-	evCountAfterSpec := countEvents(t, env.pool)
-	stSpecReplay, rpcSpecReplay, rawSpecReplay := callMCPTool(t, env.srv.URL, pat, "spec.propose", specArgs)
+	evCountAfterSpec := env.CountEvents(t)
+	stSpecReplay, rpcSpecReplay, rawSpecReplay := httpharness.DoMCP(t, env.Srv.URL, pat, "spec.propose", specArgs)
 	if stSpecReplay != http.StatusOK || rpcSpecReplay.Result == nil || rpcSpecReplay.Result.IsError {
 		t.Fatalf("authorized idempotent spec.propose replay failed: st=%d body=%s", stSpecReplay, string(rawSpecReplay))
 	}
-	if countEvents(t, env.pool) != evCountAfterSpec {
+	if env.CountEvents(t) != evCountAfterSpec {
 		t.Fatalf("authorized idempotent spec.propose replay must not add events")
 	}
 
@@ -366,19 +351,19 @@ func TestP4_B1_MCPWriteIdempotencyReplayDeniedAfterGroupRevocation(t *testing.T)
 		"if_match":        fmt.Sprintf(`"%d"`, specNode.AggregateVersion),
 		"idempotency_key": uuid.NewString(),
 	}
-	stGoal, rpcGoal, rawGoal := callMCPTool(t, env.srv.URL, pat, "goal.start", goalArgs)
+	stGoal, rpcGoal, rawGoal := httpharness.DoMCP(t, env.Srv.URL, pat, "goal.start", goalArgs)
 	if stGoal != http.StatusOK || rpcGoal.Result == nil || rpcGoal.Result.IsError {
 		t.Fatalf("initial goal.start failed: st=%d body=%s", stGoal, string(rawGoal))
 	}
 	var tr appagent.TaskRunPayloadV1
 	_ = json.Unmarshal(rpcGoal.Result.StructuredContent, &tr)
 
-	evCountAfterGoal := countEvents(t, env.pool)
-	stGoalReplay, rpcGoalReplay, rawGoalReplay := callMCPTool(t, env.srv.URL, pat, "goal.start", goalArgs)
+	evCountAfterGoal := env.CountEvents(t)
+	stGoalReplay, rpcGoalReplay, rawGoalReplay := httpharness.DoMCP(t, env.Srv.URL, pat, "goal.start", goalArgs)
 	if stGoalReplay != http.StatusOK || rpcGoalReplay.Result == nil || rpcGoalReplay.Result.IsError {
 		t.Fatalf("authorized idempotent goal.start replay failed: st=%d body=%s", stGoalReplay, string(rawGoalReplay))
 	}
-	if countEvents(t, env.pool) != evCountAfterGoal {
+	if env.CountEvents(t) != evCountAfterGoal {
 		t.Fatalf("authorized idempotent goal.start replay must not add events")
 	}
 
@@ -392,19 +377,19 @@ func TestP4_B1_MCPWriteIdempotencyReplayDeniedAfterGroupRevocation(t *testing.T)
 		"pr_ref":                "PR-B1-404",
 		"oracle_surface_digest": "sha256:" + strings.Repeat("a", 64),
 	}
-	stEv, rpcEv, rawEv := callMCPTool(t, env.srv.URL, pat, "taskrun.submit_evidence", evArgs)
+	stEv, rpcEv, rawEv := httpharness.DoMCP(t, env.Srv.URL, pat, "taskrun.submit_evidence", evArgs)
 	if stEv != http.StatusOK || rpcEv.Result == nil || rpcEv.Result.IsError {
 		t.Fatalf("initial taskrun.submit_evidence failed: st=%d body=%s", stEv, string(rawEv))
 	}
 	var evOut appagent.SubmitEvidenceResult
 	_ = json.Unmarshal(rpcEv.Result.StructuredContent, &evOut)
 
-	evCountAfterEv := countEvents(t, env.pool)
-	stEvReplay, rpcEvReplay, rawEvReplay := callMCPTool(t, env.srv.URL, pat, "taskrun.submit_evidence", evArgs)
+	evCountAfterEv := env.CountEvents(t)
+	stEvReplay, rpcEvReplay, rawEvReplay := httpharness.DoMCP(t, env.Srv.URL, pat, "taskrun.submit_evidence", evArgs)
 	if stEvReplay != http.StatusOK || rpcEvReplay.Result == nil || rpcEvReplay.Result.IsError {
 		t.Fatalf("authorized idempotent taskrun.submit_evidence replay failed: st=%d body=%s", stEvReplay, string(rawEvReplay))
 	}
-	if countEvents(t, env.pool) != evCountAfterEv {
+	if env.CountEvents(t) != evCountAfterEv {
 		t.Fatalf("authorized idempotent taskrun.submit_evidence replay must not add events")
 	}
 
@@ -425,29 +410,29 @@ func TestP4_B1_MCPWriteIdempotencyReplayDeniedAfterGroupRevocation(t *testing.T)
 			"oracle_surface":              "sha256:" + strings.Repeat("a", 64),
 		},
 	}
-	stG3, rpcG3, rawG3 := callMCPTool(t, env.srv.URL, pat, "gate.request_approval", g3Args)
+	stG3, rpcG3, rawG3 := httpharness.DoMCP(t, env.Srv.URL, pat, "gate.request_approval", g3Args)
 	if stG3 != http.StatusOK || rpcG3.Result == nil || rpcG3.Result.IsError {
 		t.Fatalf("initial gate.request_approval failed: st=%d body=%s", stG3, string(rawG3))
 	}
 	var g3Out appagent.GateSnapshot
 	_ = json.Unmarshal(rpcG3.Result.StructuredContent, &g3Out)
 
-	evCountAfterG3 := countEvents(t, env.pool)
-	stG3Replay, rpcG3Replay, rawG3Replay := callMCPTool(t, env.srv.URL, pat, "gate.request_approval", g3Args)
+	evCountAfterG3 := env.CountEvents(t)
+	stG3Replay, rpcG3Replay, rawG3Replay := httpharness.DoMCP(t, env.Srv.URL, pat, "gate.request_approval", g3Args)
 	if stG3Replay != http.StatusOK || rpcG3Replay.Result == nil || rpcG3Replay.Result.IsError {
 		t.Fatalf("authorized idempotent gate.request_approval replay failed: st=%d body=%s", stG3Replay, string(rawG3Replay))
 	}
-	if countEvents(t, env.pool) != evCountAfterG3 {
+	if env.CountEvents(t) != evCountAfterG3 {
 		t.Fatalf("authorized idempotent gate.request_approval replay must not add events")
 	}
 
 	// 2. Remove grp-alpha-core from directory_users while keeping bu-alpha and builder role
-	if _, err := env.pool.Exec(ctx, `UPDATE directory_users SET groups = '[]'::jsonb WHERE user_id = 'usr-alpha-builder'`); err != nil {
+	if _, err := env.Pool.Exec(ctx, `UPDATE directory_users SET groups = '[]'::jsonb WHERE user_id = 'usr-alpha-builder'`); err != nil {
 		t.Fatalf("remove group from directory_users: %v", err)
 	}
 
 	// 3. Resend all 4 write requests with SAME PAT, SAME idempotency_key, SAME payload -> all must be forbidden with zero leak & zero new events
-	beforeDenied := countEvents(t, env.pool)
+	beforeDenied := env.CountEvents(t)
 	deniedChecks := []struct {
 		tool      string
 		args      map[string]any
@@ -476,13 +461,13 @@ func TestP4_B1_MCPWriteIdempotencyReplayDeniedAfterGroupRevocation(t *testing.T)
 	}
 
 	for _, dc := range deniedChecks {
-		st, rpc, raw := callMCPTool(t, env.srv.URL, pat, dc.tool, dc.args)
+		st, rpc, raw := httpharness.DoMCP(t, env.Srv.URL, pat, dc.tool, dc.args)
 		if st != http.StatusOK || rpc.Result == nil || !rpc.Result.IsError {
 			t.Fatalf("%s replay after group revocation must return tool error: st=%d body=%s", dc.tool, st, string(raw))
 		}
-		errTxt := strings.ToLower(mcpErrorText(rpc))
+		errTxt := strings.ToLower(httpharness.MCPErrorText(rpc))
 		if !strings.Contains(errTxt, "forbidden") && !strings.Contains(errTxt, "access denied") {
-			t.Fatalf("%s replay after group revocation error = %q, want forbidden", dc.tool, mcpErrorText(rpc))
+			t.Fatalf("%s replay after group revocation error = %q, want forbidden", dc.tool, httpharness.MCPErrorText(rpc))
 		}
 		for _, secret := range dc.forbidden {
 			if secret != "" && strings.Contains(string(raw), secret) {
@@ -491,18 +476,18 @@ func TestP4_B1_MCPWriteIdempotencyReplayDeniedAfterGroupRevocation(t *testing.T)
 		}
 	}
 
-	if after := countEvents(t, env.pool); after != beforeDenied {
+	if after := env.CountEvents(t); after != beforeDenied {
 		t.Fatalf("denied replays mutated events table: before=%d after=%d", beforeDenied, after)
 	}
 }
 
 func TestP4_B2_AgentProfileRejectsPlaintextPATInAllFields(t *testing.T) {
-	env := setupP4Harness(t)
+	env := httpharness.SetupAgentMCPServer(t)
 	ctx := context.Background()
-	builderJWT := env.loginAs(t, "dev.builder@example.com", "sub-alpha-builder", "Alex")
+	builderJWT := env.LoginAs(t, "dev.builder@example.com", "sub-alpha-builder", "Alex")
 
 	// 1. Save a clean valid profile first
-	stClean, _, cleanBody := doBearerJSON(t, http.MethodPut, env.srv.URL+"/api/v1/me/agent-profile", builderJWT, nil, map[string]any{
+	stClean, _, cleanBody := httpharness.DoBearerJSON(t, http.MethodPut, env.Srv.URL+"/api/v1/me/agent-profile", builderJWT, nil, map[string]any{
 		"agent_type":              "codex",
 		"workspace_path_template": "~/clean-ws/{bu_id}",
 		"output_format":           "markdown",
@@ -519,7 +504,7 @@ func TestP4_B2_AgentProfileRejectsPlaintextPATInAllFields(t *testing.T) {
 		t.Helper()
 		var ws string
 		var cfgRaw []byte
-		if err := env.pool.QueryRow(ctx, `SELECT workspace_path_template, custom_config FROM agent_profiles WHERE user_id = 'usr-alpha-builder'`).Scan(&ws, &cfgRaw); err != nil {
+		if err := env.Pool.QueryRow(ctx, `SELECT workspace_path_template, custom_config FROM agent_profiles WHERE user_id = 'usr-alpha-builder'`).Scan(&ws, &cfgRaw); err != nil {
 			t.Fatalf("%s query agent_profiles: %v", label, err)
 		}
 		if ws != "~/clean-ws/{bu_id}" {
@@ -536,7 +521,7 @@ func TestP4_B2_AgentProfileRejectsPlaintextPATInAllFields(t *testing.T) {
 
 	// 2. Reject plaintext PAT in workspace_path_template
 	wsSecret := "pat_SECRET_WS_999"
-	stWS, hdrWS, bodyWS := doBearerJSON(t, http.MethodPut, env.srv.URL+"/api/v1/me/agent-profile", builderJWT, nil, map[string]any{
+	stWS, hdrWS, bodyWS := httpharness.DoBearerJSON(t, http.MethodPut, env.Srv.URL+"/api/v1/me/agent-profile", builderJWT, nil, map[string]any{
 		"agent_type":              "codex",
 		"workspace_path_template": "~/work/" + wsSecret,
 		"output_format":           "markdown",
@@ -557,7 +542,7 @@ func TestP4_B2_AgentProfileRejectsPlaintextPATInAllFields(t *testing.T) {
 
 	// 3. Reject plaintext PAT in custom_config value with '=' delimiter
 	cfgValSecret := "pat_TEST_ONLY_888"
-	stCfg, hdrCfg, bodyCfg := doBearerJSON(t, http.MethodPut, env.srv.URL+"/api/v1/me/agent-profile", builderJWT, nil, map[string]any{
+	stCfg, hdrCfg, bodyCfg := httpharness.DoBearerJSON(t, http.MethodPut, env.Srv.URL+"/api/v1/me/agent-profile", builderJWT, nil, map[string]any{
 		"agent_type":              "codex",
 		"workspace_path_template": "~/clean-ws/{bu_id}",
 		"output_format":           "markdown",
@@ -581,7 +566,7 @@ func TestP4_B2_AgentProfileRejectsPlaintextPATInAllFields(t *testing.T) {
 
 	// 4. Reject plaintext PAT in custom_config key
 	cfgKeySecret := "pat_KEY_SECRET_777"
-	stKey, _, bodyKey := doBearerJSON(t, http.MethodPut, env.srv.URL+"/api/v1/me/agent-profile", builderJWT, nil, map[string]any{
+	stKey, _, bodyKey := httpharness.DoBearerJSON(t, http.MethodPut, env.Srv.URL+"/api/v1/me/agent-profile", builderJWT, nil, map[string]any{
 		"agent_type":              "codex",
 		"workspace_path_template": "~/clean-ws/{bu_id}",
 		"output_format":           "markdown",
@@ -633,7 +618,7 @@ func TestP4_B2_AgentProfileRejectsPlaintextPATInAllFields(t *testing.T) {
 			},
 		},
 	} {
-		st, hdr, b := doBearerJSON(t, http.MethodPut, env.srv.URL+"/api/v1/me/agent-profile", builderJWT, nil, tc.body)
+		st, hdr, b := httpharness.DoBearerJSON(t, http.MethodPut, env.Srv.URL+"/api/v1/me/agent-profile", builderJWT, nil, tc.body)
 		if st != http.StatusUnprocessableEntity {
 			t.Fatalf("%s status = %d, want 422, body=%s", tc.name, st, string(b))
 		}
@@ -651,7 +636,7 @@ func TestP4_B2_AgentProfileRejectsPlaintextPATInAllFields(t *testing.T) {
 
 	// 6. Reject plaintext PAT placed in agent_type, enabled_tools, or handoff query parameter without echoing raw input
 	agentTypeSecret := "pat_" + strings.Repeat("d", 64)
-	stAT, hdrAT, bodyAT := doBearerJSON(t, http.MethodPut, env.srv.URL+"/api/v1/me/agent-profile", builderJWT, nil, map[string]any{
+	stAT, hdrAT, bodyAT := httpharness.DoBearerJSON(t, http.MethodPut, env.Srv.URL+"/api/v1/me/agent-profile", builderJWT, nil, map[string]any{
 		"agent_type":              agentTypeSecret,
 		"workspace_path_template": "~/clean-ws/{bu_id}",
 		"output_format":           "markdown",
@@ -671,7 +656,7 @@ func TestP4_B2_AgentProfileRejectsPlaintextPATInAllFields(t *testing.T) {
 	assertDBUnchanged("after-agent-type-pat")
 
 	toolSecret := "pat_" + strings.Repeat("e", 64)
-	stTool, hdrTool, bodyTool := doBearerJSON(t, http.MethodPut, env.srv.URL+"/api/v1/me/agent-profile", builderJWT, nil, map[string]any{
+	stTool, hdrTool, bodyTool := httpharness.DoBearerJSON(t, http.MethodPut, env.Srv.URL+"/api/v1/me/agent-profile", builderJWT, nil, map[string]any{
 		"agent_type":              "codex",
 		"workspace_path_template": "~/clean-ws/{bu_id}",
 		"output_format":           "markdown",
@@ -691,12 +676,12 @@ func TestP4_B2_AgentProfileRejectsPlaintextPATInAllFields(t *testing.T) {
 	}
 	assertDBUnchanged("after-enabled-tools-pat")
 
-	promiseNode := env.seedActivePromise(t, "bu-alpha", "grp-alpha-core", "B2-HANDOFF-NODE", "Handoff PAT echo check")
+	promiseNode := env.SeedActivePromise(t, "bu-alpha", "grp-alpha-core", "B2-HANDOFF-NODE", "Handoff PAT echo check")
 	handoffSecret := "pat_" + strings.Repeat("f", 64)
-	stHO, hdrHO, bodyHO := doBearerJSON(
+	stHO, hdrHO, bodyHO := httpharness.DoBearerJSON(
 		t,
 		http.MethodGet,
-		fmt.Sprintf("%s/api/v1/business-units/bu-alpha/decision-nodes/%s/handoff?agent_type=%s", env.srv.URL, promiseNode.NodeID, handoffSecret),
+		fmt.Sprintf("%s/api/v1/business-units/bu-alpha/decision-nodes/%s/handoff?agent_type=%s", env.Srv.URL, promiseNode.NodeID, handoffSecret),
 		builderJWT,
 		nil,
 		nil,
@@ -717,7 +702,7 @@ func TestP4_B2_AgentProfileRejectsPlaintextPATInAllFields(t *testing.T) {
 	// 7. Reject raw JSON parse failures (duplicate PAT key in custom_config and unknown top-level PAT key) without echoing raw field names
 	doBearerRawJSON := func(rawJSON string) (int, http.Header, []byte) {
 		t.Helper()
-		req, err := http.NewRequest(http.MethodPut, env.srv.URL+"/api/v1/me/agent-profile", strings.NewReader(rawJSON))
+		req, err := http.NewRequest(http.MethodPut, env.Srv.URL+"/api/v1/me/agent-profile", strings.NewReader(rawJSON))
 		if err != nil {
 			t.Fatalf("new raw request: %v", err)
 		}
@@ -777,22 +762,22 @@ func TestP4_B2_AgentProfileRejectsPlaintextPATInAllFields(t *testing.T) {
 }
 
 func TestP4_B3_Gate3RequestRejectsMismatchedBindingsAndSetsServerAuthoritativeFields(t *testing.T) {
-	env := setupP4Harness(t)
+	env := httpharness.SetupAgentMCPServer(t)
 	ctx := context.Background()
 
-	specNode := env.seedNode(t, "bu-alpha", "grp-alpha-core", "spec", "ALPHA-SPEC-B3", "Gate3 bindings check", "usr-alpha-builder", identity.RoleBuilder)
-	specNode = env.activateNodeViaGate(t, "bu-alpha", specNode.NodeID, specNode.AggregateVersion, gate.Gate1, map[string]string{
+	specNode := env.SeedNode(t, "bu-alpha", "grp-alpha-core", "spec", "ALPHA-SPEC-B3", "Gate3 bindings check", "usr-alpha-builder", identity.RoleBuilder)
+	specNode = env.ActivateNodeViaGate(t, "bu-alpha", specNode.NodeID, specNode.AggregateVersion, gate.Gate1, map[string]string{
 		"spec_manifest": "sha256:b3-spec",
 		"base_commit":   strings.Repeat("2", 40),
 	}, "usr-alpha-builder", "usr-alpha-builder-2", identity.RoleBuilder)
-	g2 := env.openAndApproveGate(t, "bu-alpha", gate.Gate2, specNode.NodeID, specNode.AggregateVersion, map[string]string{
+	g2 := env.OpenAndApproveGate(t, "bu-alpha", gate.Gate2, specNode.NodeID, specNode.AggregateVersion, map[string]string{
 		"spec_manifest":       "sha256:b3-spec",
 		"plan":                "plan-b3",
 		"base_commit":         strings.Repeat("2", 40),
 		"risk_policy":         "high",
 		"permission_manifest": "mcp",
 	}, "usr-alpha-builder", []identity.Role{identity.RoleBuilder}, "usr-alpha-builder-2", identity.RoleBuilder)
-	env.openAndApproveGate(t, "bu-alpha", gate.GateTCA, specNode.NodeID, specNode.AggregateVersion, map[string]string{
+	env.OpenAndApproveGate(t, "bu-alpha", gate.GateTCA, specNode.NodeID, specNode.AggregateVersion, map[string]string{
 		"gate2_approval":   string(g2.GateDecisionID),
 		"base_commit":      strings.Repeat("2", 40),
 		"oracle_surface":   "sha256:" + strings.Repeat("a", 64),
@@ -801,10 +786,10 @@ func TestP4_B3_Gate3RequestRejectsMismatchedBindingsAndSetsServerAuthoritativeFi
 		"mutation":         "sha256:" + strings.Repeat("d", 64),
 	}, "usr-alpha-builder", []identity.Role{identity.RoleBuilder}, "usr-alpha-builder-2", identity.RoleBuilder)
 
-	builderJWT := env.loginAs(t, "dev.builder@example.com", "sub-alpha-builder", "Alex")
-	pat := env.mintPAT(t, builderJWT, "b3-pat", []string{"mcp:read", "mcp:write"})
+	builderJWT := env.LoginAs(t, "dev.builder@example.com", "sub-alpha-builder", "Alex")
+	pat := env.MintPAT(t, builderJWT, "b3-pat", []string{"mcp:read", "mcp:write"})
 
-	stStart, rpcStart, rawStart := callMCPTool(t, env.srv.URL, pat, "goal.start", map[string]any{
+	stStart, rpcStart, rawStart := httpharness.DoMCP(t, env.Srv.URL, pat, "goal.start", map[string]any{
 		"bu_id":           "bu-alpha",
 		"plan_link":       string(specNode.NodeID),
 		"owner_user_id":   "usr-alpha-builder",
@@ -817,7 +802,7 @@ func TestP4_B3_Gate3RequestRejectsMismatchedBindingsAndSetsServerAuthoritativeFi
 	var tr appagent.TaskRunPayloadV1
 	_ = json.Unmarshal(rpcStart.Result.StructuredContent, &tr)
 
-	stEv, rpcEv, rawEv := callMCPTool(t, env.srv.URL, pat, "taskrun.submit_evidence", map[string]any{
+	stEv, rpcEv, rawEv := httpharness.DoMCP(t, env.Srv.URL, pat, "taskrun.submit_evidence", map[string]any{
 		"bu_id":                 "bu-alpha",
 		"taskrun_id":            tr.TaskRunID,
 		"owner_user_id":         "usr-alpha-builder",
@@ -836,13 +821,13 @@ func TestP4_B3_Gate3RequestRejectsMismatchedBindingsAndSetsServerAuthoritativeFi
 	countGates := func() int64 {
 		t.Helper()
 		var n int64
-		if err := env.pool.QueryRow(ctx, `SELECT COUNT(*) FROM gate_decisions_projection`).Scan(&n); err != nil {
+		if err := env.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM gate_decisions_projection`).Scan(&n); err != nil {
 			t.Fatalf("count gates: %v", err)
 		}
 		return n
 	}
 
-	beforeEvents := countEvents(t, env.pool)
+	beforeEvents := env.CountEvents(t)
 	beforeGates := countGates()
 
 	baseBindings := func(extra map[string]string) map[string]string {
@@ -860,7 +845,7 @@ func TestP4_B3_Gate3RequestRejectsMismatchedBindingsAndSetsServerAuthoritativeFi
 	}
 
 	// 1. Spoofed taskrun_id rejected
-	_, rpcSpoofTR, rawSpoofTR := callMCPTool(t, env.srv.URL, pat, "gate.request_approval", map[string]any{
+	_, rpcSpoofTR, rawSpoofTR := httpharness.DoMCP(t, env.Srv.URL, pat, "gate.request_approval", map[string]any{
 		"bu_id":                    "bu-alpha",
 		"target_gate":              "Gate3",
 		"target_aggregate_type":    "task_run",
@@ -871,12 +856,12 @@ func TestP4_B3_Gate3RequestRejectsMismatchedBindingsAndSetsServerAuthoritativeFi
 		"idempotency_key":          uuid.NewString(),
 		"bindings":                 baseBindings(map[string]string{"taskrun_id": "tr-spoofed-other"}),
 	})
-	if rpcSpoofTR.Result == nil || !rpcSpoofTR.Result.IsError || !strings.Contains(mcpErrorText(rpcSpoofTR), "BINDING_TARGET_MISMATCH") {
+	if rpcSpoofTR.Result == nil || !rpcSpoofTR.Result.IsError || !strings.Contains(httpharness.MCPErrorText(rpcSpoofTR), "BINDING_TARGET_MISMATCH") {
 		t.Fatalf("spoofed taskrun_id must fail with BINDING_TARGET_MISMATCH: %s", string(rawSpoofTR))
 	}
 
 	// 2. Contradictory requested_target_type rejected
-	_, rpcSpoofType, rawSpoofType := callMCPTool(t, env.srv.URL, pat, "gate.request_approval", map[string]any{
+	_, rpcSpoofType, rawSpoofType := httpharness.DoMCP(t, env.Srv.URL, pat, "gate.request_approval", map[string]any{
 		"bu_id":                    "bu-alpha",
 		"target_gate":              "Gate3",
 		"target_aggregate_type":    "task_run",
@@ -887,12 +872,12 @@ func TestP4_B3_Gate3RequestRejectsMismatchedBindingsAndSetsServerAuthoritativeFi
 		"idempotency_key":          uuid.NewString(),
 		"bindings":                 baseBindings(map[string]string{"requested_target_type": "decision_node"}),
 	})
-	if rpcSpoofType.Result == nil || !rpcSpoofType.Result.IsError || !strings.Contains(mcpErrorText(rpcSpoofType), "BINDING_TARGET_MISMATCH") {
+	if rpcSpoofType.Result == nil || !rpcSpoofType.Result.IsError || !strings.Contains(httpharness.MCPErrorText(rpcSpoofType), "BINDING_TARGET_MISMATCH") {
 		t.Fatalf("contradictory requested_target_type must fail with BINDING_TARGET_MISMATCH: %s", string(rawSpoofType))
 	}
 
 	// 3. Spoofed taskrun_id when target_aggregate_type is decision_node rejected
-	_, rpcNodeSpoof, rawNodeSpoof := callMCPTool(t, env.srv.URL, pat, "gate.request_approval", map[string]any{
+	_, rpcNodeSpoof, rawNodeSpoof := httpharness.DoMCP(t, env.Srv.URL, pat, "gate.request_approval", map[string]any{
 		"bu_id":                    "bu-alpha",
 		"target_gate":              "Gate3",
 		"target_aggregate_type":    "decision_node",
@@ -903,16 +888,16 @@ func TestP4_B3_Gate3RequestRejectsMismatchedBindingsAndSetsServerAuthoritativeFi
 		"idempotency_key":          uuid.NewString(),
 		"bindings":                 baseBindings(map[string]string{"taskrun_id": "tr-spoofed-on-node"}),
 	})
-	if rpcNodeSpoof.Result == nil || !rpcNodeSpoof.Result.IsError || !strings.Contains(mcpErrorText(rpcNodeSpoof), "BINDING_TARGET_MISMATCH") {
+	if rpcNodeSpoof.Result == nil || !rpcNodeSpoof.Result.IsError || !strings.Contains(httpharness.MCPErrorText(rpcNodeSpoof), "BINDING_TARGET_MISMATCH") {
 		t.Fatalf("taskrun_id on decision_node target must fail with BINDING_TARGET_MISMATCH: %s", string(rawNodeSpoof))
 	}
 
-	if countEvents(t, env.pool) != beforeEvents || countGates() != beforeGates {
-		t.Fatalf("rejected Gate3 requests mutated DB: events %d->%d gates %d->%d", beforeEvents, countEvents(t, env.pool), beforeGates, countGates())
+	if env.CountEvents(t) != beforeEvents || countGates() != beforeGates {
+		t.Fatalf("rejected Gate3 requests mutated DB: events %d->%d gates %d->%d", beforeEvents, env.CountEvents(t), beforeGates, countGates())
 	}
 
 	// 4. Clean bindings -> succeeds & server populates authoritative requested_target_type and taskrun_id in DB
-	stOK, rpcOK, rawOK := callMCPTool(t, env.srv.URL, pat, "gate.request_approval", map[string]any{
+	stOK, rpcOK, rawOK := httpharness.DoMCP(t, env.Srv.URL, pat, "gate.request_approval", map[string]any{
 		"bu_id":                    "bu-alpha",
 		"target_gate":              "Gate3",
 		"target_aggregate_type":    "task_run",
@@ -933,7 +918,7 @@ func TestP4_B3_Gate3RequestRejectsMismatchedBindingsAndSetsServerAuthoritativeFi
 	}
 
 	var storedBindingsRaw []byte
-	if err := env.pool.QueryRow(ctx, `SELECT bindings FROM gate_decisions_projection WHERE gate_decision_id = $1`, g3Out.GateDecisionID).Scan(&storedBindingsRaw); err != nil {
+	if err := env.Pool.QueryRow(ctx, `SELECT bindings FROM gate_decisions_projection WHERE gate_decision_id = $1`, g3Out.GateDecisionID).Scan(&storedBindingsRaw); err != nil {
 		t.Fatalf("query stored Gate3 bindings: %v", err)
 	}
 	var kv map[string]any
@@ -946,24 +931,24 @@ func TestP4_B3_Gate3RequestRejectsMismatchedBindingsAndSetsServerAuthoritativeFi
 }
 
 func TestP4_S3_MCPGateAndStateRejectionSpecificReasons(t *testing.T) {
-	env := setupP4Harness(t)
+	env := httpharness.SetupAgentMCPServer(t)
 	ctx := context.Background()
-	builderActor := mustActor(t, "usr-alpha-builder", identity.RoleBuilder)
+	builderActor := httpharness.MustActor(t, "usr-alpha-builder", identity.RoleBuilder)
 
 	// 1. Active spec missing Gate2
-	specNoG2 := env.seedNode(t, "bu-alpha", "grp-alpha-core", "spec", "S3-NO-G2", "Missing Gate2", "usr-alpha-builder", identity.RoleBuilder)
-	specNoG2 = env.activateNodeViaGate(t, "bu-alpha", specNoG2.NodeID, specNoG2.AggregateVersion, gate.Gate1, map[string]string{
+	specNoG2 := env.SeedNode(t, "bu-alpha", "grp-alpha-core", "spec", "S3-NO-G2", "Missing Gate2", "usr-alpha-builder", identity.RoleBuilder)
+	specNoG2 = env.ActivateNodeViaGate(t, "bu-alpha", specNoG2.NodeID, specNoG2.AggregateVersion, gate.Gate1, map[string]string{
 		"spec_manifest": "sha256:s3-1",
 		"base_commit":   strings.Repeat("1", 40),
 	}, "usr-alpha-builder", "usr-alpha-builder-2", identity.RoleBuilder)
 
 	// 2. Active spec with Gate2 at prior version (revised node version bump)
-	specDriftG2 := env.seedNode(t, "bu-alpha", "grp-alpha-core", "spec", "S3-DRIFT-G2", "Version drift Gate2", "usr-alpha-builder", identity.RoleBuilder)
-	specDriftG2 = env.activateNodeViaGate(t, "bu-alpha", specDriftG2.NodeID, specDriftG2.AggregateVersion, gate.Gate1, map[string]string{
+	specDriftG2 := env.SeedNode(t, "bu-alpha", "grp-alpha-core", "spec", "S3-DRIFT-G2", "Version drift Gate2", "usr-alpha-builder", identity.RoleBuilder)
+	specDriftG2 = env.ActivateNodeViaGate(t, "bu-alpha", specDriftG2.NodeID, specDriftG2.AggregateVersion, gate.Gate1, map[string]string{
 		"spec_manifest": "sha256:s3-2",
 		"base_commit":   strings.Repeat("2", 40),
 	}, "usr-alpha-builder", "usr-alpha-builder-2", identity.RoleBuilder)
-	env.openAndApproveGate(t, "bu-alpha", gate.Gate2, specDriftG2.NodeID, specDriftG2.AggregateVersion, map[string]string{
+	env.OpenAndApproveGate(t, "bu-alpha", gate.Gate2, specDriftG2.NodeID, specDriftG2.AggregateVersion, map[string]string{
 		"spec_manifest":       "sha256:s3-2",
 		"plan":                "plan-s3",
 		"base_commit":         strings.Repeat("2", 40),
@@ -971,7 +956,7 @@ func TestP4_S3_MCPGateAndStateRejectionSpecificReasons(t *testing.T) {
 		"permission_manifest": "mcp",
 	}, "usr-alpha-builder", []identity.Role{identity.RoleBuilder}, "usr-alpha-builder-2", identity.RoleBuilder)
 	revSum := "Bumped version after Gate2"
-	bumpedSpec, err := env.decSvc.ReviseNode(ctx, appdecision.ReviseNodeCommand{
+	bumpedSpec, err := env.DecSvc.ReviseNode(ctx, appdecision.ReviseNodeCommand{
 		BUID:            "bu-alpha",
 		NodeID:          specDriftG2.NodeID,
 		ExpectedVersion: specDriftG2.AggregateVersion,
@@ -983,9 +968,9 @@ func TestP4_S3_MCPGateAndStateRejectionSpecificReasons(t *testing.T) {
 	}
 
 	// 3. Downstream spec with Gate2+TCA active -> taskrun started -> upstream revised -> Stale
-	upstream := env.seedNode(t, "bu-alpha", "grp-alpha-core", "plan", "S3-UPSTREAM", "Upstream plan", "usr-alpha-builder", identity.RoleBuilder)
-	specStale := env.seedNode(t, "bu-alpha", "grp-alpha-core", "spec", "S3-STALE", "Will become stale", "usr-alpha-builder", identity.RoleBuilder)
-	if _, err := env.decSvc.CreateImpactEdge(ctx, appdecision.CreateImpactEdgeCommand{
+	upstream := env.SeedNode(t, "bu-alpha", "grp-alpha-core", "plan", "S3-UPSTREAM", "Upstream plan", "usr-alpha-builder", identity.RoleBuilder)
+	specStale := env.SeedNode(t, "bu-alpha", "grp-alpha-core", "spec", "S3-STALE", "Will become stale", "usr-alpha-builder", identity.RoleBuilder)
+	if _, err := env.DecSvc.CreateImpactEdge(ctx, appdecision.CreateImpactEdgeCommand{
 		BUID:            "bu-alpha",
 		ExpectedVersion: 0,
 		SourceNodeID:    specStale.NodeID,
@@ -995,18 +980,18 @@ func TestP4_S3_MCPGateAndStateRejectionSpecificReasons(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("create depends_on edge: %v", err)
 	}
-	specStale = env.activateNodeViaGate(t, "bu-alpha", specStale.NodeID, specStale.AggregateVersion, gate.Gate1, map[string]string{
+	specStale = env.ActivateNodeViaGate(t, "bu-alpha", specStale.NodeID, specStale.AggregateVersion, gate.Gate1, map[string]string{
 		"spec_manifest": "sha256:s3-3",
 		"base_commit":   strings.Repeat("3", 40),
 	}, "usr-alpha-builder", "usr-alpha-builder-2", identity.RoleBuilder)
-	g2Stale := env.openAndApproveGate(t, "bu-alpha", gate.Gate2, specStale.NodeID, specStale.AggregateVersion, map[string]string{
+	g2Stale := env.OpenAndApproveGate(t, "bu-alpha", gate.Gate2, specStale.NodeID, specStale.AggregateVersion, map[string]string{
 		"spec_manifest":       "sha256:s3-3",
 		"plan":                "plan-s3-stale",
 		"base_commit":         strings.Repeat("3", 40),
 		"risk_policy":         "high",
 		"permission_manifest": "mcp",
 	}, "usr-alpha-builder", []identity.Role{identity.RoleBuilder}, "usr-alpha-builder-2", identity.RoleBuilder)
-	env.openAndApproveGate(t, "bu-alpha", gate.GateTCA, specStale.NodeID, specStale.AggregateVersion, map[string]string{
+	env.OpenAndApproveGate(t, "bu-alpha", gate.GateTCA, specStale.NodeID, specStale.AggregateVersion, map[string]string{
 		"gate2_approval":   string(g2Stale.GateDecisionID),
 		"base_commit":      strings.Repeat("3", 40),
 		"oracle_surface":   "sha256:" + strings.Repeat("a", 64),
@@ -1016,12 +1001,12 @@ func TestP4_S3_MCPGateAndStateRejectionSpecificReasons(t *testing.T) {
 	}, "usr-alpha-builder", []identity.Role{identity.RoleBuilder}, "usr-alpha-builder-2", identity.RoleBuilder)
 
 	// 4. Active spec with Gate2 active, NO TCA
-	specNoTCA := env.seedNode(t, "bu-alpha", "grp-alpha-core", "spec", "S3-NO-TCA", "Missing TCA", "usr-alpha-builder", identity.RoleBuilder)
-	specNoTCA = env.activateNodeViaGate(t, "bu-alpha", specNoTCA.NodeID, specNoTCA.AggregateVersion, gate.Gate1, map[string]string{
+	specNoTCA := env.SeedNode(t, "bu-alpha", "grp-alpha-core", "spec", "S3-NO-TCA", "Missing TCA", "usr-alpha-builder", identity.RoleBuilder)
+	specNoTCA = env.ActivateNodeViaGate(t, "bu-alpha", specNoTCA.NodeID, specNoTCA.AggregateVersion, gate.Gate1, map[string]string{
 		"spec_manifest": "sha256:s3-4",
 		"base_commit":   strings.Repeat("4", 40),
 	}, "usr-alpha-builder", "usr-alpha-builder-2", identity.RoleBuilder)
-	env.openAndApproveGate(t, "bu-alpha", gate.Gate2, specNoTCA.NodeID, specNoTCA.AggregateVersion, map[string]string{
+	env.OpenAndApproveGate(t, "bu-alpha", gate.Gate2, specNoTCA.NodeID, specNoTCA.AggregateVersion, map[string]string{
 		"spec_manifest":       "sha256:s3-4",
 		"plan":                "plan-s3-notca",
 		"base_commit":         strings.Repeat("4", 40),
@@ -1029,11 +1014,11 @@ func TestP4_S3_MCPGateAndStateRejectionSpecificReasons(t *testing.T) {
 		"permission_manifest": "mcp",
 	}, "usr-alpha-builder", []identity.Role{identity.RoleBuilder}, "usr-alpha-builder-2", identity.RoleBuilder)
 
-	builderJWT := env.loginAs(t, "dev.builder@example.com", "sub-alpha-builder", "Alex")
-	pat := env.mintPAT(t, builderJWT, "s3-pat", []string{"mcp:read", "mcp:write"})
+	builderJWT := env.LoginAs(t, "dev.builder@example.com", "sub-alpha-builder", "Alex")
+	pat := env.MintPAT(t, builderJWT, "s3-pat", []string{"mcp:read", "mcp:write"})
 
 	// Case 1: goal.start missing Gate2 -> explicitly cites MISSING_ACTIVE_GATE2 / Gate2
-	_, rpcNoG2, rawNoG2 := callMCPTool(t, env.srv.URL, pat, "goal.start", map[string]any{
+	_, rpcNoG2, rawNoG2 := httpharness.DoMCP(t, env.Srv.URL, pat, "goal.start", map[string]any{
 		"bu_id":           "bu-alpha",
 		"plan_link":       string(specNoG2.NodeID),
 		"owner_user_id":   "usr-alpha-builder",
@@ -1043,13 +1028,13 @@ func TestP4_S3_MCPGateAndStateRejectionSpecificReasons(t *testing.T) {
 	if rpcNoG2.Result == nil || !rpcNoG2.Result.IsError {
 		t.Fatalf("expected error for missing Gate2: %s", string(rawNoG2))
 	}
-	errNoG2 := mcpErrorText(rpcNoG2)
+	errNoG2 := httpharness.MCPErrorText(rpcNoG2)
 	if !strings.Contains(errNoG2, "MISSING_ACTIVE_GATE2") || !strings.Contains(errNoG2, "Gate2") {
 		t.Fatalf("missing Gate2 reason = %q, want MISSING_ACTIVE_GATE2 mentioning Gate2", errNoG2)
 	}
 
 	// Case 2: goal.start with bumped node version -> explicitly cites Gate2 version mismatch
-	_, rpcDrift, rawDrift := callMCPTool(t, env.srv.URL, pat, "goal.start", map[string]any{
+	_, rpcDrift, rawDrift := httpharness.DoMCP(t, env.Srv.URL, pat, "goal.start", map[string]any{
 		"bu_id":           "bu-alpha",
 		"plan_link":       string(specDriftG2.NodeID),
 		"owner_user_id":   "usr-alpha-builder",
@@ -1059,13 +1044,13 @@ func TestP4_S3_MCPGateAndStateRejectionSpecificReasons(t *testing.T) {
 	if rpcDrift.Result == nil || !rpcDrift.Result.IsError {
 		t.Fatalf("expected error for version-drifted Gate2: %s", string(rawDrift))
 	}
-	errDrift := mcpErrorText(rpcDrift)
+	errDrift := httpharness.MCPErrorText(rpcDrift)
 	if !strings.Contains(errDrift, "MISSING_ACTIVE_GATE2") || !strings.Contains(errDrift, "Gate2") || !strings.Contains(errDrift, fmt.Sprintf("version %d", bumpedSpec.AggregateVersion)) {
 		t.Fatalf("drifted Gate2 reason = %q, want MISSING_ACTIVE_GATE2 with Gate2 and version %d", errDrift, bumpedSpec.AggregateVersion)
 	}
 
 	// Case 3: taskrun.submit_evidence on Stale node (with TCA on prior active state) -> explicitly cites NODE_STALE_OR_INACTIVE / Stale
-	_, rpcStartStale, rawStartStale := callMCPTool(t, env.srv.URL, pat, "goal.start", map[string]any{
+	_, rpcStartStale, rawStartStale := httpharness.DoMCP(t, env.Srv.URL, pat, "goal.start", map[string]any{
 		"bu_id":           "bu-alpha",
 		"plan_link":       string(specStale.NodeID),
 		"owner_user_id":   "usr-alpha-builder",
@@ -1079,7 +1064,7 @@ func TestP4_S3_MCPGateAndStateRejectionSpecificReasons(t *testing.T) {
 	_ = json.Unmarshal(rpcStartStale.Result.StructuredContent, &trStale)
 
 	upSum := "Upstream changed"
-	if _, err := env.decSvc.ReviseNode(ctx, appdecision.ReviseNodeCommand{
+	if _, err := env.DecSvc.ReviseNode(ctx, appdecision.ReviseNodeCommand{
 		BUID:            "bu-alpha",
 		NodeID:          upstream.NodeID,
 		ExpectedVersion: upstream.AggregateVersion,
@@ -1088,12 +1073,12 @@ func TestP4_S3_MCPGateAndStateRejectionSpecificReasons(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("revise upstream: %v", err)
 	}
-	staleNode, err := env.decSvc.GetNode(ctx, "bu-alpha", specStale.NodeID)
+	staleNode, err := env.DecSvc.GetNode(ctx, "bu-alpha", specStale.NodeID)
 	if err != nil || staleNode.LifecycleState != decision.StateStale {
 		t.Fatalf("expected Stale node, got state=%s err=%v", staleNode.LifecycleState, err)
 	}
 
-	_, rpcStaleEv, rawStaleEv := callMCPTool(t, env.srv.URL, pat, "taskrun.submit_evidence", map[string]any{
+	_, rpcStaleEv, rawStaleEv := httpharness.DoMCP(t, env.Srv.URL, pat, "taskrun.submit_evidence", map[string]any{
 		"bu_id":                 "bu-alpha",
 		"taskrun_id":            trStale.TaskRunID,
 		"owner_user_id":         "usr-alpha-builder",
@@ -1106,13 +1091,13 @@ func TestP4_S3_MCPGateAndStateRejectionSpecificReasons(t *testing.T) {
 	if rpcStaleEv.Result == nil || !rpcStaleEv.Result.IsError {
 		t.Fatalf("expected error on Stale node submit_evidence: %s", string(rawStaleEv))
 	}
-	errStale := mcpErrorText(rpcStaleEv)
+	errStale := httpharness.MCPErrorText(rpcStaleEv)
 	if !strings.Contains(errStale, "NODE_STALE_OR_INACTIVE") || !strings.Contains(errStale, "Stale") {
 		t.Fatalf("Stale submit_evidence reason = %q, want NODE_STALE_OR_INACTIVE mentioning Stale", errStale)
 	}
 
 	// Case 4 & 5: Active node missing TCA -> submit_evidence & gate.request_approval cite MISSING_ACTIVE_TCA / TCA; non-Gate3 cites ONLY_GATE3_ALLOWED / Gate3
-	_, rpcStartNoTCA, rawStartNoTCA := callMCPTool(t, env.srv.URL, pat, "goal.start", map[string]any{
+	_, rpcStartNoTCA, rawStartNoTCA := httpharness.DoMCP(t, env.Srv.URL, pat, "goal.start", map[string]any{
 		"bu_id":           "bu-alpha",
 		"plan_link":       string(specNoTCA.NodeID),
 		"owner_user_id":   "usr-alpha-builder",
@@ -1125,7 +1110,7 @@ func TestP4_S3_MCPGateAndStateRejectionSpecificReasons(t *testing.T) {
 	var trNoTCA appagent.TaskRunPayloadV1
 	_ = json.Unmarshal(rpcStartNoTCA.Result.StructuredContent, &trNoTCA)
 
-	_, rpcNoTCAEv, rawNoTCAEv := callMCPTool(t, env.srv.URL, pat, "taskrun.submit_evidence", map[string]any{
+	_, rpcNoTCAEv, rawNoTCAEv := httpharness.DoMCP(t, env.Srv.URL, pat, "taskrun.submit_evidence", map[string]any{
 		"bu_id":                 "bu-alpha",
 		"taskrun_id":            trNoTCA.TaskRunID,
 		"owner_user_id":         "usr-alpha-builder",
@@ -1138,12 +1123,12 @@ func TestP4_S3_MCPGateAndStateRejectionSpecificReasons(t *testing.T) {
 	if rpcNoTCAEv.Result == nil || !rpcNoTCAEv.Result.IsError {
 		t.Fatalf("expected error on missing-TCA submit_evidence: %s", string(rawNoTCAEv))
 	}
-	errNoTCAEv := mcpErrorText(rpcNoTCAEv)
+	errNoTCAEv := httpharness.MCPErrorText(rpcNoTCAEv)
 	if !strings.Contains(errNoTCAEv, "MISSING_ACTIVE_TCA") || !strings.Contains(errNoTCAEv, "TCA") {
 		t.Fatalf("missing TCA submit_evidence reason = %q, want MISSING_ACTIVE_TCA mentioning TCA", errNoTCAEv)
 	}
 
-	_, rpcNoTCAG3, rawNoTCAG3 := callMCPTool(t, env.srv.URL, pat, "gate.request_approval", map[string]any{
+	_, rpcNoTCAG3, rawNoTCAG3 := httpharness.DoMCP(t, env.Srv.URL, pat, "gate.request_approval", map[string]any{
 		"bu_id":                    "bu-alpha",
 		"target_gate":              "Gate3",
 		"target_aggregate_type":    "task_run",
@@ -1163,12 +1148,12 @@ func TestP4_S3_MCPGateAndStateRejectionSpecificReasons(t *testing.T) {
 	if rpcNoTCAG3.Result == nil || !rpcNoTCAG3.Result.IsError {
 		t.Fatalf("expected error on missing-TCA gate.request_approval: %s", string(rawNoTCAG3))
 	}
-	errNoTCAG3 := mcpErrorText(rpcNoTCAG3)
+	errNoTCAG3 := httpharness.MCPErrorText(rpcNoTCAG3)
 	if !strings.Contains(errNoTCAG3, "MISSING_ACTIVE_TCA") || !strings.Contains(errNoTCAG3, "TCA") {
 		t.Fatalf("missing TCA gate.request_approval reason = %q, want MISSING_ACTIVE_TCA mentioning TCA", errNoTCAG3)
 	}
 
-	_, rpcNonGate3, rawNonGate3 := callMCPTool(t, env.srv.URL, pat, "gate.request_approval", map[string]any{
+	_, rpcNonGate3, rawNonGate3 := httpharness.DoMCP(t, env.Srv.URL, pat, "gate.request_approval", map[string]any{
 		"bu_id":                    "bu-alpha",
 		"target_gate":              "Gate2",
 		"target_aggregate_type":    "decision_node",
@@ -1188,14 +1173,14 @@ func TestP4_S3_MCPGateAndStateRejectionSpecificReasons(t *testing.T) {
 	if rpcNonGate3.Result == nil || !rpcNonGate3.Result.IsError {
 		t.Fatalf("expected error on non-Gate3 gate.request_approval: %s", string(rawNonGate3))
 	}
-	errNonGate3 := mcpErrorText(rpcNonGate3)
+	errNonGate3 := httpharness.MCPErrorText(rpcNonGate3)
 	if !strings.Contains(errNonGate3, "ONLY_GATE3_ALLOWED") || !strings.Contains(errNonGate3, "Gate3") {
 		t.Fatalf("non-Gate3 gate.request_approval reason = %q, want ONLY_GATE3_ALLOWED mentioning Gate3", errNonGate3)
 	}
 }
 
 func TestP4_R4B1_TCABindingOracleSurfaceAndGate2Verification(t *testing.T) {
-	env := setupP4Harness(t)
+	env := httpharness.SetupAgentMCPServer(t)
 	ctx := context.Background()
 
 	oracleA := "sha256:" + strings.Repeat("a", 64)
@@ -1204,29 +1189,29 @@ func TestP4_R4B1_TCABindingOracleSurfaceAndGate2Verification(t *testing.T) {
 	countGates := func() int64 {
 		t.Helper()
 		var n int64
-		if err := env.pool.QueryRow(ctx, `SELECT COUNT(*) FROM gate_decisions_projection`).Scan(&n); err != nil {
+		if err := env.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM gate_decisions_projection`).Scan(&n); err != nil {
 			t.Fatalf("count gates: %v", err)
 		}
 		return n
 	}
 
-	builderJWT := env.loginAs(t, "dev.builder@example.com", "sub-alpha-builder", "Alex")
-	pat := env.mintPAT(t, builderJWT, "r4b1-pat", []string{"mcp:read", "mcp:write"})
+	builderJWT := env.LoginAs(t, "dev.builder@example.com", "sub-alpha-builder", "Alex")
+	pat := env.MintPAT(t, builderJWT, "r4b1-pat", []string{"mcp:read", "mcp:write"})
 
 	// 1. Setup valid Node1, Gate2 (gd-gate2-1), TaskRun started with gd-gate2-1, and active TCA bound to oracleA + gd-gate2-1
-	spec1 := env.seedNode(t, "bu-alpha", "grp-alpha-core", "spec", "R4B1-SPEC-1", "Valid TCA binding check", "usr-alpha-builder", identity.RoleBuilder)
-	spec1 = env.activateNodeViaGate(t, "bu-alpha", spec1.NodeID, spec1.AggregateVersion, gate.Gate1, map[string]string{
+	spec1 := env.SeedNode(t, "bu-alpha", "grp-alpha-core", "spec", "R4B1-SPEC-1", "Valid TCA binding check", "usr-alpha-builder", identity.RoleBuilder)
+	spec1 = env.ActivateNodeViaGate(t, "bu-alpha", spec1.NodeID, spec1.AggregateVersion, gate.Gate1, map[string]string{
 		"spec_manifest": "sha256:r4b1-1",
 		"base_commit":   strings.Repeat("1", 40),
 	}, "usr-alpha-builder", "usr-alpha-builder-2", identity.RoleBuilder)
-	g2One := env.openAndApproveGate(t, "bu-alpha", gate.Gate2, spec1.NodeID, spec1.AggregateVersion, map[string]string{
+	g2One := env.OpenAndApproveGate(t, "bu-alpha", gate.Gate2, spec1.NodeID, spec1.AggregateVersion, map[string]string{
 		"spec_manifest":       "sha256:r4b1-1",
 		"plan":                "plan-r4b1-1",
 		"base_commit":         strings.Repeat("1", 40),
 		"risk_policy":         "high",
 		"permission_manifest": "mcp",
 	}, "usr-alpha-builder", []identity.Role{identity.RoleBuilder}, "usr-alpha-builder-2", identity.RoleBuilder)
-	tcaOne := env.openAndApproveGate(t, "bu-alpha", gate.GateTCA, spec1.NodeID, spec1.AggregateVersion, map[string]string{
+	tcaOne := env.OpenAndApproveGate(t, "bu-alpha", gate.GateTCA, spec1.NodeID, spec1.AggregateVersion, map[string]string{
 		"gate2_approval":   string(g2One.GateDecisionID),
 		"base_commit":      strings.Repeat("1", 40),
 		"oracle_surface":   oracleA,
@@ -1235,7 +1220,7 @@ func TestP4_R4B1_TCABindingOracleSurfaceAndGate2Verification(t *testing.T) {
 		"mutation":         "sha256:" + strings.Repeat("e", 64),
 	}, "usr-alpha-builder", []identity.Role{identity.RoleBuilder}, "usr-alpha-builder-2", identity.RoleBuilder)
 
-	stStart1, rpcStart1, rawStart1 := callMCPTool(t, env.srv.URL, pat, "goal.start", map[string]any{
+	stStart1, rpcStart1, rawStart1 := httpharness.DoMCP(t, env.Srv.URL, pat, "goal.start", map[string]any{
 		"bu_id":           "bu-alpha",
 		"plan_link":       string(spec1.NodeID),
 		"owner_user_id":   "usr-alpha-builder",
@@ -1252,9 +1237,9 @@ func TestP4_R4B1_TCABindingOracleSurfaceAndGate2Verification(t *testing.T) {
 	}
 
 	// 2. taskrun.submit_evidence with mismatched oracle_surface_digest (sha256:bbb...) -> TCA_ORACLE_SURFACE_MISMATCH, 0 events added
-	beforeEv := countEvents(t, env.pool)
+	beforeEv := env.CountEvents(t)
 	beforeGates := countGates()
-	_, rpcBadEv, rawBadEv := callMCPTool(t, env.srv.URL, pat, "taskrun.submit_evidence", map[string]any{
+	_, rpcBadEv, rawBadEv := httpharness.DoMCP(t, env.Srv.URL, pat, "taskrun.submit_evidence", map[string]any{
 		"bu_id":                 "bu-alpha",
 		"taskrun_id":            tr1.TaskRunID,
 		"owner_user_id":         "usr-alpha-builder",
@@ -1264,15 +1249,15 @@ func TestP4_R4B1_TCABindingOracleSurfaceAndGate2Verification(t *testing.T) {
 		"pr_ref":                "PR-R4B1-BAD",
 		"oracle_surface_digest": oracleB,
 	})
-	if rpcBadEv.Result == nil || !rpcBadEv.Result.IsError || !strings.Contains(mcpErrorText(rpcBadEv), "TCA_ORACLE_SURFACE_MISMATCH") {
+	if rpcBadEv.Result == nil || !rpcBadEv.Result.IsError || !strings.Contains(httpharness.MCPErrorText(rpcBadEv), "TCA_ORACLE_SURFACE_MISMATCH") {
 		t.Fatalf("mismatched oracle_surface_digest must fail with TCA_ORACLE_SURFACE_MISMATCH: %s", string(rawBadEv))
 	}
-	if countEvents(t, env.pool) != beforeEv {
-		t.Fatalf("rejected submit_evidence mutated events: before=%d after=%d", beforeEv, countEvents(t, env.pool))
+	if env.CountEvents(t) != beforeEv {
+		t.Fatalf("rejected submit_evidence mutated events: before=%d after=%d", beforeEv, env.CountEvents(t))
 	}
 
 	// 3. gate.request_approval (Gate3) with mismatched oracle_surface (sha256:bbb...) or omitted oracle_surface -> TCA_ORACLE_SURFACE_MISMATCH, 0 events & 0 gates added
-	_, rpcBadG3Oracle, rawBadG3Oracle := callMCPTool(t, env.srv.URL, pat, "gate.request_approval", map[string]any{
+	_, rpcBadG3Oracle, rawBadG3Oracle := httpharness.DoMCP(t, env.Srv.URL, pat, "gate.request_approval", map[string]any{
 		"bu_id":                    "bu-alpha",
 		"target_gate":              "Gate3",
 		"target_aggregate_type":    "task_run",
@@ -1289,11 +1274,11 @@ func TestP4_R4B1_TCABindingOracleSurfaceAndGate2Verification(t *testing.T) {
 			"oracle_surface":              oracleB,
 		},
 	})
-	if rpcBadG3Oracle.Result == nil || !rpcBadG3Oracle.Result.IsError || !strings.Contains(mcpErrorText(rpcBadG3Oracle), "TCA_ORACLE_SURFACE_MISMATCH") {
+	if rpcBadG3Oracle.Result == nil || !rpcBadG3Oracle.Result.IsError || !strings.Contains(httpharness.MCPErrorText(rpcBadG3Oracle), "TCA_ORACLE_SURFACE_MISMATCH") {
 		t.Fatalf("mismatched bindings.oracle_surface must fail with TCA_ORACLE_SURFACE_MISMATCH: %s", string(rawBadG3Oracle))
 	}
 
-	_, rpcMissingG3Oracle, rawMissingG3Oracle := callMCPTool(t, env.srv.URL, pat, "gate.request_approval", map[string]any{
+	_, rpcMissingG3Oracle, rawMissingG3Oracle := httpharness.DoMCP(t, env.Srv.URL, pat, "gate.request_approval", map[string]any{
 		"bu_id":                    "bu-alpha",
 		"target_gate":              "Gate3",
 		"target_aggregate_type":    "task_run",
@@ -1309,27 +1294,27 @@ func TestP4_R4B1_TCABindingOracleSurfaceAndGate2Verification(t *testing.T) {
 			"review_section":              "sha256:r4b1-rev",
 		},
 	})
-	if rpcMissingG3Oracle.Result == nil || !rpcMissingG3Oracle.Result.IsError || !strings.Contains(mcpErrorText(rpcMissingG3Oracle), "TCA_ORACLE_SURFACE_MISMATCH") {
+	if rpcMissingG3Oracle.Result == nil || !rpcMissingG3Oracle.Result.IsError || !strings.Contains(httpharness.MCPErrorText(rpcMissingG3Oracle), "TCA_ORACLE_SURFACE_MISMATCH") {
 		t.Fatalf("omitted bindings.oracle_surface must fail with TCA_ORACLE_SURFACE_MISMATCH: %s", string(rawMissingG3Oracle))
 	}
-	if countEvents(t, env.pool) != beforeEv || countGates() != beforeGates {
-		t.Fatalf("rejected Gate3 oracle requests mutated DB: events %d->%d gates %d->%d", beforeEv, countEvents(t, env.pool), beforeGates, countGates())
+	if env.CountEvents(t) != beforeEv || countGates() != beforeGates {
+		t.Fatalf("rejected Gate3 oracle requests mutated DB: events %d->%d gates %d->%d", beforeEv, env.CountEvents(t), beforeGates, countGates())
 	}
 
 	// 4. Setup Node2 + Gate2 (gd-gate2-real) + TaskRun bound to gd-gate2-real, but TCA bound to gd-gate2-other (same oracleA) -> TCA_GATE2_BINDING_MISMATCH
-	spec2 := env.seedNode(t, "bu-alpha", "grp-alpha-core", "spec", "R4B1-SPEC-2", "Gate2 binding mismatch check", "usr-alpha-builder", identity.RoleBuilder)
-	spec2 = env.activateNodeViaGate(t, "bu-alpha", spec2.NodeID, spec2.AggregateVersion, gate.Gate1, map[string]string{
+	spec2 := env.SeedNode(t, "bu-alpha", "grp-alpha-core", "spec", "R4B1-SPEC-2", "Gate2 binding mismatch check", "usr-alpha-builder", identity.RoleBuilder)
+	spec2 = env.ActivateNodeViaGate(t, "bu-alpha", spec2.NodeID, spec2.AggregateVersion, gate.Gate1, map[string]string{
 		"spec_manifest": "sha256:r4b1-2",
 		"base_commit":   strings.Repeat("2", 40),
 	}, "usr-alpha-builder", "usr-alpha-builder-2", identity.RoleBuilder)
-	g2Real := env.openAndApproveGate(t, "bu-alpha", gate.Gate2, spec2.NodeID, spec2.AggregateVersion, map[string]string{
+	g2Real := env.OpenAndApproveGate(t, "bu-alpha", gate.Gate2, spec2.NodeID, spec2.AggregateVersion, map[string]string{
 		"spec_manifest":       "sha256:r4b1-2",
 		"plan":                "plan-r4b1-2",
 		"base_commit":         strings.Repeat("2", 40),
 		"risk_policy":         "high",
 		"permission_manifest": "mcp",
 	}, "usr-alpha-builder", []identity.Role{identity.RoleBuilder}, "usr-alpha-builder-2", identity.RoleBuilder)
-	env.openAndApproveGate(t, "bu-alpha", gate.GateTCA, spec2.NodeID, spec2.AggregateVersion, map[string]string{
+	env.OpenAndApproveGate(t, "bu-alpha", gate.GateTCA, spec2.NodeID, spec2.AggregateVersion, map[string]string{
 		"gate2_approval":   "gd-gate2-other",
 		"base_commit":      strings.Repeat("2", 40),
 		"oracle_surface":   oracleA,
@@ -1338,7 +1323,7 @@ func TestP4_R4B1_TCABindingOracleSurfaceAndGate2Verification(t *testing.T) {
 		"mutation":         "sha256:" + strings.Repeat("e", 64),
 	}, "usr-alpha-builder", []identity.Role{identity.RoleBuilder}, "usr-alpha-builder-2", identity.RoleBuilder)
 
-	stStart2, rpcStart2, rawStart2 := callMCPTool(t, env.srv.URL, pat, "goal.start", map[string]any{
+	stStart2, rpcStart2, rawStart2 := httpharness.DoMCP(t, env.Srv.URL, pat, "goal.start", map[string]any{
 		"bu_id":           "bu-alpha",
 		"plan_link":       string(spec2.NodeID),
 		"owner_user_id":   "usr-alpha-builder",
@@ -1354,10 +1339,10 @@ func TestP4_R4B1_TCABindingOracleSurfaceAndGate2Verification(t *testing.T) {
 		t.Fatalf("tr2.Gate2DecisionID = %q, want %q", tr2.Gate2DecisionID, g2Real.GateDecisionID)
 	}
 
-	beforeG2MismatchEv := countEvents(t, env.pool)
+	beforeG2MismatchEv := env.CountEvents(t)
 	beforeG2MismatchGates := countGates()
 
-	_, rpcG2MisEv, rawG2MisEv := callMCPTool(t, env.srv.URL, pat, "taskrun.submit_evidence", map[string]any{
+	_, rpcG2MisEv, rawG2MisEv := httpharness.DoMCP(t, env.Srv.URL, pat, "taskrun.submit_evidence", map[string]any{
 		"bu_id":                 "bu-alpha",
 		"taskrun_id":            tr2.TaskRunID,
 		"owner_user_id":         "usr-alpha-builder",
@@ -1367,11 +1352,11 @@ func TestP4_R4B1_TCABindingOracleSurfaceAndGate2Verification(t *testing.T) {
 		"pr_ref":                "PR-R4B1-G2MIS",
 		"oracle_surface_digest": oracleA,
 	})
-	if rpcG2MisEv.Result == nil || !rpcG2MisEv.Result.IsError || !strings.Contains(mcpErrorText(rpcG2MisEv), "TCA_GATE2_BINDING_MISMATCH") {
+	if rpcG2MisEv.Result == nil || !rpcG2MisEv.Result.IsError || !strings.Contains(httpharness.MCPErrorText(rpcG2MisEv), "TCA_GATE2_BINDING_MISMATCH") {
 		t.Fatalf("submit_evidence with mismatched TCA gate2_approval must fail with TCA_GATE2_BINDING_MISMATCH: %s", string(rawG2MisEv))
 	}
 
-	_, rpcG2MisG3, rawG2MisG3 := callMCPTool(t, env.srv.URL, pat, "gate.request_approval", map[string]any{
+	_, rpcG2MisG3, rawG2MisG3 := httpharness.DoMCP(t, env.Srv.URL, pat, "gate.request_approval", map[string]any{
 		"bu_id":                    "bu-alpha",
 		"target_gate":              "Gate3",
 		"target_aggregate_type":    "task_run",
@@ -1388,15 +1373,15 @@ func TestP4_R4B1_TCABindingOracleSurfaceAndGate2Verification(t *testing.T) {
 			"oracle_surface":              oracleA,
 		},
 	})
-	if rpcG2MisG3.Result == nil || !rpcG2MisG3.Result.IsError || !strings.Contains(mcpErrorText(rpcG2MisG3), "TCA_GATE2_BINDING_MISMATCH") {
+	if rpcG2MisG3.Result == nil || !rpcG2MisG3.Result.IsError || !strings.Contains(httpharness.MCPErrorText(rpcG2MisG3), "TCA_GATE2_BINDING_MISMATCH") {
 		t.Fatalf("gate.request_approval with mismatched TCA gate2_approval must fail with TCA_GATE2_BINDING_MISMATCH: %s", string(rawG2MisG3))
 	}
-	if countEvents(t, env.pool) != beforeG2MismatchEv || countGates() != beforeG2MismatchGates {
-		t.Fatalf("rejected Gate2-mismatch requests mutated DB: events %d->%d gates %d->%d", beforeG2MismatchEv, countEvents(t, env.pool), beforeG2MismatchGates, countGates())
+	if env.CountEvents(t) != beforeG2MismatchEv || countGates() != beforeG2MismatchGates {
+		t.Fatalf("rejected Gate2-mismatch requests mutated DB: events %d->%d gates %d->%d", beforeG2MismatchEv, env.CountEvents(t), beforeG2MismatchGates, countGates())
 	}
 
 	// 5. Back to valid spec1 + tr1 (matching oracleA & g2One.GateDecisionID) -> both submit_evidence and gate.request_approval succeed and open Gate3 pending
-	stOK, rpcOK, rawOK := callMCPTool(t, env.srv.URL, pat, "taskrun.submit_evidence", map[string]any{
+	stOK, rpcOK, rawOK := httpharness.DoMCP(t, env.Srv.URL, pat, "taskrun.submit_evidence", map[string]any{
 		"bu_id":                 "bu-alpha",
 		"taskrun_id":            tr1.TaskRunID,
 		"owner_user_id":         "usr-alpha-builder",
@@ -1416,9 +1401,9 @@ func TestP4_R4B1_TCABindingOracleSurfaceAndGate2Verification(t *testing.T) {
 	}
 
 	// Mismatched tca_approval binding must be rejected with BINDING_TARGET_MISMATCH before clean Gate3 request
-	beforeBadTCAIDEv := countEvents(t, env.pool)
+	beforeBadTCAIDEv := env.CountEvents(t)
 	beforeBadTCAIDGates := countGates()
-	_, rpcBadTCAID, rawBadTCAID := callMCPTool(t, env.srv.URL, pat, "gate.request_approval", map[string]any{
+	_, rpcBadTCAID, rawBadTCAID := httpharness.DoMCP(t, env.Srv.URL, pat, "gate.request_approval", map[string]any{
 		"bu_id":                    "bu-alpha",
 		"target_gate":              "Gate3",
 		"target_aggregate_type":    "task_run",
@@ -1436,14 +1421,14 @@ func TestP4_R4B1_TCABindingOracleSurfaceAndGate2Verification(t *testing.T) {
 			"tca_approval":                "gd-tca-other",
 		},
 	})
-	if rpcBadTCAID.Result == nil || !rpcBadTCAID.Result.IsError || !strings.Contains(mcpErrorText(rpcBadTCAID), "BINDING_TARGET_MISMATCH") {
+	if rpcBadTCAID.Result == nil || !rpcBadTCAID.Result.IsError || !strings.Contains(httpharness.MCPErrorText(rpcBadTCAID), "BINDING_TARGET_MISMATCH") {
 		t.Fatalf("mismatched tca_approval must fail with BINDING_TARGET_MISMATCH: %s", string(rawBadTCAID))
 	}
-	if countEvents(t, env.pool) != beforeBadTCAIDEv || countGates() != beforeBadTCAIDGates {
-		t.Fatalf("rejected tca_approval mutated DB: events %d->%d gates %d->%d", beforeBadTCAIDEv, countEvents(t, env.pool), beforeBadTCAIDGates, countGates())
+	if env.CountEvents(t) != beforeBadTCAIDEv || countGates() != beforeBadTCAIDGates {
+		t.Fatalf("rejected tca_approval mutated DB: events %d->%d gates %d->%d", beforeBadTCAIDEv, env.CountEvents(t), beforeBadTCAIDGates, countGates())
 	}
 
-	stG3OK, rpcG3OK, rawG3OK := callMCPTool(t, env.srv.URL, pat, "gate.request_approval", map[string]any{
+	stG3OK, rpcG3OK, rawG3OK := httpharness.DoMCP(t, env.Srv.URL, pat, "gate.request_approval", map[string]any{
 		"bu_id":                    "bu-alpha",
 		"target_gate":              "Gate3",
 		"target_aggregate_type":    "task_run",
@@ -1472,14 +1457,14 @@ func TestP4_R4B1_TCABindingOracleSurfaceAndGate2Verification(t *testing.T) {
 }
 
 func TestP4_R5B1_SpecProposeRejectsStaleAndNonActivePromise(t *testing.T) {
-	env := setupP4Harness(t)
+	env := httpharness.SetupAgentMCPServer(t)
 	ctx := context.Background()
-	builderActor := mustActor(t, "usr-alpha-builder", identity.RoleBuilder)
+	builderActor := httpharness.MustActor(t, "usr-alpha-builder", identity.RoleBuilder)
 
 	// 1. Create an upstream node and an Active promise that depends_on it, then revise upstream to make promise Stale.
-	upstream := env.seedNode(t, "bu-alpha", "grp-alpha-core", "strategy", "R5B1-UPSTREAM", "Upstream strategy", "usr-alpha-builder", identity.RoleBuilder)
-	stalePromise := env.seedNode(t, "bu-alpha", "grp-alpha-core", "promise", "R5B1-STALE-PROMISE", "Promise to become stale", "usr-alpha-builder", identity.RoleBuilder)
-	if _, err := env.decSvc.CreateImpactEdge(ctx, appdecision.CreateImpactEdgeCommand{
+	upstream := env.SeedNode(t, "bu-alpha", "grp-alpha-core", "strategy", "R5B1-UPSTREAM", "Upstream strategy", "usr-alpha-builder", identity.RoleBuilder)
+	stalePromise := env.SeedNode(t, "bu-alpha", "grp-alpha-core", "promise", "R5B1-STALE-PROMISE", "Promise to become stale", "usr-alpha-builder", identity.RoleBuilder)
+	if _, err := env.DecSvc.CreateImpactEdge(ctx, appdecision.CreateImpactEdgeCommand{
 		BUID:            "bu-alpha",
 		ExpectedVersion: 0,
 		SourceNodeID:    stalePromise.NodeID,
@@ -1489,14 +1474,14 @@ func TestP4_R5B1_SpecProposeRejectsStaleAndNonActivePromise(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("create depends_on edge for stale promise: %v", err)
 	}
-	stalePromise = env.activateNodeViaGate(t, "bu-alpha", stalePromise.NodeID, stalePromise.AggregateVersion, gate.GatePromiseChange, map[string]string{
+	stalePromise = env.ActivateNodeViaGate(t, "bu-alpha", stalePromise.NodeID, stalePromise.AggregateVersion, gate.GatePromiseChange, map[string]string{
 		"promise_version_digest": "sha256:r5b1-stale-v1",
 		"impact_graph_digest":    "sha256:r5b1-graph-v1",
 		"why_context_snapshot":   "sha256:r5b1-why-v1",
 	}, "usr-alpha-builder", "usr-uria-owner", identity.RoleBUOwner)
 
 	upRev := "Upstream strategy changed"
-	if _, err := env.decSvc.ReviseNode(ctx, appdecision.ReviseNodeCommand{
+	if _, err := env.DecSvc.ReviseNode(ctx, appdecision.ReviseNodeCommand{
 		BUID:            "bu-alpha",
 		NodeID:          upstream.NodeID,
 		ExpectedVersion: upstream.AggregateVersion,
@@ -1505,19 +1490,19 @@ func TestP4_R5B1_SpecProposeRejectsStaleAndNonActivePromise(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("revise upstream: %v", err)
 	}
-	staleCheck, err := env.decSvc.GetNode(ctx, "bu-alpha", stalePromise.NodeID)
+	staleCheck, err := env.DecSvc.GetNode(ctx, "bu-alpha", stalePromise.NodeID)
 	if err != nil || staleCheck.LifecycleState != decision.StateStale {
 		t.Fatalf("expected Stale promise, got state=%s err=%v", staleCheck.LifecycleState, err)
 	}
 
 	// 2. Create a Proposed (unconfirmed) promise.
-	proposedPromise := env.seedNode(t, "bu-alpha", "grp-alpha-core", "promise", "R5B1-PROPOSED-PROMISE", "Unconfirmed promise", "usr-alpha-builder", identity.RoleBuilder)
+	proposedPromise := env.SeedNode(t, "bu-alpha", "grp-alpha-core", "promise", "R5B1-PROPOSED-PROMISE", "Unconfirmed promise", "usr-alpha-builder", identity.RoleBuilder)
 	if proposedPromise.LifecycleState != decision.StateProposed {
 		t.Fatalf("expected Proposed promise, got %s", proposedPromise.LifecycleState)
 	}
 
-	builderJWT := env.loginAs(t, "dev.builder@example.com", "sub-alpha-builder", "Alex")
-	pat := env.mintPAT(t, builderJWT, "r5b1-pat", []string{"mcp:read", "mcp:write"})
+	builderJWT := env.LoginAs(t, "dev.builder@example.com", "sub-alpha-builder", "Alex")
+	pat := env.MintPAT(t, builderJWT, "r5b1-pat", []string{"mcp:read", "mcp:write"})
 
 	countTables := func() (events, nodes, edges, gates int64) {
 		t.Helper()
@@ -1530,7 +1515,7 @@ func TestP4_R5B1_SpecProposeRejectsStaleAndNonActivePromise(t *testing.T) {
 			{`SELECT COUNT(*) FROM impact_edges_projection`, &edges},
 			{`SELECT COUNT(*) FROM gate_decisions_projection`, &gates},
 		} {
-			if err := env.pool.QueryRow(ctx, q.sql).Scan(q.dst); err != nil {
+			if err := env.Pool.QueryRow(ctx, q.sql).Scan(q.dst); err != nil {
 				t.Fatalf("count query %s: %v", q.sql, err)
 			}
 		}
@@ -1555,12 +1540,12 @@ func TestP4_R5B1_SpecProposeRejectsStaleAndNonActivePromise(t *testing.T) {
 
 	// Case A: Stale promise -> rejected with TARGET_PROMISE_STALE, 0 rows added to all 4 tables
 	e0, n0, ed0, g0 := countTables()
-	stStale, rpcStale, rawStale := callMCPTool(t, env.srv.URL, pat, "spec.propose", specArgs(stalePromise.NodeID, "SPEC-ON-STALE"))
+	stStale, rpcStale, rawStale := httpharness.DoMCP(t, env.Srv.URL, pat, "spec.propose", specArgs(stalePromise.NodeID, "SPEC-ON-STALE"))
 	if stStale != http.StatusOK || rpcStale.Result == nil || !rpcStale.Result.IsError {
 		t.Fatalf("spec.propose on Stale promise must return tool error: st=%d body=%s", stStale, string(rawStale))
 	}
-	if !strings.Contains(mcpErrorText(rpcStale), "TARGET_PROMISE_STALE") {
-		t.Fatalf("spec.propose on Stale promise error = %q, want TARGET_PROMISE_STALE", mcpErrorText(rpcStale))
+	if !strings.Contains(httpharness.MCPErrorText(rpcStale), "TARGET_PROMISE_STALE") {
+		t.Fatalf("spec.propose on Stale promise error = %q, want TARGET_PROMISE_STALE", httpharness.MCPErrorText(rpcStale))
 	}
 	e1, n1, ed1, g1 := countTables()
 	if e1 != e0 || n1 != n0 || ed1 != ed0 || g1 != g0 {
@@ -1568,12 +1553,12 @@ func TestP4_R5B1_SpecProposeRejectsStaleAndNonActivePromise(t *testing.T) {
 	}
 
 	// Case B: Proposed promise -> rejected with TARGET_PROMISE_NOT_ACTIVE, 0 rows added to all 4 tables
-	stProp, rpcProp, rawProp := callMCPTool(t, env.srv.URL, pat, "spec.propose", specArgs(proposedPromise.NodeID, "SPEC-ON-PROPOSED"))
+	stProp, rpcProp, rawProp := httpharness.DoMCP(t, env.Srv.URL, pat, "spec.propose", specArgs(proposedPromise.NodeID, "SPEC-ON-PROPOSED"))
 	if stProp != http.StatusOK || rpcProp.Result == nil || !rpcProp.Result.IsError {
 		t.Fatalf("spec.propose on Proposed promise must return tool error: st=%d body=%s", stProp, string(rawProp))
 	}
-	if !strings.Contains(mcpErrorText(rpcProp), "TARGET_PROMISE_NOT_ACTIVE") {
-		t.Fatalf("spec.propose on Proposed promise error = %q, want TARGET_PROMISE_NOT_ACTIVE", mcpErrorText(rpcProp))
+	if !strings.Contains(httpharness.MCPErrorText(rpcProp), "TARGET_PROMISE_NOT_ACTIVE") {
+		t.Fatalf("spec.propose on Proposed promise error = %q, want TARGET_PROMISE_NOT_ACTIVE", httpharness.MCPErrorText(rpcProp))
 	}
 	e2, n2, ed2, g2 := countTables()
 	if e2 != e0 || n2 != n0 || ed2 != ed0 || g2 != g0 {
@@ -1581,7 +1566,7 @@ func TestP4_R5B1_SpecProposeRejectsStaleAndNonActivePromise(t *testing.T) {
 	}
 
 	// Case C: Confirm same promise to Active -> spec.propose succeeds and creates Proposed spec + Gate1 pending
-	activePromise := env.activateNodeViaGate(t, "bu-alpha", proposedPromise.NodeID, proposedPromise.AggregateVersion, gate.GatePromiseChange, map[string]string{
+	activePromise := env.ActivateNodeViaGate(t, "bu-alpha", proposedPromise.NodeID, proposedPromise.AggregateVersion, gate.GatePromiseChange, map[string]string{
 		"promise_version_digest": "sha256:r5b1-prop-v1",
 		"impact_graph_digest":    "sha256:r5b1-prop-graph",
 		"why_context_snapshot":   "sha256:r5b1-prop-why",
@@ -1590,7 +1575,7 @@ func TestP4_R5B1_SpecProposeRejectsStaleAndNonActivePromise(t *testing.T) {
 		t.Fatalf("expected Active promise, got %s", activePromise.LifecycleState)
 	}
 
-	stOK, rpcOK, rawOK := callMCPTool(t, env.srv.URL, pat, "spec.propose", specArgs(activePromise.NodeID, "SPEC-ON-ACTIVE"))
+	stOK, rpcOK, rawOK := httpharness.DoMCP(t, env.Srv.URL, pat, "spec.propose", specArgs(activePromise.NodeID, "SPEC-ON-ACTIVE"))
 	if stOK != http.StatusOK || rpcOK.Result == nil || rpcOK.Result.IsError {
 		t.Fatalf("spec.propose on Active promise failed: st=%d body=%s", stOK, string(rawOK))
 	}
@@ -1604,14 +1589,14 @@ func TestP4_R5B1_SpecProposeRejectsStaleAndNonActivePromise(t *testing.T) {
 }
 
 func TestP4_R5S2_HTTPHandoffEnforcesPATReadScope(t *testing.T) {
-	env := setupP4Harness(t)
+	env := httpharness.SetupAgentMCPServer(t)
 
-	promiseNode := env.seedActivePromise(t, "bu-alpha", "grp-alpha-core", "R5S2-HTTP-SCOPE-PROMISE", "HTTP PAT scope check")
-	builderJWT := env.loginAs(t, "dev.builder@example.com", "sub-alpha-builder", "Alex")
+	promiseNode := env.SeedActivePromise(t, "bu-alpha", "grp-alpha-core", "R5S2-HTTP-SCOPE-PROMISE", "HTTP PAT scope check")
+	builderJWT := env.LoginAs(t, "dev.builder@example.com", "sub-alpha-builder", "Alex")
 
-	emptyPAT := env.mintPAT(t, builderJWT, "r5s2-empty", []string{})
-	writeOnlyPAT := env.mintPAT(t, builderJWT, "r5s2-write", []string{"mcp:write"})
-	readPAT := env.mintPAT(t, builderJWT, "r5s2-read", []string{"mcp:read"})
+	emptyPAT := env.MintPAT(t, builderJWT, "r5s2-empty", []string{})
+	writeOnlyPAT := env.MintPAT(t, builderJWT, "r5s2-write", []string{"mcp:write"})
+	readPAT := env.MintPAT(t, builderJWT, "r5s2-read", []string{"mcp:read"})
 
 	endpoints := []string{
 		fmt.Sprintf("/api/v1/business-units/bu-alpha/decision-nodes/%s/handoff", promiseNode.NodeID),
@@ -1628,7 +1613,7 @@ func TestP4_R5S2_HTTPHandoffEnforcesPATReadScope(t *testing.T) {
 		{"write-only-pat", writeOnlyPAT},
 	} {
 		for _, ep := range endpoints {
-			st, hdr, body := doBearerJSON(t, http.MethodGet, env.srv.URL+ep, tc.token, nil, nil)
+			st, hdr, body := httpharness.DoBearerJSON(t, http.MethodGet, env.Srv.URL+ep, tc.token, nil, nil)
 			if st != http.StatusForbidden {
 				t.Fatalf("%s GET %s status = %d, want 403, body=%s", tc.name, ep, st, string(body))
 			}
@@ -1647,7 +1632,7 @@ func TestP4_R5S2_HTTPHandoffEnforcesPATReadScope(t *testing.T) {
 		{"human-jwt", builderJWT},
 	} {
 		for _, ep := range endpoints {
-			st, _, body := doBearerJSON(t, http.MethodGet, env.srv.URL+ep, tc.token, nil, nil)
+			st, _, body := httpharness.DoBearerJSON(t, http.MethodGet, env.Srv.URL+ep, tc.token, nil, nil)
 			if st != http.StatusOK {
 				t.Fatalf("%s GET %s status = %d, want 200, body=%s", tc.name, ep, st, string(body))
 			}

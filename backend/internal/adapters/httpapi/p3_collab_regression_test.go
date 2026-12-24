@@ -11,9 +11,9 @@ import (
 	"testing"
 
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/llm"
-	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/postgres"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/identity"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/testutil"
+	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/testutil/httpharness"
 )
 
 func TestP3CollabHTTP_AuthValidationAndProvidersEndpoint(t *testing.T) {
@@ -22,22 +22,22 @@ func TestP3CollabHTTP_AuthValidationAndProvidersEndpoint(t *testing.T) {
 		t.Fatalf("register mock: %v", err)
 	}
 	h := setupP3Harness(t, reg, "mock", "mock-collab-v1")
-	h.seedNode(t, "bu-alpha", "grp-alpha-core", "promise", "ALPHA-SLA-PROMISE-999", "Alpha SLA", "99.95%")
+	h.seedCollabNode(t, "bu-alpha", "grp-alpha-core", "promise", "ALPHA-SLA-PROMISE-999", "Alpha SLA", "99.95%")
 
 	// Unauthenticated ask and providers -> 401
-	stUnauthAsk, _, _ := doBearerJSON(t, http.MethodPost, h.srv.URL+"/api/v1/collab/ask", "", nil, map[string]any{"question": "hi"})
+	stUnauthAsk, _, _ := httpharness.DoBearerJSON(t, http.MethodPost, h.Srv.URL+"/api/v1/collab/ask", "", nil, map[string]any{"question": "hi"})
 	if stUnauthAsk != http.StatusUnauthorized {
 		t.Fatalf("unauth ask status = %d, want 401", stUnauthAsk)
 	}
-	stUnauthProv, _, _ := doBearerJSON(t, http.MethodGet, h.srv.URL+"/api/v1/collab/providers", "", nil, nil)
+	stUnauthProv, _, _ := httpharness.DoBearerJSON(t, http.MethodGet, h.Srv.URL+"/api/v1/collab/providers", "", nil, nil)
 	if stUnauthProv != http.StatusUnauthorized {
 		t.Fatalf("unauth providers status = %d, want 401", stUnauthProv)
 	}
 
-	alphaTok := h.loginAs(t, "dev.builder@example.com", "sub-alpha-reg", "Alex")
+	alphaTok := h.LoginAs(t, "dev.builder@example.com", "sub-alpha-reg", "Alex")
 
 	// GET /api/v1/collab/providers
-	stProv, _, provBody := doBearerJSON(t, http.MethodGet, h.srv.URL+"/api/v1/collab/providers", alphaTok, nil, nil)
+	stProv, _, provBody := httpharness.DoBearerJSON(t, http.MethodGet, h.Srv.URL+"/api/v1/collab/providers", alphaTok, nil, nil)
 	if stProv != http.StatusOK {
 		t.Fatalf("providers status = %d, want 200, body=%s", stProv, string(provBody))
 	}
@@ -62,7 +62,7 @@ func TestP3CollabHTTP_AuthValidationAndProvidersEndpoint(t *testing.T) {
 	}
 
 	// Empty question -> 422 RuleViolation
-	stEmpty, hdrEmpty, _ := doBearerJSON(t, http.MethodPost, h.srv.URL+"/api/v1/collab/ask", alphaTok, nil, map[string]any{"question": "   "})
+	stEmpty, hdrEmpty, _ := httpharness.DoBearerJSON(t, http.MethodPost, h.Srv.URL+"/api/v1/collab/ask", alphaTok, nil, map[string]any{"question": "   "})
 	if stEmpty != http.StatusUnprocessableEntity {
 		t.Fatalf("empty question status = %d, want 422", stEmpty)
 	}
@@ -71,7 +71,7 @@ func TestP3CollabHTTP_AuthValidationAndProvidersEndpoint(t *testing.T) {
 	}
 
 	// Question > 4000 runes -> 422 RuleViolation
-	stLong, _, _ := doBearerJSON(t, http.MethodPost, h.srv.URL+"/api/v1/collab/ask", alphaTok, nil, map[string]any{
+	stLong, _, _ := httpharness.DoBearerJSON(t, http.MethodPost, h.Srv.URL+"/api/v1/collab/ask", alphaTok, nil, map[string]any{
 		"question": strings.Repeat("字", 4001),
 	})
 	if stLong != http.StatusUnprocessableEntity {
@@ -79,7 +79,7 @@ func TestP3CollabHTTP_AuthValidationAndProvidersEndpoint(t *testing.T) {
 	}
 
 	// Strict JSON rejects unknown field -> 400
-	stUnknown, _, _ := doBearerJSON(t, http.MethodPost, h.srv.URL+"/api/v1/collab/ask", alphaTok, nil, map[string]any{
+	stUnknown, _, _ := httpharness.DoBearerJSON(t, http.MethodPost, h.Srv.URL+"/api/v1/collab/ask", alphaTok, nil, map[string]any{
 		"question":      "hi",
 		"unknown_field": true,
 	})
@@ -88,7 +88,7 @@ func TestP3CollabHTTP_AuthValidationAndProvidersEndpoint(t *testing.T) {
 	}
 
 	// Negative max_chunks -> 400
-	stNeg, _, _ := doBearerJSON(t, http.MethodPost, h.srv.URL+"/api/v1/collab/ask", alphaTok, nil, map[string]any{
+	stNeg, _, _ := httpharness.DoBearerJSON(t, http.MethodPost, h.Srv.URL+"/api/v1/collab/ask", alphaTok, nil, map[string]any{
 		"question":   "hi",
 		"max_chunks": -5,
 	})
@@ -105,8 +105,8 @@ func TestP3CollabHTTP_ForbidsUpstream307And308Redirects(t *testing.T) {
 		t.Fatalf("register mock: %v", err)
 	}
 	h := setupP3Harness(t, reg, "mock", "mock-collab-v1")
-	h.seedNode(t, "bu-alpha", "grp-alpha-core", "promise", "ALPHA-CONFIDENTIAL-REDIRECT-GUARD", "Alpha confidential SLA", "嚴禁外洩至未設定主機")
-	alphaTok := h.loginAs(t, "dev.builder@example.com", "sub-alpha-redirect", "Alex")
+	h.seedCollabNode(t, "bu-alpha", "grp-alpha-core", "promise", "ALPHA-CONFIDENTIAL-REDIRECT-GUARD", "Alpha confidential SLA", "嚴禁外洩至未設定主機")
+	alphaTok := h.LoginAs(t, "dev.builder@example.com", "sub-alpha-redirect", "Alex")
 
 	for _, statusCode := range []int{http.StatusTemporaryRedirect, http.StatusPermanentRedirect} {
 		statusCode := statusCode
@@ -136,7 +136,7 @@ func TestP3CollabHTTP_ForbidsUpstream307And308Redirects(t *testing.T) {
 			}))
 			t.Cleanup(redirectSrv.Close)
 
-			h.srv.Config.Handler = mountCollabWithEnv(t, h, map[string]string{
+			h.Srv.Config.Handler = h.MountCollabWithEnv(t, map[string]string{
 				"LLM_PROVIDER":        "openai_compatible",
 				"LLM_BASE_URL":        redirectSrv.URL + "/v1",
 				"LLM_MODEL":           "qwen2.5-coder:32b",
@@ -144,7 +144,7 @@ func TestP3CollabHTTP_ForbidsUpstream307And308Redirects(t *testing.T) {
 				"LLM_TIMEOUT_SECONDS": "5",
 			})
 
-			st, hdr, body := doBearerJSON(t, http.MethodPost, h.srv.URL+"/api/v1/collab/ask", alphaTok, nil, map[string]any{
+			st, hdr, body := httpharness.DoBearerJSON(t, http.MethodPost, h.Srv.URL+"/api/v1/collab/ask", alphaTok, nil, map[string]any{
 				"question": "請摘要 ALPHA-CONFIDENTIAL-REDIRECT-GUARD",
 			})
 			if st != http.StatusServiceUnavailable {
@@ -171,10 +171,10 @@ func TestP3CollabHTTP_WhitespacePaddedDirectoryGrantsDoNotEscalatePrivileges(t *
 	}
 	h := setupP3Harness(t, reg, "spy", "spy-v1")
 
-	alphaNodeID := h.seedNode(t, "bu-alpha", "grp-alpha-core", "promise", "ALPHA-EXACT-GRANT-101", "Alpha exact grant node", "僅授權精確 bu-alpha")
-	_ = h.seedNode(t, "bu-beta", "grp-beta-core", "promise", "BETA-PADDED-SECRET-777", "Beta confidential roadmap", "嚴禁外洩至空白填充識別碼")
+	alphaNodeID := h.seedCollabNode(t, "bu-alpha", "grp-alpha-core", "promise", "ALPHA-EXACT-GRANT-101", "Alpha exact grant node", "僅授權精確 bu-alpha")
+	_ = h.seedCollabNode(t, "bu-beta", "grp-beta-core", "promise", "BETA-PADDED-SECRET-777", "Beta confidential roadmap", "嚴禁外洩至空白填充識別碼")
 
-	authStore := postgres.NewAuthStore(h.pool)
+	authStore := h.AuthStore
 	ctx := context.Background()
 
 	// 1. Directory user with whitespace-padded BU only: bu_ids=[" bu-beta "], groups=["grp-beta-core"] -> 403, Spy receives 0 calls
@@ -188,9 +188,9 @@ func TestP3CollabHTTP_WhitespacePaddedDirectoryGrantsDoNotEscalatePrivileges(t *
 	}); err != nil {
 		t.Fatalf("upsert padded bu user: %v", err)
 	}
-	paddedBUTok := h.loginAs(t, "padded.bu@example.com", "sub-padded-bu", "Padded BU User")
+	paddedBUTok := h.LoginAs(t, "padded.bu@example.com", "sub-padded-bu", "Padded BU User")
 
-	stPaddedBU, hdrPaddedBU, bodyPaddedBU := doBearerJSON(t, http.MethodPost, h.srv.URL+"/api/v1/collab/ask", paddedBUTok, nil, map[string]any{
+	stPaddedBU, hdrPaddedBU, bodyPaddedBU := httpharness.DoBearerJSON(t, http.MethodPost, h.Srv.URL+"/api/v1/collab/ask", paddedBUTok, nil, map[string]any{
 		"question": "請列出 BETA-PADDED-SECRET-777",
 	})
 	if stPaddedBU != http.StatusForbidden {
@@ -214,9 +214,9 @@ func TestP3CollabHTTP_WhitespacePaddedDirectoryGrantsDoNotEscalatePrivileges(t *
 	}); err != nil {
 		t.Fatalf("upsert padded group user: %v", err)
 	}
-	paddedGrpTok := h.loginAs(t, "padded.grp@example.com", "sub-padded-grp", "Padded Group User")
+	paddedGrpTok := h.LoginAs(t, "padded.grp@example.com", "sub-padded-grp", "Padded Group User")
 
-	stPaddedGrp, hdrPaddedGrp, bodyPaddedGrp := doBearerJSON(t, http.MethodPost, h.srv.URL+"/api/v1/collab/ask", paddedGrpTok, nil, map[string]any{
+	stPaddedGrp, hdrPaddedGrp, bodyPaddedGrp := httpharness.DoBearerJSON(t, http.MethodPost, h.Srv.URL+"/api/v1/collab/ask", paddedGrpTok, nil, map[string]any{
 		"question": "請列出 BETA-PADDED-SECRET-777",
 	})
 	if stPaddedGrp != http.StatusForbidden {
@@ -241,10 +241,10 @@ func TestP3CollabHTTP_WhitespacePaddedDirectoryGrantsDoNotEscalatePrivileges(t *
 	}); err != nil {
 		t.Fatalf("upsert mixed padded user: %v", err)
 	}
-	mixedTok := h.loginAs(t, "mixed.padded@example.com", "sub-mixed-padded", "Mixed Padded User")
+	mixedTok := h.LoginAs(t, "mixed.padded@example.com", "sub-mixed-padded", "Mixed Padded User")
 
 	// Querying all -> only bu-alpha returned, prompt & answer have ZERO bu-beta strings/secrets
-	stMixedAll, _, bodyMixedAll := doBearerJSON(t, http.MethodPost, h.srv.URL+"/api/v1/collab/ask", mixedTok, nil, map[string]any{
+	stMixedAll, _, bodyMixedAll := httpharness.DoBearerJSON(t, http.MethodPost, h.Srv.URL+"/api/v1/collab/ask", mixedTok, nil, map[string]any{
 		"question": "列出全公司所有專案承諾",
 	})
 	if stMixedAll != http.StatusOK {
@@ -284,7 +284,7 @@ func TestP3CollabHTTP_WhitespacePaddedDirectoryGrantsDoNotEscalatePrivileges(t *
 	// Explicitly requesting bu_ids: ["bu-beta"] or [" bu-beta "] -> 403, Spy receives 0 additional requests
 	for _, reqBUs := range [][]string{{"bu-beta"}, {" bu-beta "}} {
 		beforeCalls := len(spy.Requests())
-		stReqBeta, hdrReqBeta, bodyReqBeta := doBearerJSON(t, http.MethodPost, h.srv.URL+"/api/v1/collab/ask", mixedTok, nil, map[string]any{
+		stReqBeta, hdrReqBeta, bodyReqBeta := httpharness.DoBearerJSON(t, http.MethodPost, h.Srv.URL+"/api/v1/collab/ask", mixedTok, nil, map[string]any{
 			"question": "列出 Beta 機密",
 			"bu_ids":   reqBUs,
 		})

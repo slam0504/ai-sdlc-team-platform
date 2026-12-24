@@ -269,18 +269,6 @@ a:focus-visible {
   border-color: var(--primary-hover);
 }
 
-.btn-danger {
-  background: var(--err-bg);
-  border-color: var(--err-border);
-  color: var(--err);
-}
-
-.btn-ok {
-  background: var(--ok-bg);
-  border-color: var(--ok-border);
-  color: var(--ok);
-}
-
 .btn-sm {
   padding: 5px 10px;
   font-size: 12.5px;
@@ -298,24 +286,6 @@ a:focus-visible {
   color: var(--ink);
 }
 
-.badge-ok {
-  background: var(--ok-bg);
-  border-color: var(--ok-border);
-  color: var(--ok);
-}
-
-.badge-warn {
-  background: var(--warn-bg);
-  border-color: var(--warn-border);
-  color: var(--warn);
-}
-
-.badge-err {
-  background: var(--err-bg);
-  border-color: var(--err-border);
-  color: var(--err);
-}
-
 .alert {
   border-radius: 4px;
   padding: 10px 14px;
@@ -323,22 +293,27 @@ a:focus-visible {
   border: 1px solid var(--border);
 }
 
-.alert-err {
-  background: var(--err-bg);
-  border-color: var(--err-border);
-  color: var(--err);
-}
-
+.btn-ok,
+.badge-ok,
 .alert-ok {
   background: var(--ok-bg);
   border-color: var(--ok-border);
   color: var(--ok);
 }
 
+.badge-warn,
 .alert-warn {
   background: var(--warn-bg);
   border-color: var(--warn-border);
   color: var(--warn);
+}
+
+.btn-danger,
+.badge-err,
+.alert-err {
+  background: var(--err-bg);
+  border-color: var(--err-border);
+  color: var(--err);
 }
 
 .card-list {

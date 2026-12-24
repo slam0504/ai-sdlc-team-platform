@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	pgxdb "github.com/slam0504/go-ddd-adapters/ports/database/pgx"
 	"github.com/slam0504/go-ddd-core/pkg/idgen"
 
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/platform"
@@ -22,7 +23,7 @@ func TestKnowledgeIndex_PrePromptACLAndLikeEscaping(t *testing.T) {
 	pool := testutil.NewTestDB(t)
 	ctx := context.Background()
 
-	txMgr := platform.NewTxManager(pool)
+	txMgr := pgxdb.NewTxManager(pool)
 	es := postgres.NewEventStore(pool)
 	decRepo := postgres.NewDecisionRepository(pool)
 	decSvc := appdecision.NewService(txMgr, es, decRepo, platform.NewULIDGenerator(), idgen.UUIDv4())

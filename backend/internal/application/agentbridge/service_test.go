@@ -14,7 +14,6 @@ import (
 	ddd "github.com/slam0504/go-ddd-core/domain"
 	"github.com/slam0504/go-ddd-core/pkg/errorsx"
 	"github.com/slam0504/go-ddd-core/pkg/idgen"
-	"github.com/slam0504/go-ddd-core/ports/database"
 
 	appagent "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/agentbridge"
 	appdecision "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/decision"
@@ -23,35 +22,9 @@ import (
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/decision"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/gate"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/identity"
-	portsagent "github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/agentbridge"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/auditstore"
-	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/directory"
+	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/testutil"
 )
-
-type memTxManager struct{}
-
-func (memTxManager) WithinTx(ctx context.Context, fn database.TxFunc) error {
-	return fn(ctx)
-}
-
-var _ database.TxManager = memTxManager{}
-
-type memProfileStore struct {
-	profiles map[string]agent.Profile
-}
-
-func (s *memProfileStore) Get(_ context.Context, userID string) (agent.Profile, error) {
-	p, ok := s.profiles[userID]
-	if !ok {
-		return agent.Profile{}, portsagent.ErrNotFound
-	}
-	return p, nil
-}
-
-func (s *memProfileStore) Upsert(_ context.Context, p agent.Profile) error {
-	s.profiles[p.UserID] = p
-	return nil
-}
 
 type stubRenderer struct{}
 
@@ -86,225 +59,11 @@ func (stubRenderer) Render(
 	}, nil
 }
 
-type memEventStore struct {
-	events []auditstore.EventEnvelope
-}
-
-func (s *memEventStore) Append(_ context.Context, in auditstore.AppendInput) (auditstore.EventEnvelope, error) {
-	var maxVer int64
-	for _, ev := range s.events {
-		if ev.AggregateID == in.AggregateID && ev.AggregateVersion > maxVer {
-			maxVer = ev.AggregateVersion
-		}
-	}
-	if maxVer != in.ExpectedVersion {
-		return auditstore.EventEnvelope{}, &auditstore.ConcurrencyConflictError{
-			AggregateID:     in.AggregateID,
-			ExpectedVersion: in.ExpectedVersion,
-			CurrentVersion:  maxVer,
-		}
-	}
-	seq := int64(len(s.events) + 1)
-	env := auditstore.EventEnvelope{
-		EventSeq:         seq,
-		EventID:          in.EventID,
-		BUID:             in.BUID,
-		AggregateType:    in.AggregateType,
-		AggregateID:      in.AggregateID,
-		AggregateVersion: maxVer + 1,
-		EventType:        in.EventType,
-		SchemaVersion:    in.SchemaVersion,
-		OccurredAt:       in.OccurredAt,
-		Actor:            in.Actor,
-		Payload:          in.Payload,
-	}
-	s.events = append(s.events, env)
-	return env, nil
-}
-
-func (s *memEventStore) ListEvents(_ context.Context, buID string, limit int) ([]auditstore.EventEnvelope, error) {
-	var out []auditstore.EventEnvelope
-	for _, ev := range s.events {
-		if buID == "" || ev.BUID == buID {
-			out = append(out, ev)
-		}
-	}
-	if limit > 0 && len(out) > limit {
-		out = out[:limit]
-	}
-	return out, nil
-}
-
-func (s *memEventStore) ListAggregateEvents(_ context.Context, aggType, aggID string) ([]auditstore.EventEnvelope, error) {
-	var out []auditstore.EventEnvelope
-	for _, ev := range s.events {
-		if ev.AggregateType == aggType && ev.AggregateID == aggID {
-			out = append(out, ev)
-		}
-	}
-	return out, nil
-}
-
-func (s *memEventStore) ReadChainHead(context.Context) (auditstore.ChainHead, error) {
-	return auditstore.ChainHead{StreamID: "global", LastEventSeq: int64(len(s.events))}, nil
-}
-
-func (s *memEventStore) VerifyHashChain(context.Context) (auditstore.ChainVerificationResult, error) {
-	return auditstore.ChainVerificationResult{Valid: true, TotalEvents: int64(len(s.events))}, nil
-}
-
-type memIdemStore struct {
-	recs map[auditstore.IdempotencyKey]auditstore.IdempotencyRecord
-}
-
-func (s *memIdemStore) LockScope(context.Context, auditstore.IdempotencyKey) error { return nil }
-func (s *memIdemStore) Get(_ context.Context, key auditstore.IdempotencyKey) (auditstore.IdempotencyRecord, bool, error) {
-	r, ok := s.recs[key]
-	return r, ok, nil
-}
-func (s *memIdemStore) Save(_ context.Context, rec auditstore.IdempotencyRecord) error {
-	s.recs[rec.Scope] = rec
-	return nil
-}
-
-type memDecisionRepo struct {
-	bus   map[string]auditstore.BusinessUnitView
-	nodes map[string]auditstore.DecisionNodeView
-	edges map[decision.EdgeID]decision.ImpactEdge
-}
-
-func (r *memDecisionRepo) UpsertBusinessUnit(_ context.Context, bu auditstore.BusinessUnitView) error {
-	r.bus[bu.BUID] = bu
-	return nil
-}
-
-func (r *memDecisionRepo) ListBusinessUnits(_ context.Context, permitted []string) ([]auditstore.BusinessUnitView, error) {
-	var out []auditstore.BusinessUnitView
-	for _, id := range permitted {
-		if bu, ok := r.bus[id]; ok {
-			out = append(out, bu)
-		}
-	}
-	return out, nil
-}
-
-func (r *memDecisionRepo) GetBusinessUnit(_ context.Context, buID string) (auditstore.BusinessUnitView, error) {
-	bu, ok := r.bus[buID]
-	if !ok {
-		return auditstore.BusinessUnitView{}, auditstore.ErrNotFound
-	}
-	return bu, nil
-}
-
-func (r *memDecisionRepo) UpsertNode(_ context.Context, n auditstore.DecisionNodeView) error {
-	r.nodes[n.BUID+":"+string(n.NodeID)] = n
-	return nil
-}
-
-func (r *memDecisionRepo) GetNode(_ context.Context, buID string, nodeID decision.NodeID) (auditstore.DecisionNodeView, error) {
-	n, ok := r.nodes[buID+":"+string(nodeID)]
-	if !ok {
-		return auditstore.DecisionNodeView{}, auditstore.ErrNotFound
-	}
-	return n, nil
-}
-
-func (r *memDecisionRepo) ListNodes(_ context.Context, buID string) ([]auditstore.DecisionNodeView, error) {
-	var out []auditstore.DecisionNodeView
-	for _, n := range r.nodes {
-		if n.BUID == buID {
-			out = append(out, n)
-		}
-	}
-	return out, nil
-}
-
-func (r *memDecisionRepo) UpsertEdge(_ context.Context, e decision.ImpactEdge, _ int64) error {
-	r.edges[e.ID] = e
-	return nil
-}
-
-func (r *memDecisionRepo) ListEdges(_ context.Context, buID string) ([]decision.ImpactEdge, error) {
-	var out []decision.ImpactEdge
-	for _, e := range r.edges {
-		if e.BUID == buID {
-			out = append(out, e)
-		}
-	}
-	return out, nil
-}
-
-func (r *memDecisionRepo) ListDownstreamEdges(ctx context.Context, buID string, _ decision.NodeID) ([]decision.ImpactEdge, error) {
-	return r.ListEdges(ctx, buID)
-}
-
-type memGateRepo struct {
-	gates  map[gate.GateDecisionID]auditstore.GateDecisionView
-	onLock func(targetType, targetID string)
-}
-
-func (r *memGateRepo) LockTargetForDecision(_ context.Context, targetType, targetID string) error {
-	if r.onLock != nil {
-		r.onLock(targetType, targetID)
-	}
-	return nil
-}
-func (r *memGateRepo) UpsertGate(_ context.Context, gd auditstore.GateDecisionView) error {
-	r.gates[gd.GateDecisionID] = gd
-	return nil
-}
-func (r *memGateRepo) GetGate(_ context.Context, buID string, id gate.GateDecisionID) (auditstore.GateDecisionView, error) {
-	g, ok := r.gates[id]
-	if !ok || g.BUID != buID {
-		return auditstore.GateDecisionView{}, auditstore.ErrNotFound
-	}
-	return g, nil
-}
-func (r *memGateRepo) ListGates(_ context.Context, buID string) ([]auditstore.GateDecisionView, error) {
-	var out []auditstore.GateDecisionView
-	for _, g := range r.gates {
-		if g.BUID == buID {
-			out = append(out, g)
-		}
-	}
-	return out, nil
-}
-func (r *memGateRepo) FindLatestActiveGate(_ context.Context, buID, targetID string, gateID gate.GateID) (auditstore.GateDecisionView, bool, error) {
-	for _, g := range r.gates {
-		if g.BUID == buID && g.TargetAggregateID == targetID && g.GateID == gateID && g.State == gate.StateActive {
-			return g, true, nil
-		}
-	}
-	return auditstore.GateDecisionView{}, false, nil
-}
-func (r *memGateRepo) ListGatesForTarget(_ context.Context, buID, targetID string) ([]auditstore.GateDecisionView, error) {
-	var out []auditstore.GateDecisionView
-	for _, g := range r.gates {
-		if g.BUID == buID && g.TargetAggregateID == targetID {
-			out = append(out, g)
-		}
-	}
-	return out, nil
-}
-
-type memDirStore struct{}
-
-func (memDirStore) LookupByEmail(context.Context, string) (identity.DirectoryUser, error) {
-	return identity.DirectoryUser{}, directory.ErrUserNotFound
-}
-func (memDirStore) LookupByUserID(context.Context, string) (identity.DirectoryUser, error) {
-	return identity.DirectoryUser{}, directory.ErrUserNotFound
-}
-func (memDirStore) ListUsers(context.Context) ([]identity.DirectoryUser, error) { return nil, nil }
-func (memDirStore) UpsertUser(context.Context, identity.DirectoryUser) error    { return nil }
-func (memDirStore) SetDisabled(context.Context, string, bool) (int64, error)    { return 0, nil }
-func (memDirStore) IsRevoked(context.Context, string, int64) (bool, error)      { return false, nil }
-
 type unitHarness struct {
 	svc      *appagent.Service
-	es       *memEventStore
-	decRepo  *memDecisionRepo
-	gateRepo *memGateRepo
+	es       *testutil.MemEventStore
+	decRepo  *testutil.MemDecisionRepo
+	gateRepo *testutil.MemGateRepo
 }
 
 func newUnitHarness() *unitHarness {
@@ -313,17 +72,14 @@ func newUnitHarness() *unitHarness {
 		seq++
 		return fmt.Sprintf("01JABCDEFGHJKMNPQRSTVWXY%02d", seq)
 	})
-	es := &memEventStore{}
-	idem := &memIdemStore{recs: map[auditstore.IdempotencyKey]auditstore.IdempotencyRecord{}}
-	decRepo := &memDecisionRepo{
-		bus: map[string]auditstore.BusinessUnitView{
-			"bu-alpha": {BUID: "bu-alpha", Name: "Alpha", VisibilityGroup: "grp-alpha-core"},
-			"bu-beta":  {BUID: "bu-beta", Name: "Beta", VisibilityGroup: "grp-beta-core"},
-		},
-		nodes: map[string]auditstore.DecisionNodeView{},
-		edges: map[decision.EdgeID]decision.ImpactEdge{},
-	}
-	gateRepo := &memGateRepo{gates: map[gate.GateDecisionID]auditstore.GateDecisionView{}}
+	es := testutil.NewMemEventStore()
+	idem := testutil.NewMemIdemStore()
+	decRepo := testutil.NewMemDecisionRepo()
+	ctx := context.Background()
+	_ = decRepo.UpsertBusinessUnit(ctx, auditstore.BusinessUnitView{BUID: "bu-alpha", Name: "Alpha", VisibilityGroup: "grp-alpha-core"})
+	_ = decRepo.UpsertBusinessUnit(ctx, auditstore.BusinessUnitView{BUID: "bu-beta", Name: "Beta", VisibilityGroup: "grp-beta-core"})
+	gateRepo := testutil.NewMemGateRepo()
+	dirStore := testutil.NewMemDirectoryStore()
 	matrix := gate.PolicyMatrix{
 		DefaultDecision: "deny",
 		Rules: map[gate.GateID]gate.PolicyRule{
@@ -345,12 +101,13 @@ func newUnitHarness() *unitHarness {
 			},
 		},
 	}
-	decSvc := appdecision.NewService(memTxManager{}, es, decRepo, gen, gen)
-	gateSvc := appgate.NewService(memTxManager{}, es, gateRepo, decRepo, memDirStore{}, matrix, gen, gen)
+	txMgr := testutil.NewMemTxManager()
+	decSvc := appdecision.NewService(txMgr, es, decRepo, gen, gen)
+	gateSvc := appgate.NewService(txMgr, es, gateRepo, decRepo, dirStore, matrix, gen, gen)
 	svc := appagent.NewService(
-		&memProfileStore{profiles: map[string]agent.Profile{}},
+		testutil.NewMemProfileStore(),
 		stubRenderer{},
-		memTxManager{},
+		txMgr,
 		es,
 		idem,
 		decRepo,
@@ -787,7 +544,7 @@ func TestService_TaskRunLeaseExpiration(t *testing.T) {
 	// Advance clock to exact LeaseExpiresAt (and past it): both TaskRunSubmitEvidence and GateRequestApproval must fail closed with 0 events
 	for _, ts := range []time.Time{tr.LeaseExpiresAt, tr.LeaseExpiresAt.Add(time.Minute)} {
 		currentNow = ts
-		beforeEvents := len(h.es.events)
+		beforeEvents := len(h.es.Events())
 
 		_, err := h.svc.TaskRunSubmitEvidence(ctx, p, appagent.SubmitEvidenceCommand{
 			BUID:                "bu-alpha",
@@ -803,8 +560,8 @@ func TestService_TaskRunLeaseExpiration(t *testing.T) {
 		if !errors.As(err, &rv) || rv.Code != "TASKRUN_LEASE_EXPIRED" {
 			t.Fatalf("SubmitEvidence at %v err = %v, want TASKRUN_LEASE_EXPIRED", ts, err)
 		}
-		if len(h.es.events) != beforeEvents {
-			t.Fatalf("SubmitEvidence lease expired mutated events: before=%d after=%d", beforeEvents, len(h.es.events))
+		if len(h.es.Events()) != beforeEvents {
+			t.Fatalf("SubmitEvidence lease expired mutated events: before=%d after=%d", beforeEvents, len(h.es.Events()))
 		}
 
 		_, err = h.svc.GateRequestApproval(ctx, p, appagent.GateRequestApprovalCommand{
@@ -827,8 +584,8 @@ func TestService_TaskRunLeaseExpiration(t *testing.T) {
 		if !errors.As(err, &rv) || rv.Code != "TASKRUN_LEASE_EXPIRED" {
 			t.Fatalf("GateRequestApproval at %v err = %v, want TASKRUN_LEASE_EXPIRED", ts, err)
 		}
-		if len(h.es.events) != beforeEvents {
-			t.Fatalf("GateRequestApproval lease expired mutated events: before=%d after=%d", beforeEvents, len(h.es.events))
+		if len(h.es.Events()) != beforeEvents {
+			t.Fatalf("GateRequestApproval lease expired mutated events: before=%d after=%d", beforeEvents, len(h.es.Events()))
 		}
 	}
 }
@@ -889,9 +646,9 @@ func TestService_GateRequestApprovalRejectsConcurrentTaskRunVersionBumpAfterLock
 	}
 
 	// Simulate a concurrent TaskRunEvidenceSubmitted bumping task_run to version 2 right as LockTargetForDecision runs.
-	h.gateRepo.onLock = func(targetType, targetID string) {
+	h.gateRepo.OnLock = func(targetType, targetID string) {
 		if targetType == decision.AggregateTypeDecisionNode && targetID == "node-spec-lock" {
-			h.gateRepo.onLock = nil
+			h.gateRepo.OnLock = nil
 			actor, _ := identity.NewActor("tok-1", identity.RoleAgent, identity.ViaMCP, "usr-alpha-builder")
 			_, _ = h.es.Append(ctx, auditstore.AppendInput{
 				EventID:         "ev-concurrent-bump",
@@ -908,8 +665,9 @@ func TestService_GateRequestApprovalRejectsConcurrentTaskRunVersionBumpAfterLock
 		}
 	}
 
-	beforeGates := len(h.gateRepo.gates)
-	beforeEvents := len(h.es.events)
+	beforeGatesList, _ := h.gateRepo.ListGates(ctx, "bu-alpha")
+	beforeGates := len(beforeGatesList)
+	beforeEvents := len(h.es.Events())
 	_, err = h.svc.GateRequestApproval(ctx, p, appagent.GateRequestApprovalCommand{
 		BUID:                   "bu-alpha",
 		TargetGate:             "Gate3",
@@ -930,11 +688,12 @@ func TestService_GateRequestApprovalRejectsConcurrentTaskRunVersionBumpAfterLock
 	if errorsx.CodeOf(err) != errorsx.CodeConflict {
 		t.Fatalf("GateRequestApproval after concurrent version bump code = %v, want conflict (err=%v)", errorsx.CodeOf(err), err)
 	}
-	if len(h.gateRepo.gates) != beforeGates {
-		t.Fatalf("GateRequestApproval after concurrent bump created gate: before=%d after=%d", beforeGates, len(h.gateRepo.gates))
+	afterGatesList, _ := h.gateRepo.ListGates(ctx, "bu-alpha")
+	if len(afterGatesList) != beforeGates {
+		t.Fatalf("GateRequestApproval after concurrent bump created gate: before=%d after=%d", beforeGates, len(afterGatesList))
 	}
 	// Only the concurrent bump event (+1) should exist; no GateOpened event was appended.
-	if len(h.es.events) != beforeEvents+1 {
-		t.Fatalf("unexpected events count after conflict: got %d, want %d", len(h.es.events), beforeEvents+1)
+	if len(h.es.Events()) != beforeEvents+1 {
+		t.Fatalf("unexpected events count after conflict: got %d, want %d", len(h.es.Events()), beforeEvents+1)
 	}
 }

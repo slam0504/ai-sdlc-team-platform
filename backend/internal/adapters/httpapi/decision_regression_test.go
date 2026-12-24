@@ -5,9 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -15,15 +13,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/slam0504/go-ddd-core/pkg/errorsx"
-	"github.com/slam0504/go-ddd-core/pkg/idgen"
 
-	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/httpapi"
-	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/platform"
-	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/postgres"
-	appdecision "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/decision"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/identity"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/auditstore"
-	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/testutil"
+	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/testutil/httpharness"
 )
 
 type failingSaveIdempotencyStore struct {
@@ -46,54 +39,9 @@ func (f *failingSaveIdempotencyStore) Save(ctx context.Context, rec auditstore.I
 	return f.delegate.Save(ctx, rec)
 }
 
-func setupRegressionServerWithIdem(t *testing.T, idemOverride func(auditstore.IdempotencyStore) auditstore.IdempotencyStore) (*pgxpool.Pool, *httptest.Server) {
-	t.Helper()
-	pool := testutil.NewTestDB(t)
-	txMgr := platform.NewTxManager(pool)
-	es := postgres.NewEventStore(pool)
-	var idem auditstore.IdempotencyStore = postgres.NewIdempotencyStore(pool)
-	if idemOverride != nil {
-		idem = idemOverride(idem)
-	}
-	repo := postgres.NewDecisionRepository(pool)
-	svc := appdecision.NewService(txMgr, es, repo, platform.NewULIDGenerator(), idgen.UUIDv4())
-	handler := httpapi.NewDecisionHandler(svc, idem, headerPrincipalResolver{})
-	mux := http.NewServeMux()
-	handler.RegisterRoutes(mux)
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-	return pool, srv
-}
-
-func doRawRequest(t *testing.T, method, url string, principal identity.Principal, headers map[string]string, rawBody []byte) (int, http.Header, []byte) {
-	t.Helper()
-	req, err := http.NewRequest(method, url, bytes.NewReader(rawBody))
-	if err != nil {
-		t.Fatalf("new raw request: %v", err)
-	}
-	pBytes, err := json.Marshal(principal)
-	if err != nil {
-		t.Fatalf("marshal principal: %v", err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Test-Principal", string(pBytes))
-	for k, v := range headers {
-		req.Header.Set(k, v)
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatalf("do raw request %s %s: %v", method, url, err)
-	}
-	defer resp.Body.Close()
-	respBytes, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatalf("read response body: %v", err)
-	}
-	return resp.StatusCode, resp.Header, respBytes
-}
-
 func TestDecisionIdempotency_ConcurrentSameKeySamePayload(t *testing.T) {
-	pool, srv := setupP1TestServer(t)
+	env := httpharness.SetupDecisionServer(t)
+	pool, srv := env.Pool, env.Srv
 	principal := identity.Principal{
 		UserID: "u-builder-1",
 		Roles:  []identity.Role{identity.RoleBuilder},
@@ -123,7 +71,7 @@ func TestDecisionIdempotency_ConcurrentSameKeySamePayload(t *testing.T) {
 		go func(idx int) {
 			defer wg.Done()
 			<-start
-			st, _, b := doJSONRequest(
+			st, _, b := httpharness.DoJSON(
 				t,
 				http.MethodPost,
 				srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes",
@@ -169,7 +117,8 @@ func TestDecisionIdempotency_ConcurrentSameKeySamePayload(t *testing.T) {
 }
 
 func TestDecisionIdempotency_ConcurrentSameKeyDifferentPayload(t *testing.T) {
-	pool, srv := setupP1TestServer(t)
+	env := httpharness.SetupDecisionServer(t)
+	pool, srv := env.Pool, env.Srv
 	principal := identity.Principal{
 		UserID: "u-builder-1",
 		Roles:  []identity.Role{identity.RoleBuilder},
@@ -210,7 +159,7 @@ func TestDecisionIdempotency_ConcurrentSameKeyDifferentPayload(t *testing.T) {
 		go func(idx int) {
 			defer wg.Done()
 			<-start
-			st, hdr, b := doJSONRequest(
+			st, hdr, b := httpharness.DoJSON(
 				t,
 				http.MethodPost,
 				srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes",
@@ -247,7 +196,7 @@ func TestDecisionIdempotency_ConcurrentSameKeyDifferentPayload(t *testing.T) {
 	}
 
 	// Winner payload replay still returns original 201 and was not overwritten.
-	stReplay, _, bodyReplay := doJSONRequest(
+	stReplay, _, bodyReplay := httpharness.DoJSON(
 		t,
 		http.MethodPost,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes",
@@ -276,12 +225,13 @@ func TestDecisionIdempotency_ConcurrentSameKeyDifferentPayload(t *testing.T) {
 
 func TestDecisionIdempotency_SaveFailureRollsBackEntireTxAndRedacts500(t *testing.T) {
 	injectedErr := errors.New("pq: password authentication failed for postgres://admin:supersecret@db:5432")
-	pool, srv := setupRegressionServerWithIdem(t, func(realStore auditstore.IdempotencyStore) auditstore.IdempotencyStore {
+	env := httpharness.SetupDecisionServer(t, httpharness.WithIdemOverride(func(realStore auditstore.IdempotencyStore) auditstore.IdempotencyStore {
 		return &failingSaveIdempotencyStore{
 			delegate: realStore,
 			saveErr:  injectedErr,
 		}
-	})
+	}))
+	pool, srv := env.Pool, env.Srv
 	principal := identity.Principal{
 		UserID: "u-builder-1",
 		Roles:  []identity.Role{identity.RoleBuilder},
@@ -289,7 +239,7 @@ func TestDecisionIdempotency_SaveFailureRollsBackEntireTxAndRedacts500(t *testin
 		Via:    identity.ViaWeb,
 	}
 
-	st, hdr, body := doJSONRequest(
+	st, hdr, body := httpharness.DoJSON(
 		t,
 		http.MethodPost,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes",
@@ -344,7 +294,7 @@ func TestDecisionIdempotency_SaveFailureRollsBackEntireTxAndRedacts500(t *testin
 }
 
 func TestDecisionEvents_ImpactEdgeAndNodeSingleEventID(t *testing.T) {
-	_, srv := setupP1TestServer(t)
+	srv := httpharness.SetupDecisionServer(t).Srv
 	principal := identity.Principal{
 		UserID: "u-builder-1",
 		Roles:  []identity.Role{identity.RoleBuilder},
@@ -353,7 +303,7 @@ func TestDecisionEvents_ImpactEdgeAndNodeSingleEventID(t *testing.T) {
 	}
 
 	createNode := func(title string) string {
-		st, _, b := doJSONRequest(
+		st, _, b := httpharness.DoJSON(
 			t,
 			http.MethodPost,
 			srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes",
@@ -384,7 +334,7 @@ func TestDecisionEvents_ImpactEdgeAndNodeSingleEventID(t *testing.T) {
 	srcID := createNode("Upstream Feature")
 	dstID := createNode("Downstream Feature")
 
-	st, _, edgeBody := doJSONRequest(
+	st, _, edgeBody := httpharness.DoJSON(
 		t,
 		http.MethodPost,
 		srv.URL+"/api/v1/business-units/bu-alpha/impact-edges",
@@ -404,7 +354,7 @@ func TestDecisionEvents_ImpactEdgeAndNodeSingleEventID(t *testing.T) {
 		t.Fatalf("create impact edge status=%d body=%s", st, string(edgeBody))
 	}
 
-	st, _, evBody := doJSONRequest(t, http.MethodGet, srv.URL+"/api/v1/audit/events?bu_id=bu-alpha", principal, nil, nil)
+	st, _, evBody := httpharness.DoJSON(t, http.MethodGet, srv.URL+"/api/v1/audit/events?bu_id=bu-alpha", principal, nil, nil)
 	if st != http.StatusOK {
 		t.Fatalf("list events status=%d body=%s", st, string(evBody))
 	}
@@ -430,7 +380,8 @@ func TestDecisionEvents_ImpactEdgeAndNodeSingleEventID(t *testing.T) {
 }
 
 func TestDecisionAuthz_RoleRevocationAndHumanAgentIsolation(t *testing.T) {
-	pool, srv := setupP1TestServer(t)
+	env := httpharness.SetupDecisionServer(t)
+	pool, srv := env.Pool, env.Srv
 
 	sellerBuilder := identity.Principal{
 		UserID: "u-shared-1",
@@ -440,7 +391,7 @@ func TestDecisionAuthz_RoleRevocationAndHumanAgentIsolation(t *testing.T) {
 	}
 
 	// 1. Create a low-risk node
-	st, _, body := doJSONRequest(
+	st, _, body := httpharness.DoJSON(
 		t,
 		http.MethodPost,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes",
@@ -473,7 +424,7 @@ func TestDecisionAuthz_RoleRevocationAndHumanAgentIsolation(t *testing.T) {
 		"target_lifecycle_state": "Active",
 		"confirmation_note":      "Seller approved low-risk node",
 	}
-	st, _, body = doJSONRequest(
+	st, _, body = httpharness.DoJSON(
 		t,
 		http.MethodPost,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+nodeID+"/confirm",
@@ -495,7 +446,7 @@ func TestDecisionAuthz_RoleRevocationAndHumanAgentIsolation(t *testing.T) {
 		BUIDs:  []string{"bu-alpha"},
 		Via:    identity.ViaWeb,
 	}
-	st, _, body = doJSONRequest(
+	st, _, body = httpharness.DoJSON(
 		t,
 		http.MethodPost,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+nodeID+"/confirm",
@@ -520,7 +471,7 @@ func TestDecisionAuthz_RoleRevocationAndHumanAgentIsolation(t *testing.T) {
 		"owner_user_id": "u-shared-1",
 		"owner_role":    "builder",
 	}
-	stHuman, _, bHuman := doJSONRequest(
+	stHuman, _, bHuman := httpharness.DoJSON(
 		t,
 		http.MethodPost,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes",
@@ -545,7 +496,7 @@ func TestDecisionAuthz_RoleRevocationAndHumanAgentIsolation(t *testing.T) {
 		OwnerUserID: "u-shared-1",
 		Via:         identity.ViaMCP,
 	}
-	stAgent, _, bAgent := doJSONRequest(
+	stAgent, _, bAgent := httpharness.DoJSON(
 		t,
 		http.MethodPost,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes",
@@ -580,7 +531,7 @@ func TestDecisionAuthz_RoleRevocationAndHumanAgentIsolation(t *testing.T) {
 }
 
 func TestDecisionAuthz_AuditorReadOnlyAndLowRiskTransitionRoles(t *testing.T) {
-	_, srv := setupP1TestServer(t)
+	srv := httpharness.SetupDecisionServer(t).Srv
 
 	sellerBuilder := identity.Principal{
 		UserID: "u-sb-1",
@@ -610,7 +561,7 @@ func TestDecisionAuthz_AuditorReadOnlyAndLowRiskTransitionRoles(t *testing.T) {
 	}
 
 	// Auditor cannot POST create node
-	st, _, _ := doJSONRequest(
+	st, _, _ := httpharness.DoJSON(
 		t,
 		http.MethodPost,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes",
@@ -633,7 +584,7 @@ func TestDecisionAuthz_AuditorReadOnlyAndLowRiskTransitionRoles(t *testing.T) {
 	}
 
 	// Create + Confirm + Mark Stale a real node
-	st, _, b := doJSONRequest(
+	st, _, b := httpharness.DoJSON(
 		t,
 		http.MethodPost,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes",
@@ -659,7 +610,7 @@ func TestDecisionAuthz_AuditorReadOnlyAndLowRiskTransitionRoles(t *testing.T) {
 	nodeID := created["node_id"].(string)
 
 	// Confirm -> v2 Active
-	st, _, _ = doJSONRequest(
+	st, _, _ = httpharness.DoJSON(
 		t,
 		http.MethodPost,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+nodeID+"/confirm",
@@ -680,7 +631,7 @@ func TestDecisionAuthz_AuditorReadOnlyAndLowRiskTransitionRoles(t *testing.T) {
 	}
 
 	// Mark Stale -> v3 Stale
-	st, _, _ = doJSONRequest(
+	st, _, _ = httpharness.DoJSON(
 		t,
 		http.MethodPost,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+nodeID+"/low-risk-transitions",
@@ -703,7 +654,7 @@ func TestDecisionAuthz_AuditorReadOnlyAndLowRiskTransitionRoles(t *testing.T) {
 	}
 
 	// keep Stale as bu_owner -> 403 (only builder/seller allowed)
-	st, _, _ = doJSONRequest(
+	st, _, _ = httpharness.DoJSON(
 		t,
 		http.MethodPost,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+nodeID+"/low-risk-transitions",
@@ -726,7 +677,7 @@ func TestDecisionAuthz_AuditorReadOnlyAndLowRiskTransitionRoles(t *testing.T) {
 	}
 
 	// keep LikelyOverturned as builder -> 403 (only seller/bu_owner allowed)
-	st, _, _ = doJSONRequest(
+	st, _, _ = httpharness.DoJSON(
 		t,
 		http.MethodPost,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+nodeID+"/low-risk-transitions",
@@ -757,7 +708,7 @@ func TestDecisionAuthz_AuditorReadOnlyAndLowRiskTransitionRoles(t *testing.T) {
 		{"update", "Superseded"},
 		{"drop", "Dropped"},
 	} {
-		st, _, _ = doJSONRequest(
+		st, _, _ = httpharness.DoJSON(
 			t,
 			http.MethodPost,
 			srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+nodeID+"/low-risk-transitions",
@@ -789,7 +740,7 @@ func TestDecisionAuthz_AuditorReadOnlyAndLowRiskTransitionRoles(t *testing.T) {
 		"actor_role":             "builder",
 		"confirmation_note":      "Verified unaffected",
 	}
-	st, _, _ = doJSONRequest(
+	st, _, _ = httpharness.DoJSON(
 		t,
 		http.MethodPost,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+nodeID+"/low-risk-transitions",
@@ -810,7 +761,7 @@ func TestDecisionAuthz_AuditorReadOnlyAndLowRiskTransitionRoles(t *testing.T) {
 		BUIDs:  []string{"bu-alpha"},
 		Via:    identity.ViaWeb,
 	}
-	st, _, _ = doJSONRequest(
+	st, _, _ = httpharness.DoJSON(
 		t,
 		http.MethodPost,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+nodeID+"/low-risk-transitions",
@@ -827,7 +778,8 @@ func TestDecisionAuthz_AuditorReadOnlyAndLowRiskTransitionRoles(t *testing.T) {
 }
 
 func TestDecisionHTTP_BodyLimitAndTrailingJSONRejected(t *testing.T) {
-	pool, srv := setupP1TestServer(t)
+	env := httpharness.SetupDecisionServer(t)
+	pool, srv := env.Pool, env.Srv
 	principal := identity.Principal{
 		UserID: "u-builder-1",
 		Roles:  []identity.Role{identity.RoleBuilder},
@@ -845,7 +797,7 @@ func TestDecisionHTTP_BodyLimitAndTrailingJSONRejected(t *testing.T) {
 		"owner_user_id": "u-builder-1",
 		"owner_role":    "builder",
 	})
-	st, hdr, b := doRawRequest(
+	st, hdr, b := httpharness.DoRaw(
 		t,
 		http.MethodPost,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes",
@@ -862,7 +814,7 @@ func TestDecisionHTTP_BodyLimitAndTrailingJSONRejected(t *testing.T) {
 
 	// 2. Trailing JSON tokens after first valid object
 	trailingBody := []byte(`{"bu_id":"bu-alpha","node_type":"feature","title":"Trailing","summary":"Bad","owner_user_id":"u-builder-1","owner_role":"builder"}{"extra":true}`)
-	st, hdr, b = doRawRequest(
+	st, hdr, b = httpharness.DoRaw(
 		t,
 		http.MethodPost,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes",
@@ -878,7 +830,7 @@ func TestDecisionHTTP_BodyLimitAndTrailingJSONRejected(t *testing.T) {
 	}
 
 	trailingScalar := []byte(`{"bu_id":"bu-alpha","node_type":"feature","title":"Trailing","summary":"Bad","owner_user_id":"u-builder-1","owner_role":"builder"} 123`)
-	st, hdr, b = doRawRequest(
+	st, hdr, b = httpharness.DoRaw(
 		t,
 		http.MethodPost,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes",
@@ -903,7 +855,8 @@ func TestDecisionHTTP_BodyLimitAndTrailingJSONRejected(t *testing.T) {
 }
 
 func TestDecisionAuthz_AgentInheritsOwnerCapAndAuditorReadOnly(t *testing.T) {
-	pool, srv := setupP1TestServer(t)
+	env := httpharness.SetupDecisionServer(t)
+	pool, srv := env.Pool, env.Srv
 
 	auditorAgent := identity.Principal{
 		UserID:      "agent-auditor-1",
@@ -932,7 +885,7 @@ func TestDecisionAuthz_AgentInheritsOwnerCapAndAuditorReadOnly(t *testing.T) {
 
 	// (a) Auditor-owned, platform_admin-owned, and role-less agents are rejected on create
 	for _, p := range []identity.Principal{auditorAgent, platformAdminAgent, emptyRoleAgent} {
-		st, hdr, body := doJSONRequest(
+		st, hdr, body := httpharness.DoJSON(
 			t,
 			http.MethodPost,
 			srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes",
@@ -984,7 +937,7 @@ func TestDecisionAuthz_AgentInheritsOwnerCapAndAuditorReadOnly(t *testing.T) {
 		"owner_user_id": "u-owner-b7",
 		"owner_role":    "builder",
 	}
-	st, _, body := doJSONRequest(
+	st, _, body := httpharness.DoJSON(
 		t,
 		http.MethodPost,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes",
@@ -1003,7 +956,7 @@ func TestDecisionAuthz_AgentInheritsOwnerCapAndAuditorReadOnly(t *testing.T) {
 	nodeID := created["node_id"].(string)
 
 	// Auditor-owned agent cannot revise existing node
-	st, _, body = doJSONRequest(
+	st, _, body = httpharness.DoJSON(
 		t,
 		http.MethodPatch,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+nodeID,
@@ -1029,7 +982,7 @@ func TestDecisionAuthz_AgentInheritsOwnerCapAndAuditorReadOnly(t *testing.T) {
 		OwnerUserID: "u-owner-b7",
 		Via:         identity.ViaMCP,
 	}
-	st, hdr, body := doJSONRequest(
+	st, hdr, body := httpharness.DoJSON(
 		t,
 		http.MethodPost,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes",
@@ -1049,7 +1002,7 @@ func TestDecisionAuthz_AgentInheritsOwnerCapAndAuditorReadOnly(t *testing.T) {
 }
 
 func TestDecisionAuthz_LowRiskKeepRequiresFromStateAndEnforcesReplayRole(t *testing.T) {
-	_, srv := setupP1TestServer(t)
+	srv := httpharness.SetupDecisionServer(t).Srv
 
 	seller := identity.Principal{
 		UserID: "u-seller-b8",
@@ -1065,7 +1018,7 @@ func TestDecisionAuthz_LowRiskKeepRequiresFromStateAndEnforcesReplayRole(t *test
 	}
 
 	// Setup: Create (v1) -> Confirm (v2 Active) -> MarkStale (v3 Stale)
-	st, _, body := doJSONRequest(
+	st, _, body := httpharness.DoJSON(
 		t,
 		http.MethodPost,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes",
@@ -1090,7 +1043,7 @@ func TestDecisionAuthz_LowRiskKeepRequiresFromStateAndEnforcesReplayRole(t *test
 	_ = json.Unmarshal(body, &created)
 	nodeID := created["node_id"].(string)
 
-	st, _, body = doJSONRequest(
+	st, _, body = httpharness.DoJSON(
 		t,
 		http.MethodPost,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+nodeID+"/confirm",
@@ -1110,7 +1063,7 @@ func TestDecisionAuthz_LowRiskKeepRequiresFromStateAndEnforcesReplayRole(t *test
 		t.Fatalf("confirm status=%d body=%s", st, string(body))
 	}
 
-	st, _, body = doJSONRequest(
+	st, _, body = httpharness.DoJSON(
 		t,
 		http.MethodPost,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+nodeID+"/low-risk-transitions",
@@ -1133,7 +1086,7 @@ func TestDecisionAuthz_LowRiskKeepRequiresFromStateAndEnforcesReplayRole(t *test
 	}
 
 	// (a) Omitting from_lifecycle_state on keep MUST immediately return 422 INVALID_TRANSITION_STATE
-	st, hdr, body := doJSONRequest(
+	st, hdr, body := httpharness.DoJSON(
 		t,
 		http.MethodPost,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+nodeID+"/low-risk-transitions",
@@ -1167,7 +1120,7 @@ func TestDecisionAuthz_LowRiskKeepRequiresFromStateAndEnforcesReplayRole(t *test
 		"risk_tier":              "low",
 		"confirmation_note":      "Keep without explicit actor_role",
 	}
-	st, _, body = doJSONRequest(
+	st, _, body = httpharness.DoJSON(
 		t,
 		http.MethodPost,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+nodeID+"/low-risk-transitions",
@@ -1188,7 +1141,7 @@ func TestDecisionAuthz_LowRiskKeepRequiresFromStateAndEnforcesReplayRole(t *test
 		BUIDs:  []string{"bu-alpha"},
 		Via:    identity.ViaWeb,
 	}
-	st, hdr, body = doJSONRequest(
+	st, hdr, body = httpharness.DoJSON(
 		t,
 		http.MethodPost,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+nodeID+"/low-risk-transitions",
@@ -1205,7 +1158,8 @@ func TestDecisionAuthz_LowRiskKeepRequiresFromStateAndEnforcesReplayRole(t *test
 }
 
 func TestDecisionHTTP_RejectsAmbiguousCaseKeysAndAlignsFingerprint(t *testing.T) {
-	pool, srv := setupP1TestServer(t)
+	env := httpharness.SetupDecisionServer(t)
+	pool, srv := env.Pool, env.Srv
 	principal := identity.Principal{
 		UserID: "u-builder-b9",
 		Roles:  []identity.Role{identity.RoleBuilder},
@@ -1215,7 +1169,7 @@ func TestDecisionHTTP_RejectsAmbiguousCaseKeysAndAlignsFingerprint(t *testing.T)
 
 	// (a) Case-insensitive duplicate key on POST MUST return 400 RFC 9457
 	dupCreate := []byte(`{"bu_id":"bu-alpha","node_type":"feature","title":"A","Title":"B","summary":"S","owner_user_id":"u-builder-b9","owner_role":"builder"}`)
-	st, hdr, body := doRawRequest(
+	st, hdr, body := httpharness.DoRaw(
 		t,
 		http.MethodPost,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes",
@@ -1232,7 +1186,7 @@ func TestDecisionHTTP_RejectsAmbiguousCaseKeysAndAlignsFingerprint(t *testing.T)
 
 	// Nested duplicate case-insensitive key in why_refs MUST also return 400
 	dupNested := []byte(`{"bu_id":"bu-alpha","node_type":"feature","title":"A","summary":"S","owner_user_id":"u-builder-b9","owner_role":"builder","why_refs":[{"source_type":"doc","snapshot_cas_digest":"sha256:1","summary":"x","Summary":"y","captured_at":"2026-12-23T00:00:00Z"}]}`)
-	st, hdr, body = doRawRequest(
+	st, hdr, body = httpharness.DoRaw(
 		t,
 		http.MethodPost,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes",
@@ -1256,7 +1210,7 @@ func TestDecisionHTTP_RejectsAmbiguousCaseKeysAndAlignsFingerprint(t *testing.T)
 	}
 
 	// Create valid node for PATCH tests
-	st, _, body = doJSONRequest(
+	st, _, body = httpharness.DoJSON(
 		t,
 		http.MethodPost,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes",
@@ -1284,7 +1238,7 @@ func TestDecisionHTTP_RejectsAmbiguousCaseKeysAndAlignsFingerprint(t *testing.T)
 	// (b) Valid PATCH with idemKey, then same semantics (reordered/case-matched single keys) -> replay,
 	// ambiguous duplicate keys -> 400, different payload -> 422
 	patchKey := uuid.NewString()
-	st1, _, body1 := doRawRequest(
+	st1, _, body1 := httpharness.DoRaw(
 		t,
 		http.MethodPatch,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+nodeID,
@@ -1300,7 +1254,7 @@ func TestDecisionHTTP_RejectsAmbiguousCaseKeysAndAlignsFingerprint(t *testing.T)
 	}
 
 	// Reordered + single differently cased key decodes identically -> replays 200
-	stReplay, _, bodyReplay := doRawRequest(
+	stReplay, _, bodyReplay := httpharness.DoRaw(
 		t,
 		http.MethodPatch,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+nodeID,
@@ -1316,7 +1270,7 @@ func TestDecisionHTTP_RejectsAmbiguousCaseKeysAndAlignsFingerprint(t *testing.T)
 	}
 
 	// Case-colliding duplicate key with SAME Idempotency-Key -> 400 (must not replay)
-	stDup, hdrDup, bodyDup := doRawRequest(
+	stDup, hdrDup, bodyDup := httpharness.DoRaw(
 		t,
 		http.MethodPatch,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+nodeID,
@@ -1332,7 +1286,7 @@ func TestDecisionHTTP_RejectsAmbiguousCaseKeysAndAlignsFingerprint(t *testing.T)
 	}
 
 	// Different payload with SAME Idempotency-Key -> 422
-	stDiff, hdrDiff, bodyDiff := doRawRequest(
+	stDiff, hdrDiff, bodyDiff := httpharness.DoRaw(
 		t,
 		http.MethodPatch,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+nodeID,
@@ -1375,13 +1329,14 @@ func TestProblemDetails_RedactsAll5xxErrors(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, srv := setupRegressionServerWithIdem(t, func(realStore auditstore.IdempotencyStore) auditstore.IdempotencyStore {
+			env := httpharness.SetupDecisionServer(t, httpharness.WithIdemOverride(func(realStore auditstore.IdempotencyStore) auditstore.IdempotencyStore {
 				return &failingSaveIdempotencyStore{
 					delegate: realStore,
 					saveErr:  tc.err,
 				}
-			})
-			st, hdr, body := doJSONRequest(
+			}))
+			srv := env.Srv
+			st, hdr, body := httpharness.DoJSON(
 				t,
 				http.MethodPost,
 				srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes",
@@ -1420,7 +1375,8 @@ func TestProblemDetails_RedactsAll5xxErrors(t *testing.T) {
 }
 
 func TestDecisionHTTP_MarkLikelyOverturnedAndRecover(t *testing.T) {
-	pool, srv := setupP1TestServer(t)
+	env := httpharness.SetupDecisionServer(t)
+	pool, srv := env.Pool, env.Srv
 	seller := identity.Principal{
 		UserID: "u-seller-s10",
 		Roles:  []identity.Role{identity.RoleSeller, identity.RoleBuilder},
@@ -1434,7 +1390,7 @@ func TestDecisionHTTP_MarkLikelyOverturnedAndRecover(t *testing.T) {
 		Via:    identity.ViaWeb,
 	}
 
-	st, _, body := doJSONRequest(
+	st, _, body := httpharness.DoJSON(
 		t,
 		http.MethodPost,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes",
@@ -1459,7 +1415,7 @@ func TestDecisionHTTP_MarkLikelyOverturnedAndRecover(t *testing.T) {
 	_ = json.Unmarshal(body, &created)
 	nodeID := created["node_id"].(string)
 
-	st, _, body = doJSONRequest(
+	st, _, body = httpharness.DoJSON(
 		t,
 		http.MethodPost,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+nodeID+"/confirm",
@@ -1480,7 +1436,7 @@ func TestDecisionHTTP_MarkLikelyOverturnedAndRecover(t *testing.T) {
 	}
 
 	// Active -> LikelyOverturned via mark_likely_overturned
-	st, _, body = doJSONRequest(
+	st, _, body = httpharness.DoJSON(
 		t,
 		http.MethodPost,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+nodeID+"/low-risk-transitions",
@@ -1522,7 +1478,7 @@ func TestDecisionHTTP_MarkLikelyOverturnedAndRecover(t *testing.T) {
 	}
 
 	// LikelyOverturned -> Active via keep as bu_owner
-	st, _, body = doJSONRequest(
+	st, _, body = httpharness.DoJSON(
 		t,
 		http.MethodPost,
 		srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes/"+nodeID+"/low-risk-transitions",
@@ -1571,7 +1527,8 @@ func TestDecisionIdempotency_ConcurrentReuseOfExpiredKey(t *testing.T) {
 	}
 
 	t.Run("same_payload_creates_one_node_and_replays", func(t *testing.T) {
-		pool, srv := setupP1TestServer(t)
+		env := httpharness.SetupDecisionServer(t)
+		pool, srv := env.Pool, env.Srv
 		principal := identity.Principal{
 			UserID: "u-builder-s11-same",
 			Roles:  []identity.Role{identity.RoleBuilder},
@@ -1602,7 +1559,7 @@ func TestDecisionIdempotency_ConcurrentReuseOfExpiredKey(t *testing.T) {
 			go func(idx int) {
 				defer wg.Done()
 				<-start
-				st, _, b := doJSONRequest(
+				st, _, b := httpharness.DoJSON(
 					t,
 					http.MethodPost,
 					srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes",
@@ -1644,7 +1601,8 @@ func TestDecisionIdempotency_ConcurrentReuseOfExpiredKey(t *testing.T) {
 	})
 
 	t.Run("different_payload_creates_one_node_and_returns_422", func(t *testing.T) {
-		pool, srv := setupP1TestServer(t)
+		env := httpharness.SetupDecisionServer(t)
+		pool, srv := env.Pool, env.Srv
 		principal := identity.Principal{
 			UserID: "u-builder-s11-diff",
 			Roles:  []identity.Role{identity.RoleBuilder},
@@ -1686,7 +1644,7 @@ func TestDecisionIdempotency_ConcurrentReuseOfExpiredKey(t *testing.T) {
 			go func(idx int) {
 				defer wg.Done()
 				<-start
-				st, hdr, b := doJSONRequest(
+				st, hdr, b := httpharness.DoJSON(
 					t,
 					http.MethodPost,
 					srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes",
@@ -1733,7 +1691,7 @@ func TestDecisionIdempotency_ConcurrentReuseOfExpiredKey(t *testing.T) {
 		}
 
 		// Replaying winner payload returns the newly created 201 response (not expired record, not overwritten).
-		stReplay, _, bodyReplay := doJSONRequest(
+		stReplay, _, bodyReplay := httpharness.DoJSON(
 			t,
 			http.MethodPost,
 			srv.URL+"/api/v1/business-units/bu-alpha/decision-nodes",

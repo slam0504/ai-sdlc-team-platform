@@ -1,0 +1,4582 @@
+{
+  "binding_kinds": [
+    {
+      "key": "affected_paying_customer_count",
+      "expected_kind": "int",
+      "string_allowed": false,
+      "string_error_code": "INVALID_BINDING_TYPE",
+      "int_allowed": true,
+      "int_error_code": ""
+    },
+    {
+      "key": "spec_manifest",
+      "expected_kind": "string",
+      "string_allowed": true,
+      "string_error_code": "",
+      "int_allowed": false,
+      "int_error_code": "INVALID_BINDING_TYPE"
+    },
+    {
+      "key": "base_commit",
+      "expected_kind": "string",
+      "string_allowed": true,
+      "string_error_code": "",
+      "int_allowed": false,
+      "int_error_code": "INVALID_BINDING_TYPE"
+    },
+    {
+      "key": "plan",
+      "expected_kind": "string",
+      "string_allowed": true,
+      "string_error_code": "",
+      "int_allowed": false,
+      "int_error_code": "INVALID_BINDING_TYPE"
+    },
+    {
+      "key": "risk_policy",
+      "expected_kind": "string",
+      "string_allowed": true,
+      "string_error_code": "",
+      "int_allowed": false,
+      "int_error_code": "INVALID_BINDING_TYPE"
+    },
+    {
+      "key": "permission_manifest",
+      "expected_kind": "string",
+      "string_allowed": true,
+      "string_error_code": "",
+      "int_allowed": false,
+      "int_error_code": "INVALID_BINDING_TYPE"
+    },
+    {
+      "key": "gate2_approval",
+      "expected_kind": "string",
+      "string_allowed": true,
+      "string_error_code": "",
+      "int_allowed": false,
+      "int_error_code": "INVALID_BINDING_TYPE"
+    },
+    {
+      "key": "oracle_surface",
+      "expected_kind": "string",
+      "string_allowed": true,
+      "string_error_code": "",
+      "int_allowed": false,
+      "int_error_code": "INVALID_BINDING_TYPE"
+    },
+    {
+      "key": "expected_red",
+      "expected_kind": "string",
+      "string_allowed": true,
+      "string_error_code": "",
+      "int_allowed": false,
+      "int_error_code": "INVALID_BINDING_TYPE"
+    },
+    {
+      "key": "negative_control",
+      "expected_kind": "string",
+      "string_allowed": true,
+      "string_error_code": "",
+      "int_allowed": false,
+      "int_error_code": "INVALID_BINDING_TYPE"
+    },
+    {
+      "key": "mutation",
+      "expected_kind": "string",
+      "string_allowed": true,
+      "string_error_code": "",
+      "int_allowed": false,
+      "int_error_code": "INVALID_BINDING_TYPE"
+    },
+    {
+      "key": "taskrun_snapshot",
+      "expected_kind": "string",
+      "string_allowed": true,
+      "string_error_code": "",
+      "int_allowed": false,
+      "int_error_code": "INVALID_BINDING_TYPE"
+    },
+    {
+      "key": "implementation_evidence_set",
+      "expected_kind": "string",
+      "string_allowed": true,
+      "string_error_code": "",
+      "int_allowed": false,
+      "int_error_code": "INVALID_BINDING_TYPE"
+    },
+    {
+      "key": "required_check_manifest",
+      "expected_kind": "string",
+      "string_allowed": true,
+      "string_error_code": "",
+      "int_allowed": false,
+      "int_error_code": "INVALID_BINDING_TYPE"
+    },
+    {
+      "key": "review_section",
+      "expected_kind": "string",
+      "string_allowed": true,
+      "string_error_code": "",
+      "int_allowed": false,
+      "int_error_code": "INVALID_BINDING_TYPE"
+    },
+    {
+      "key": "promise_version_digest",
+      "expected_kind": "string",
+      "string_allowed": true,
+      "string_error_code": "",
+      "int_allowed": false,
+      "int_error_code": "INVALID_BINDING_TYPE"
+    },
+    {
+      "key": "impact_graph_digest",
+      "expected_kind": "string",
+      "string_allowed": true,
+      "string_error_code": "",
+      "int_allowed": false,
+      "int_error_code": "INVALID_BINDING_TYPE"
+    },
+    {
+      "key": "why_context_snapshot",
+      "expected_kind": "string",
+      "string_allowed": true,
+      "string_error_code": "",
+      "int_allowed": false,
+      "int_error_code": "INVALID_BINDING_TYPE"
+    },
+    {
+      "key": "customer_migration_plan_digest",
+      "expected_kind": "string",
+      "string_allowed": true,
+      "string_error_code": "",
+      "int_allowed": false,
+      "int_error_code": "INVALID_BINDING_TYPE"
+    },
+    {
+      "key": "erasure_request_id",
+      "expected_kind": "string",
+      "string_allowed": true,
+      "string_error_code": "",
+      "int_allowed": false,
+      "int_error_code": "INVALID_BINDING_TYPE"
+    },
+    {
+      "key": "subject_key_id",
+      "expected_kind": "string",
+      "string_allowed": true,
+      "string_error_code": "",
+      "int_allowed": false,
+      "int_error_code": "INVALID_BINDING_TYPE"
+    },
+    {
+      "key": "legal_basis_digest",
+      "expected_kind": "string",
+      "string_allowed": true,
+      "string_error_code": "",
+      "int_allowed": false,
+      "int_error_code": "INVALID_BINDING_TYPE"
+    },
+    {
+      "key": "target_principal_id",
+      "expected_kind": "string",
+      "string_allowed": true,
+      "string_error_code": "",
+      "int_allowed": false,
+      "int_error_code": "INVALID_BINDING_TYPE"
+    },
+    {
+      "key": "requested_role_diff",
+      "expected_kind": "string",
+      "string_allowed": true,
+      "string_error_code": "",
+      "int_allowed": false,
+      "int_error_code": "INVALID_BINDING_TYPE"
+    },
+    {
+      "key": "requested_bu_scopes",
+      "expected_kind": "string",
+      "string_allowed": true,
+      "string_error_code": "",
+      "int_allowed": false,
+      "int_error_code": "INVALID_BINDING_TYPE"
+    },
+    {
+      "key": "justification_digest",
+      "expected_kind": "string",
+      "string_allowed": true,
+      "string_error_code": "",
+      "int_allowed": false,
+      "int_error_code": "INVALID_BINDING_TYPE"
+    },
+    {
+      "key": "custom_unknown_key",
+      "expected_kind": "string",
+      "string_allowed": true,
+      "string_error_code": "",
+      "int_allowed": false,
+      "int_error_code": "INVALID_BINDING_TYPE"
+    },
+    {
+      "key": "extra_metadata_digest",
+      "expected_kind": "string",
+      "string_allowed": true,
+      "string_error_code": "",
+      "int_allowed": false,
+      "int_error_code": "INVALID_BINDING_TYPE"
+    }
+  ],
+  "drop_policy": [
+    {
+      "active_paying_customers": -1,
+      "node_type": "plan_input",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "plan_input",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "plan_input",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "plan_input",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "plan_input",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "plan_input",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "plan_input",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "plan_input",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "strategy",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "strategy",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "strategy",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "strategy",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "strategy",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "strategy",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "strategy",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "strategy",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "business_model",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "business_model",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "business_model",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "business_model",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "business_model",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "business_model",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "business_model",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "business_model",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "goal",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "goal",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "goal",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "goal",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "goal",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "goal",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "goal",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "goal",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "plan",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "plan",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "plan",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "plan",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "plan",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "plan",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "plan",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "plan",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "promise",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "promise",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "promise",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "promise",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "promise",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "promise",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "promise",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "promise",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "segment",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "segment",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "segment",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "segment",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "segment",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "segment",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "segment",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "segment",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "offer",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "offer",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "offer",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "offer",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "offer",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "offer",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "offer",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "offer",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "channel",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "channel",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "channel",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "channel",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "channel",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "channel",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "channel",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "channel",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "assumption",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "assumption",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "assumption",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "assumption",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "assumption",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "assumption",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "assumption",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "assumption",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "mechanism",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "mechanism",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "mechanism",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "mechanism",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "mechanism",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "mechanism",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "mechanism",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "mechanism",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "feature",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "feature",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "feature",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "feature",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "feature",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "feature",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "feature",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "feature",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "spec",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "spec",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "spec",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "spec",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "spec",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "spec",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "spec",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "spec",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "api",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "api",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "api",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "api",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "api",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "api",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "api",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "api",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "database",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "database",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "database",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "database",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "database",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "database",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "database",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "database",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "integration",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "integration",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "integration",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "integration",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "integration",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "integration",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "integration",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "integration",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "build",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "build",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "build",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "build",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "build",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "build",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "build",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": -1,
+      "node_type": "build",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "NEGATIVE_PAYING_CUSTOMERS"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "plan_input",
+      "actor_role": "seller",
+      "allowed_low_risk": true,
+      "required_gate": "",
+      "error_code": ""
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "plan_input",
+      "actor_role": "builder",
+      "allowed_low_risk": true,
+      "required_gate": "",
+      "error_code": ""
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "plan_input",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "plan_input",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "plan_input",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "plan_input",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "plan_input",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "plan_input",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "strategy",
+      "actor_role": "seller",
+      "allowed_low_risk": true,
+      "required_gate": "",
+      "error_code": ""
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "strategy",
+      "actor_role": "builder",
+      "allowed_low_risk": true,
+      "required_gate": "",
+      "error_code": ""
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "strategy",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "strategy",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "strategy",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "strategy",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "strategy",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "strategy",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "business_model",
+      "actor_role": "seller",
+      "allowed_low_risk": true,
+      "required_gate": "",
+      "error_code": ""
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "business_model",
+      "actor_role": "builder",
+      "allowed_low_risk": true,
+      "required_gate": "",
+      "error_code": ""
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "business_model",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "business_model",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "business_model",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "business_model",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "business_model",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "business_model",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "goal",
+      "actor_role": "seller",
+      "allowed_low_risk": true,
+      "required_gate": "",
+      "error_code": ""
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "goal",
+      "actor_role": "builder",
+      "allowed_low_risk": true,
+      "required_gate": "",
+      "error_code": ""
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "goal",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "goal",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "goal",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "goal",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "goal",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "goal",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "plan",
+      "actor_role": "seller",
+      "allowed_low_risk": true,
+      "required_gate": "",
+      "error_code": ""
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "plan",
+      "actor_role": "builder",
+      "allowed_low_risk": true,
+      "required_gate": "",
+      "error_code": ""
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "plan",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "plan",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "plan",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "plan",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "plan",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "plan",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "promise",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "promise",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "promise",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "promise",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "promise",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "promise",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "promise",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "promise",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "segment",
+      "actor_role": "seller",
+      "allowed_low_risk": true,
+      "required_gate": "",
+      "error_code": ""
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "segment",
+      "actor_role": "builder",
+      "allowed_low_risk": true,
+      "required_gate": "",
+      "error_code": ""
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "segment",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "segment",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "segment",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "segment",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "segment",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "segment",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "offer",
+      "actor_role": "seller",
+      "allowed_low_risk": true,
+      "required_gate": "",
+      "error_code": ""
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "offer",
+      "actor_role": "builder",
+      "allowed_low_risk": true,
+      "required_gate": "",
+      "error_code": ""
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "offer",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "offer",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "offer",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "offer",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "offer",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "offer",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "channel",
+      "actor_role": "seller",
+      "allowed_low_risk": true,
+      "required_gate": "",
+      "error_code": ""
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "channel",
+      "actor_role": "builder",
+      "allowed_low_risk": true,
+      "required_gate": "",
+      "error_code": ""
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "channel",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "channel",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "channel",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "channel",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "channel",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "channel",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "assumption",
+      "actor_role": "seller",
+      "allowed_low_risk": true,
+      "required_gate": "",
+      "error_code": ""
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "assumption",
+      "actor_role": "builder",
+      "allowed_low_risk": true,
+      "required_gate": "",
+      "error_code": ""
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "assumption",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "assumption",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "assumption",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "assumption",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "assumption",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "assumption",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "mechanism",
+      "actor_role": "seller",
+      "allowed_low_risk": true,
+      "required_gate": "",
+      "error_code": ""
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "mechanism",
+      "actor_role": "builder",
+      "allowed_low_risk": true,
+      "required_gate": "",
+      "error_code": ""
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "mechanism",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "mechanism",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "mechanism",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "mechanism",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "mechanism",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "mechanism",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "feature",
+      "actor_role": "seller",
+      "allowed_low_risk": true,
+      "required_gate": "",
+      "error_code": ""
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "feature",
+      "actor_role": "builder",
+      "allowed_low_risk": true,
+      "required_gate": "",
+      "error_code": ""
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "feature",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "feature",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "feature",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "feature",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "feature",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "feature",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "",
+      "error_code": "ROLE_NOT_ALLOWED"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "spec",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "spec",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "spec",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "spec",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "spec",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "spec",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "spec",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "spec",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "api",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "api",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "api",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "api",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "api",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "api",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "api",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "api",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "database",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "database",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "database",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "database",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "database",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "database",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "database",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "database",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "integration",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "integration",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "integration",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "integration",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "integration",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "integration",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "integration",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "integration",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "build",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "build",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "build",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "build",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "build",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "build",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "build",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 0,
+      "node_type": "build",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "promise_change",
+      "error_code": "HIGH_RISK_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "plan_input",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "plan_input",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "plan_input",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "plan_input",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "plan_input",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "plan_input",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "plan_input",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "plan_input",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "strategy",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "strategy",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "strategy",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "strategy",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "strategy",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "strategy",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "strategy",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "strategy",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "business_model",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "business_model",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "business_model",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "business_model",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "business_model",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "business_model",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "business_model",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "business_model",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "goal",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "goal",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "goal",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "goal",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "goal",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "goal",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "goal",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "goal",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "plan",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "plan",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "plan",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "plan",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "plan",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "plan",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "plan",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "plan",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "promise",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "promise",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "promise",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "promise",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "promise",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "promise",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "promise",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "promise",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "segment",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "segment",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "segment",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "segment",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "segment",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "segment",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "segment",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "segment",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "offer",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "offer",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "offer",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "offer",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "offer",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "offer",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "offer",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "offer",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "channel",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "channel",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "channel",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "channel",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "channel",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "channel",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "channel",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "channel",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "assumption",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "assumption",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "assumption",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "assumption",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "assumption",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "assumption",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "assumption",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "assumption",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "mechanism",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "mechanism",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "mechanism",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "mechanism",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "mechanism",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "mechanism",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "mechanism",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "mechanism",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "feature",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "feature",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "feature",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "feature",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "feature",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "feature",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "feature",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "feature",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "spec",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "spec",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "spec",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "spec",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "spec",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "spec",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "spec",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "spec",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "api",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "api",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "api",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "api",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "api",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "api",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "api",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "api",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "database",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "database",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "database",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "database",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "database",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "database",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "database",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "database",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "integration",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "integration",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "integration",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "integration",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "integration",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "integration",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "integration",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "integration",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "build",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "build",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "build",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "build",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "build",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "build",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "build",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 1,
+      "node_type": "build",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "plan_input",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "plan_input",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "plan_input",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "plan_input",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "plan_input",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "plan_input",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "plan_input",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "plan_input",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "strategy",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "strategy",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "strategy",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "strategy",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "strategy",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "strategy",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "strategy",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "strategy",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "business_model",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "business_model",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "business_model",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "business_model",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "business_model",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "business_model",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "business_model",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "business_model",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "goal",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "goal",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "goal",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "goal",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "goal",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "goal",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "goal",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "goal",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "plan",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "plan",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "plan",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "plan",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "plan",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "plan",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "plan",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "plan",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "promise",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "promise",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "promise",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "promise",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "promise",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "promise",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "promise",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "promise",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "segment",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "segment",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "segment",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "segment",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "segment",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "segment",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "segment",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "segment",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "offer",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "offer",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "offer",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "offer",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "offer",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "offer",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "offer",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "offer",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "channel",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "channel",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "channel",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "channel",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "channel",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "channel",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "channel",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "channel",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "assumption",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "assumption",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "assumption",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "assumption",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "assumption",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "assumption",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "assumption",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "assumption",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "mechanism",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "mechanism",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "mechanism",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "mechanism",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "mechanism",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "mechanism",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "mechanism",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "mechanism",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "feature",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "feature",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "feature",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "feature",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "feature",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "feature",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "feature",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "feature",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "spec",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "spec",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "spec",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "spec",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "spec",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "spec",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "spec",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "spec",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "api",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "api",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "api",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "api",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "api",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "api",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "api",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "api",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "database",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "database",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "database",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "database",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "database",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "database",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "database",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "database",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "integration",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "integration",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "integration",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "integration",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "integration",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "integration",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "integration",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "integration",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "build",
+      "actor_role": "seller",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "build",
+      "actor_role": "builder",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "build",
+      "actor_role": "operations",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "build",
+      "actor_role": "bu_owner",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "build",
+      "actor_role": "auditor",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "build",
+      "actor_role": "platform_admin",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "build",
+      "actor_role": "agent",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    },
+    {
+      "active_paying_customers": 5,
+      "node_type": "build",
+      "actor_role": "",
+      "allowed_low_risk": false,
+      "required_gate": "drop_paying_customer",
+      "error_code": "PAYING_CUSTOMER_DROP_REQUIRES_GATE"
+    }
+  ]
+}

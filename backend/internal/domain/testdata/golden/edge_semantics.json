@@ -1,0 +1,40 @@
+{
+  "edges": [
+    {
+      "edge_type": "supports",
+      "is_valid": true,
+      "propagates_stale": true,
+      "downstream_is_source": false
+    },
+    {
+      "edge_type": "implements",
+      "is_valid": true,
+      "propagates_stale": true,
+      "downstream_is_source": true
+    },
+    {
+      "edge_type": "depends_on",
+      "is_valid": true,
+      "propagates_stale": true,
+      "downstream_is_source": true
+    },
+    {
+      "edge_type": "validated_by",
+      "is_valid": true,
+      "propagates_stale": false,
+      "downstream_is_source": false
+    },
+    {
+      "edge_type": "contradicts",
+      "is_valid": true,
+      "propagates_stale": false,
+      "downstream_is_source": false
+    },
+    {
+      "edge_type": "unknown",
+      "is_valid": false,
+      "propagates_stale": false,
+      "downstream_is_source": false
+    }
+  ]
+}

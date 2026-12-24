@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -16,11 +15,21 @@ import (
 )
 
 // Renderer formats agent-specific MCP configuration and /goal handoff packages.
-type Renderer struct{}
+type Renderer struct {
+	registry *TemplateRegistry
+}
 
-// NewRenderer constructs a HandoffRenderer.
+// NewRenderer constructs a HandoffRenderer backed by the default 5-agent TemplateRegistry.
 func NewRenderer() *Renderer {
-	return &Renderer{}
+	return NewRendererWithRegistry(NewDefaultTemplateRegistry())
+}
+
+// NewRendererWithRegistry constructs a HandoffRenderer using a custom TemplateRegistry.
+func NewRendererWithRegistry(registry *TemplateRegistry) *Renderer {
+	if registry == nil {
+		registry = NewDefaultTemplateRegistry()
+	}
+	return &Renderer{registry: registry}
 }
 
 func (r *Renderer) Render(
@@ -31,9 +40,10 @@ func (r *Renderer) Render(
 	mcpEndpoint string,
 	now time.Time,
 ) (agent.HandoffPackage, error) {
-	agentType, err := agent.ParseAgentType(string(profile.AgentType))
-	if err != nil {
-		return agent.HandoffPackage{}, err
+	agentType := agent.AgentType(strings.TrimSpace(string(profile.AgentType)))
+	spec, ok := r.registry.Lookup(agentType)
+	if !ok {
+		return agent.HandoffPackage{}, ddd.NewRuleViolation("INVALID_AGENT_TYPE", "unsupported agent_type")
 	}
 	outFormat, err := agent.ParseOutputFormat(string(profile.OutputFormat))
 	if err != nil {
@@ -58,10 +68,20 @@ func (r *Renderer) Render(
 		tools = agent.ValidToolNames()
 	}
 
-	cfgFile, cfgSnippet, cmdTpl, err := renderAgentConfig(agentType, endpoint, resolvedWS, node.BUID, string(node.NodeID), tools)
+	tplCtx := TemplateContext{
+		AgentType:    agentType,
+		Endpoint:     endpoint,
+		ResolvedWS:   resolvedWS,
+		BUID:         node.BUID,
+		NodeID:       string(node.NodeID),
+		GoalLink:     fmt.Sprintf("bu://%s/nodes/%s", node.BUID, string(node.NodeID)),
+		EnabledTools: tools,
+	}
+	cfgSnippet, cmdTpl, err := spec.RenderConfig(tplCtx)
 	if err != nil {
 		return agent.HandoffPackage{}, err
 	}
+	cfgFile := spec.ConfigFileName
 
 	whySummaries := make([]string, 0, len(node.WhyRefs))
 	for _, w := range node.WhyRefs {
@@ -93,7 +113,7 @@ func (r *Renderer) Render(
 	if err != nil {
 		return agent.HandoffPackage{}, err
 	}
-	if agent.ContainsPlaintextPAT(cfgSnippet) || agent.ContainsPlaintextPAT(workBrief) {
+	if agent.ContainsPlaintextPAT(cfgSnippet) || agent.ContainsPlaintextPAT(cmdTpl) || agent.ContainsPlaintextPAT(workBrief) {
 		return agent.HandoffPackage{}, ddd.NewRuleViolation("PLAINTEXT_TOKEN_FORBIDDEN", "handoff package must not embed plaintext pat_ tokens")
 	}
 
@@ -124,77 +144,6 @@ func (r *Renderer) Render(
 		WorkBrief:        workBrief,
 		GeneratedAt:      ts,
 	}, nil
-}
-
-func renderAgentConfig(
-	agentType agent.AgentType,
-	endpoint string,
-	resolvedWS string,
-	buID string,
-	nodeID string,
-	enabledTools []string,
-) (string, string, string, error) {
-	goalLink := fmt.Sprintf("bu://%s/nodes/%s", buID, nodeID)
-	switch agentType {
-	case agent.AgentClaudeCode:
-		raw, err := marshalPrettyJSON(map[string]any{
-			"mcpServers": map[string]any{
-				"ai-sdlc-control-plane": map[string]any{
-					"type": "http",
-					"url":  endpoint,
-					"headers": map[string]string{
-						"Authorization": "Bearer ${SDLC_AGENT_PAT}",
-					},
-				},
-			},
-		})
-		return ".mcp.json", raw, fmt.Sprintf(`claude "/goal %s"`, goalLink), err
-
-	case agent.AgentCodex:
-		snippet := fmt.Sprintf("[mcp_servers.ai_sdlc_control_plane]\nurl = %s\nbearer_token_env_var = \"SDLC_AGENT_PAT\"\n", strconv.Quote(endpoint))
-		return "config.toml", snippet, fmt.Sprintf(`codex "/goal %s"`, goalLink), nil
-
-	case agent.AgentGeminiCLI:
-		raw, err := marshalPrettyJSON(map[string]any{
-			"mcpServers": map[string]any{
-				"ai-sdlc-control-plane": map[string]any{
-					"httpUrl": endpoint,
-					"headers": map[string]string{
-						"Authorization": "Bearer $SDLC_AGENT_PAT",
-					},
-				},
-			},
-		})
-		return "settings.json", raw, fmt.Sprintf(`gemini "/goal %s"`, goalLink), err
-
-	case agent.AgentCursor:
-		raw, err := marshalPrettyJSON(map[string]any{
-			"mcpServers": map[string]any{
-				"ai-sdlc-control-plane": map[string]any{
-					"url": endpoint,
-					"headers": map[string]string{
-						"Authorization": "Bearer ${env:SDLC_AGENT_PAT}",
-					},
-				},
-			},
-		})
-		return ".cursor/mcp.json", raw, fmt.Sprintf("cursor %s # /goal %s", posixShellPathExpr(resolvedWS), goalLink), err
-
-	case agent.AgentCustomMCP:
-		raw, err := marshalPrettyJSON(map[string]any{
-			"transport": "streamable-http",
-			"endpoint":  endpoint,
-			"auth": map[string]string{
-				"type": "bearer",
-				"env":  "SDLC_AGENT_PAT",
-			},
-			"enabled_tools": enabledTools,
-		})
-		return "mcp-client-config.json", raw, fmt.Sprintf("mcp-client --endpoint %s --tool goal.get_snapshot --bu %s --node %s", endpoint, buID, nodeID), err
-
-	default:
-		return "", "", "", ddd.NewRuleViolation("INVALID_AGENT_TYPE", "unsupported agent_type")
-	}
 }
 
 func posixShellPathExpr(p string) string {

@@ -64,13 +64,30 @@ export function isAbortError(err: unknown): boolean {
   );
 }
 
-async function requestJSON<T>(path: string, init: RequestInit = {}): Promise<T> {
+interface RequestOptions extends RequestInit {
+  expectedVersion?: number;
+}
+
+function buPath(buId: string, suffix: string): string {
+  return `/api/v1/business-units/${encodeURIComponent(buId)}${suffix}`;
+}
+
+async function requestJSON<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const { expectedVersion, ...init } = options;
   if (init.signal?.aborted) {
     throw new DOMException('Aborted', 'AbortError');
   }
   const headers = new Headers(init.headers);
   if (init.body !== undefined && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
+  }
+  if (expectedVersion !== undefined) {
+    if (!headers.has('If-Match')) {
+      headers.set('If-Match', `"${expectedVersion}"`);
+    }
+    if (!headers.has('Idempotency-Key')) {
+      headers.set('Idempotency-Key', crypto.randomUUID());
+    }
   }
   const token = getStoredSessionToken();
   if (token && !headers.has('Authorization')) {
@@ -126,13 +143,6 @@ async function requestJSON<T>(path: string, init: RequestInit = {}): Promise<T> 
   return (parsed ?? {}) as T;
 }
 
-function writeHeaders(version: number): HeadersInit {
-  return {
-    'If-Match': `"${version}"`,
-    'Idempotency-Key': crypto.randomUUID(),
-  };
-}
-
 export const apiClient = {
   devLogin(email: string, signal?: AbortSignal): Promise<LoginResponse> {
     return requestJSON<LoginResponse>('/api/v1/auth/dev-login', {
@@ -167,10 +177,7 @@ export const apiClient = {
   },
 
   listDecisionNodes(buId: string, signal?: AbortSignal): Promise<{ items: DecisionNode[] }> {
-    return requestJSON<{ items: DecisionNode[] }>(
-      `/api/v1/business-units/${encodeURIComponent(buId)}/decision-nodes`,
-      { signal },
-    );
+    return requestJSON<{ items: DecisionNode[] }>(buPath(buId, '/decision-nodes'), { signal });
   },
 
   createDecisionNode(
@@ -185,9 +192,9 @@ export const apiClient = {
     },
     signal?: AbortSignal,
   ): Promise<DecisionNode> {
-    return requestJSON<DecisionNode>(`/api/v1/business-units/${encodeURIComponent(buId)}/decision-nodes`, {
+    return requestJSON<DecisionNode>(buPath(buId, '/decision-nodes'), {
       method: 'POST',
-      headers: writeHeaders(0),
+      expectedVersion: 0,
       body: JSON.stringify(payload),
       signal,
     });
@@ -201,10 +208,10 @@ export const apiClient = {
     signal?: AbortSignal,
   ): Promise<DecisionNode> {
     return requestJSON<DecisionNode>(
-      `/api/v1/business-units/${encodeURIComponent(buId)}/decision-nodes/${encodeURIComponent(nodeId)}/confirm`,
+      buPath(buId, `/decision-nodes/${encodeURIComponent(nodeId)}/confirm`),
       {
         method: 'POST',
-        headers: writeHeaders(version),
+        expectedVersion: version,
         body: JSON.stringify({
           risk_tier: 'low',
           target_lifecycle_state: 'Active',
@@ -216,10 +223,7 @@ export const apiClient = {
   },
 
   listImpactEdges(buId: string, signal?: AbortSignal): Promise<{ items: ImpactEdge[] }> {
-    return requestJSON<{ items: ImpactEdge[] }>(
-      `/api/v1/business-units/${encodeURIComponent(buId)}/impact-edges`,
-      { signal },
-    );
+    return requestJSON<{ items: ImpactEdge[] }>(buPath(buId, '/impact-edges'), { signal });
   },
 
   createImpactEdge(
@@ -227,19 +231,16 @@ export const apiClient = {
     payload: { source_node_id: string; target_node_id: string; edge_type: string },
     signal?: AbortSignal,
   ): Promise<ImpactEdge> {
-    return requestJSON<ImpactEdge>(`/api/v1/business-units/${encodeURIComponent(buId)}/impact-edges`, {
+    return requestJSON<ImpactEdge>(buPath(buId, '/impact-edges'), {
       method: 'POST',
-      headers: writeHeaders(0),
+      expectedVersion: 0,
       body: JSON.stringify(payload),
       signal,
     });
   },
 
   listGates(buId: string, signal?: AbortSignal): Promise<{ items: GateDecision[] }> {
-    return requestJSON<{ items: GateDecision[] }>(
-      `/api/v1/business-units/${encodeURIComponent(buId)}/gates`,
-      { signal },
-    );
+    return requestJSON<{ items: GateDecision[] }>(buPath(buId, '/gates'), { signal });
   },
 
   openGate(
@@ -253,9 +254,9 @@ export const apiClient = {
     },
     signal?: AbortSignal,
   ): Promise<GateDecision> {
-    return requestJSON<GateDecision>(`/api/v1/business-units/${encodeURIComponent(buId)}/gates`, {
+    return requestJSON<GateDecision>(buPath(buId, '/gates'), {
       method: 'POST',
-      headers: writeHeaders(0),
+      expectedVersion: 0,
       body: JSON.stringify(payload),
       signal,
     });
@@ -273,10 +274,10 @@ export const apiClient = {
     signal?: AbortSignal,
   ): Promise<GateDecision> {
     return requestJSON<GateDecision>(
-      `/api/v1/business-units/${encodeURIComponent(buId)}/gates/${encodeURIComponent(gateDecisionId)}/decisions`,
+      buPath(buId, `/gates/${encodeURIComponent(gateDecisionId)}/decisions`),
       {
         method: 'POST',
-        headers: writeHeaders(version),
+        expectedVersion: version,
         body: JSON.stringify(payload),
         signal,
       },
@@ -349,7 +350,7 @@ export const apiClient = {
   ): Promise<HandoffPackage> {
     const query = agentType ? `?agent_type=${encodeURIComponent(agentType)}` : '';
     return requestJSON<HandoffPackage>(
-      `/api/v1/business-units/${encodeURIComponent(buId)}/decision-nodes/${encodeURIComponent(nodeId)}/handoff${query}`,
+      buPath(buId, `/decision-nodes/${encodeURIComponent(nodeId)}/handoff${query}`),
       { signal },
     );
   },
