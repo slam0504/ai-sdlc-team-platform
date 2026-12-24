@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { apiClient, isAbortError } from '../api/client';
+import { useCallback, useEffect, useState } from 'react';
+import { apiClient } from '../api/client';
+import { useAbortableAction } from '../hooks/useAbortableAction';
 import type { AuditEventItem, VerifyChainResult } from '../types/api';
 import { ProblemAlert } from './ProblemAlert';
 
@@ -10,49 +11,29 @@ interface AuditChainViewProps {
 export function AuditChainView({ buId }: AuditChainViewProps) {
   const [chain, setChain] = useState<VerifyChainResult | null>(null);
   const [events, setEvents] = useState<AuditEventItem[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-
-  const auditAbortRef = useRef<AbortController | null>(null);
-  const auditEpochRef = useRef(0);
+  const auditAction = useAbortableAction();
 
   const loadAudit = useCallback(async () => {
-    auditAbortRef.current?.abort();
-    const controller = new AbortController();
-    auditAbortRef.current = controller;
-    auditEpochRef.current += 1;
-    const reqEpoch = auditEpochRef.current;
-
-    setError(null);
-    setLoading(true);
-    try {
-      const [verifyRes, eventsRes] = await Promise.all([
-        apiClient.verifyAuditChain(controller.signal),
-        apiClient.listAuditEvents(buId || undefined, 100, controller.signal),
-      ]);
-      if (controller.signal.aborted || auditEpochRef.current !== reqEpoch) return;
+    const res = await auditAction.run(({ signal }) =>
+      Promise.all([
+        apiClient.verifyAuditChain(signal),
+        apiClient.listAuditEvents(buId || undefined, 100, signal),
+      ]),
+    );
+    if (res.ok) {
+      const [verifyRes, eventsRes] = res.data;
       setChain(verifyRes);
       setEvents(eventsRes.items || []);
-    } catch (err) {
-      if (isAbortError(err) || controller.signal.aborted || auditEpochRef.current !== reqEpoch) return;
-      setError(err);
-    } finally {
-      if (!controller.signal.aborted && auditEpochRef.current === reqEpoch) {
-        setLoading(false);
-      }
     }
-  }, [buId]);
+  }, [buId, auditAction.run]);
 
   useEffect(() => {
     void loadAudit();
-    return () => {
-      auditAbortRef.current?.abort();
-    };
   }, [loadAudit]);
 
   return (
     <div className="form-stack">
-      <ProblemAlert error={error} />
+      <ProblemAlert error={auditAction.error} />
 
       <section className="panel form-stack">
         <div className="panel-header">
@@ -61,10 +42,10 @@ export function AuditChainView({ buId }: AuditChainViewProps) {
             type="button"
             className="btn btn-primary"
             data-testid="verify-chain-btn"
-            disabled={loading}
+            disabled={auditAction.loading}
             onClick={() => void loadAudit()}
           >
-            {loading ? '驗證中...' : '驗證雜湊鏈'}
+            {auditAction.loading ? '驗證中...' : '驗證雜湊鏈'}
           </button>
         </div>
 

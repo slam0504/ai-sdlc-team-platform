@@ -1,14 +1,9 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { apiClient, isAbortError } from '../api/client';
+import { useEffect, useState, type FormEvent } from 'react';
+import { apiClient } from '../api/client';
+import { SEED_ACCOUNTS } from '../constants/domain';
+import { useAbortableAction } from '../hooks/useAbortableAction';
 import type { LoginResponse } from '../types/api';
 import { ProblemAlert } from './ProblemAlert';
-
-const SEED_ACCOUNTS = [
-  { email: 'dev.builder@example.com', label: 'Alex (Builder · bu-alpha)' },
-  { email: 'eason.seller@example.com', label: 'Eason (Seller · bu-alpha)' },
-  { email: 'uria.buowner@example.com', label: 'Uria (BU Owner · 全 BU)' },
-  { email: 'audit.viewer@example.com', label: 'Riley (Auditor · 唯讀)' },
-];
 
 interface LoginViewProps {
   initialError?: unknown;
@@ -17,53 +12,29 @@ interface LoginViewProps {
 
 export function LoginView({ initialError, onAuthenticated }: LoginViewProps) {
   const [email, setEmail] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<unknown>(initialError ?? null);
-  const authAbortRef = useRef<AbortController | null>(null);
+  const authAction = useAbortableAction();
 
   useEffect(() => {
-    return () => {
-      authAbortRef.current?.abort();
-    };
-  }, []);
+    if (initialError !== undefined) {
+      authAction.setError(initialError);
+    }
+  }, [initialError, authAction.setError]);
 
   async function handleDevSubmit(e: FormEvent) {
     e.preventDefault();
-    authAbortRef.current?.abort();
-    const controller = new AbortController();
-    authAbortRef.current = controller;
-
-    setError(null);
-    setLoading(true);
-    try {
-      const res = await apiClient.devLogin(email.trim(), controller.signal);
-      if (controller.signal.aborted) return;
-      onAuthenticated(res);
-    } catch (err) {
-      if (isAbortError(err) || controller.signal.aborted) return;
-      setError(err);
-    } finally {
-      if (!controller.signal.aborted) {
-        setLoading(false);
-      }
+    const res = await authAction.run(({ signal }) => apiClient.devLogin(email.trim(), signal));
+    if (res.ok) {
+      onAuthenticated(res.data);
     }
   }
 
   async function handleGoogleLogin() {
-    authAbortRef.current?.abort();
-    const controller = new AbortController();
-    authAbortRef.current = controller;
-
-    setError(null);
-    setLoading(true);
-    try {
-      const res = await apiClient.startGoogleLogin(controller.signal);
-      if (controller.signal.aborted) return;
-      window.location.assign(res.auth_url);
-    } catch (err) {
-      if (isAbortError(err) || controller.signal.aborted) return;
-      setError(err);
-      setLoading(false);
+    const res = await authAction.run(
+      ({ signal }) => apiClient.startGoogleLogin(signal),
+      { keepLoadingOnSuccess: true },
+    );
+    if (res.ok) {
+      window.location.assign(res.data.auth_url);
     }
   }
 
@@ -78,14 +49,14 @@ export function LoginView({ initialError, onAuthenticated }: LoginViewProps) {
           </div>
         </div>
 
-        <ProblemAlert error={error} testId="login-error-alert" />
+        <ProblemAlert error={authAction.error} testId="login-error-alert" />
 
         <div className="form-stack">
           <button
             type="button"
             className="btn"
             data-testid="google-oauth-btn"
-            disabled={loading}
+            disabled={authAction.loading}
             onClick={handleGoogleLogin}
           >
             使用 Google OAuth 登入
@@ -115,9 +86,9 @@ export function LoginView({ initialError, onAuthenticated }: LoginViewProps) {
             type="submit"
             className="btn btn-primary"
             data-testid="login-submit-btn"
-            disabled={loading}
+            disabled={authAction.loading}
           >
-            {loading ? '登入中...' : '登入工作台'}
+            {authAction.loading ? '登入中...' : '登入工作台'}
           </button>
         </form>
 

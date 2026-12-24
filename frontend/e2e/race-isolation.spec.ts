@@ -1,302 +1,39 @@
 import { test, expect } from '@playwright/test';
-import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import crypto from 'node:crypto';
-import fs from 'node:fs';
-import http from 'node:http';
-import net from 'node:net';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { Client } from 'pg';
+import { startTestEnvironment, type TestEnvironment } from './helpers/test-server';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const frontendDir = path.resolve(__dirname, '..');
-const repoRoot = path.resolve(frontendDir, '..');
-const distDir = path.join(frontendDir, 'dist');
-
-const DEFAULT_TEST_DB_URL = 'postgres://sdlc:sdlc@127.0.0.1:54329/sdlc_test?sslmode=disable';
-
-let pgClient: Client | null = null;
-let testSchema = '';
-let apiProc: ChildProcess | null = null;
-let apiServerBinary = '';
-let webServer: http.Server | null = null;
+let env: TestEnvironment | null = null;
 let baseUrl = '';
-let apiLogs = '';
-
-async function getFreePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const srv = net.createServer();
-    srv.unref();
-    srv.on('error', reject);
-    srv.listen(0, '127.0.0.1', () => {
-      const addr = srv.address();
-      if (!addr || typeof addr === 'string') {
-        srv.close(() => reject(new Error('failed to allocate free port')));
-        return;
-      }
-      const { port } = addr;
-      srv.close((err) => {
-        if (err) reject(err);
-        else resolve(port);
-      });
-    });
-  });
-}
-
-function withSearchPath(rawUrl: string, schema: string): string {
-  const u = new URL(rawUrl);
-  u.searchParams.set('search_path', schema);
-  return u.toString();
-}
-
-async function waitForHealth(url: string, timeoutMs: number): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  let lastErr = '';
-  while (Date.now() < deadline) {
-    try {
-      const res = await fetch(url);
-      if (res.status === 200) {
-        return;
-      }
-      lastErr = `HTTP ${res.status}`;
-    } catch (err) {
-      lastErr = err instanceof Error ? err.message : String(err);
-    }
-    await new Promise((r) => setTimeout(r, 250));
-  }
-  throw new Error(`API server did not become healthy at ${url}: ${lastErr}\nLogs:\n${apiLogs}`);
-}
-
-function contentTypeFor(filePath: string): string {
-  const ext = path.extname(filePath).toLowerCase();
-  switch (ext) {
-    case '.html':
-      return 'text/html; charset=utf-8';
-    case '.js':
-    case '.mjs':
-      return 'application/javascript; charset=utf-8';
-    case '.css':
-      return 'text/css; charset=utf-8';
-    case '.json':
-      return 'application/json; charset=utf-8';
-    case '.svg':
-      return 'image/svg+xml';
-    case '.png':
-      return 'image/png';
-    default:
-      return 'application/octet-stream';
-  }
-}
-
-function proxyRequest(
-  req: http.IncomingMessage,
-  res: http.ServerResponse,
-  targetHost: string,
-  targetPort: number,
-): void {
-  const headers: http.OutgoingHttpHeaders = { ...req.headers };
-  headers.host = `${targetHost}:${targetPort}`;
-  const proxyReq = http.request(
-    {
-      hostname: targetHost,
-      port: targetPort,
-      path: req.url,
-      method: req.method,
-      headers,
-    },
-    (proxyRes) => {
-      res.writeHead(proxyRes.statusCode || 502, proxyRes.headers);
-      proxyRes.pipe(res, { end: true });
-    },
-  );
-  proxyReq.on('error', (err) => {
-    if (!res.headersSent) {
-      res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
-    }
-    res.end(JSON.stringify({ error: `proxy error: ${err.message}` }));
-  });
-  req.pipe(proxyReq, { end: true });
-}
-
-function startStaticAndProxyServer(apiPort: number, webPort: number): Promise<http.Server> {
-  return new Promise((resolve, reject) => {
-    const srv = http.createServer((req, res) => {
-      const reqUrl = req.url || '/';
-      const pathname = reqUrl.split('?')[0] || '/';
-
-      if (
-        pathname === '/healthz' ||
-        pathname === '/readyz' ||
-        pathname === '/mcp' ||
-        pathname.startsWith('/api/')
-      ) {
-        proxyRequest(req, res, '127.0.0.1', apiPort);
-        return;
-      }
-
-      const relPath = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
-      const candidate = path.resolve(distDir, relPath);
-      const safeInsideDist = candidate === distDir || candidate.startsWith(distDir + path.sep);
-
-      let fileToServe = path.join(distDir, 'index.html');
-      if (safeInsideDist && fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
-        fileToServe = candidate;
-      }
-
-      if (!fs.existsSync(fileToServe)) {
-        res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
-        res.end('frontend/dist not built');
-        return;
-      }
-
-      res.setHeader('Content-Type', contentTypeFor(fileToServe));
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('X-Frame-Options', 'DENY');
-      res.setHeader('Referrer-Policy', 'no-referrer');
-      res.writeHead(200);
-      fs.createReadStream(fileToServe).pipe(res);
-    });
-
-    srv.on('error', reject);
-    srv.listen(webPort, '127.0.0.1', () => resolve(srv));
-  });
-}
-
-async function seedNodeViaAPI(
-  apiBaseUrl: string,
-  token: string,
-  buId: string,
-  title: string,
-  summary: string,
-  visibilityGroup: string,
-): Promise<void> {
-  const res = await fetch(`${apiBaseUrl}/api/v1/business-units/${buId}/decision-nodes`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-      'If-Match': '"0"',
-      'Idempotency-Key': crypto.randomUUID(),
-    },
-    body: JSON.stringify({
-      node_type: 'promise',
-      title,
-      summary,
-      visibility_group: visibilityGroup,
-      rules: [`${buId} race baseline rule`],
-      corner_cases: [`${buId} race corner case`],
-    }),
-  });
-  if (res.status !== 201) {
-    throw new Error(`seed node ${title} in ${buId} failed (${res.status}): ${await res.text()}`);
-  }
-}
 
 test.beforeAll(async () => {
-  const baseDbUrl = (process.env.TEST_DATABASE_URL || '').trim() || DEFAULT_TEST_DB_URL;
-  testSchema = `p5_race_${crypto.randomBytes(6).toString('hex')}`;
-
-  pgClient = new Client({ connectionString: baseDbUrl });
-  await pgClient.connect();
-  await pgClient.query(`CREATE SCHEMA ${testSchema}`);
-
-  const scratchDir = path.join(repoRoot, '.scratch');
-  fs.mkdirSync(scratchDir, { recursive: true });
-  apiServerBinary = path.join(scratchDir, `race-api-server-${crypto.randomBytes(4).toString('hex')}`);
-
-  execFileSync('go', ['build', '-o', apiServerBinary, './cmd/server'], {
-    cwd: path.join(repoRoot, 'backend'),
-    stdio: 'pipe',
+  env = await startTestEnvironment({
+    schemaPrefix: 'p5_race',
+    binaryPrefix: 'race-api-server',
+    seeds: [
+      {
+        buId: 'bu-alpha',
+        title: 'ALPHA-RACE-SEED-101',
+        summary: 'Alpha baseline promise for race isolation regression',
+        visibilityGroup: 'grp-alpha-core',
+        rules: ['bu-alpha race baseline rule'],
+        cornerCases: ['bu-alpha race corner case'],
+      },
+      {
+        buId: 'bu-beta',
+        title: 'BETA-RACE-SECRET-777',
+        summary: 'Confidential Beta roadmap secret that must never overwrite Alpha or another user',
+        visibilityGroup: 'grp-beta-core',
+        rules: ['bu-beta race baseline rule'],
+        cornerCases: ['bu-beta race corner case'],
+      },
+    ],
   });
-
-  const apiPort = await getFreePort();
-  const webPort = await getFreePort();
-  const schemaDbUrl = withSearchPath(baseDbUrl, testSchema);
-  baseUrl = `http://127.0.0.1:${webPort}`;
-
-  apiProc = spawn(apiServerBinary, [], {
-    cwd: repoRoot,
-    env: {
-      ...process.env,
-      APP_ENV: 'development',
-      DEV_MOCK_LOGIN: 'true',
-      LLM_PROVIDER: 'mock',
-      HTTP_ADDR: `127.0.0.1:${apiPort}`,
-      DATABASE_URL: schemaDbUrl,
-      SEED_DIRECTORY_PATH: path.join(repoRoot, 'seed', 'mock_directory.yaml'),
-      GATE_MATRIX_PATH: path.join(repoRoot, 'policy', 'gate-signoff-matrix.yaml'),
-      MCP_ENDPOINT: `${baseUrl}/mcp`,
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  apiProc.stdout?.on('data', (chunk) => {
-    apiLogs += chunk.toString();
-  });
-  apiProc.stderr?.on('data', (chunk) => {
-    apiLogs += chunk.toString();
-  });
-
-  const apiBase = `http://127.0.0.1:${apiPort}`;
-  await waitForHealth(`${apiBase}/api/v1/health`, 30_000);
-
-  const loginRes = await fetch(`${apiBase}/api/v1/auth/dev-login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email: 'uria.buowner@example.com' }),
-  });
-  if (loginRes.status !== 200) {
-    throw new Error(`seed dev-login failed (${loginRes.status}): ${await loginRes.text()}`);
-  }
-  const loginJson = (await loginRes.json()) as { access_token: string };
-  await seedNodeViaAPI(
-    apiBase,
-    loginJson.access_token,
-    'bu-alpha',
-    'ALPHA-RACE-SEED-101',
-    'Alpha baseline promise for race isolation regression',
-    'grp-alpha-core',
-  );
-  await seedNodeViaAPI(
-    apiBase,
-    loginJson.access_token,
-    'bu-beta',
-    'BETA-RACE-SECRET-777',
-    'Confidential Beta roadmap secret that must never overwrite Alpha or another user',
-    'grp-beta-core',
-  );
-
-  webServer = await startStaticAndProxyServer(apiPort, webPort);
+  baseUrl = env.baseUrl;
 });
 
 test.afterAll(async () => {
-  if (webServer) {
-    await new Promise<void>((resolve) => webServer!.close(() => resolve()));
-    webServer = null;
-  }
-  if (apiProc && !apiProc.killed) {
-    apiProc.kill('SIGTERM');
-    await new Promise<void>((resolve) => {
-      const timer = setTimeout(() => {
-        if (apiProc && !apiProc.killed) apiProc.kill('SIGKILL');
-        resolve();
-      }, 3000);
-      apiProc!.once('exit', () => {
-        clearTimeout(timer);
-        resolve();
-      });
-    });
-    apiProc = null;
-  }
-  if (apiServerBinary && fs.existsSync(apiServerBinary)) {
-    fs.rmSync(apiServerBinary, { force: true });
-  }
-  if (pgClient) {
-    if (testSchema) {
-      await pgClient.query(`DROP SCHEMA IF EXISTS ${testSchema} CASCADE`).catch(() => {});
-    }
-    await pgClient.end().catch(() => {});
-    pgClient = null;
+  if (env) {
+    await env.stop();
+    env = null;
   }
 });
 
@@ -837,6 +574,100 @@ test('B9: delayed initial PAT list response does not overwrite newly issued PAT'
     expect(tok.revoked_at).toBeTruthy();
   }
   expect(tokensBody.items.filter((t) => !t.revoked_at)).toHaveLength(0);
+
+  expect(consoleErrors).toEqual([]);
+  expect(pageErrors).toEqual([]);
+});
+
+test('R2: create node clears form immediately after POST and preserves draft during delayed refresh', async ({
+  page,
+}) => {
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') {
+      consoleErrors.push(msg.text());
+    }
+  });
+  page.on('pageerror', (err) => {
+    pageErrors.push(err.message);
+  });
+
+  // 1. Login as dev.builder@example.com and wait for initial bu-alpha list load.
+  await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('login-email-input')).toBeVisible({ timeout: 8000 });
+  await page.getByTestId('login-email-input').fill('dev.builder@example.com');
+  await page.getByTestId('login-submit-btn').click();
+  await expect(page.getByTestId('current-user-info')).toContainText('usr-alpha-builder', {
+    timeout: 10_000,
+  });
+  await expect(page.getByTestId('node-list')).toContainText('ALPHA-RACE-SEED-101', {
+    timeout: 10_000,
+  });
+
+  // 2. Intercept POST + subsequent GET /decision-nodes to delay onRefresh().
+  let holdNextGet = false;
+  let releaseRefresh!: () => void;
+  const refreshGate = new Promise<void>((resolve) => {
+    releaseRefresh = resolve;
+  });
+  let refreshInterceptedResolve!: () => void;
+  const refreshIntercepted = new Promise<void>((resolve) => {
+    refreshInterceptedResolve = resolve;
+  });
+
+  await page.route('**/api/v1/business-units/bu-alpha/decision-nodes', async (route) => {
+    if (route.request().method() === 'POST') {
+      holdNextGet = true;
+      await route.continue();
+      return;
+    }
+    if (route.request().method() === 'GET' && holdNextGet) {
+      holdNextGet = false;
+      const response = await route.fetch();
+      const body = await response.text();
+      refreshInterceptedResolve();
+      await refreshGate;
+      await route
+        .fulfill({
+          status: response.status(),
+          headers: response.headers(),
+          body,
+        })
+        .catch(() => {});
+      return;
+    }
+    await route.continue();
+  });
+
+  // 3. Submit a new decision node and wait for delayed GET refresh to start.
+  await page.getByTestId('node-title-input').fill('First Created Node R2');
+  await page.getByTestId('node-summary-input').fill('First node summary R2');
+  await page.getByTestId('node-rules-input').fill('rule-r2-a');
+  await page.getByTestId('node-corner-cases-input').fill('corner-r2-a');
+  await page.getByTestId('create-node-btn').click();
+
+  await refreshIntercepted;
+
+  // 4. While refresh is pending: submit must stay disabled, and form must already be cleared.
+  await expect(page.getByTestId('create-node-btn')).toBeDisabled();
+  await expect(page.getByTestId('node-title-input')).toHaveValue('');
+  await expect(page.getByTestId('node-summary-input')).toHaveValue('');
+  await expect(page.getByTestId('node-rules-input')).toHaveValue('');
+  await expect(page.getByTestId('node-corner-cases-input')).toHaveValue('');
+
+  // 5. Type next draft while refresh is still pending, then release refresh.
+  await page.getByTestId('node-title-input').fill('second draft');
+  await page.getByTestId('node-summary-input').fill('second draft summary');
+  releaseRefresh();
+
+  // 6. After refresh completes: new node is rendered, submit re-enables, and draft is intact.
+  await expect(page.getByTestId('node-list')).toContainText('First Created Node R2', {
+    timeout: 10_000,
+  });
+  await expect(page.getByTestId('create-node-btn')).toBeEnabled({ timeout: 10_000 });
+  await expect(page.getByTestId('node-title-input')).toHaveValue('second draft');
+  await expect(page.getByTestId('node-summary-input')).toHaveValue('second draft summary');
 
   expect(consoleErrors).toEqual([]);
   expect(pageErrors).toEqual([]);
