@@ -48,11 +48,8 @@ func (h *AgentHandler) RegisterProtectedRoutes(mux *http.ServeMux, authMW func(h
 }
 
 func (h *AgentHandler) handleListBusinessUnits(w http.ResponseWriter, r *http.Request) {
-	principal, err := h.resolver.ResolvePrincipal(r)
+	principal, err := resolvePrincipalOrUnauthorized(h.resolver, r, "authentication required")
 	if err != nil {
-		if errorsx.CodeOf(err) == errorsx.CodeUnknown {
-			err = errorsx.Wrap(errorsx.CodeUnauthorized, "authentication required", err)
-		}
 		WriteProblem(w, r, err)
 		return
 	}
@@ -70,11 +67,8 @@ func (h *AgentHandler) handleListBusinessUnits(w http.ResponseWriter, r *http.Re
 }
 
 func (h *AgentHandler) handleGetProfile(w http.ResponseWriter, r *http.Request) {
-	principal, err := h.resolver.ResolvePrincipal(r)
+	principal, err := resolvePrincipalOrUnauthorized(h.resolver, r, "authentication required")
 	if err != nil {
-		if errorsx.CodeOf(err) == errorsx.CodeUnknown {
-			err = errorsx.Wrap(errorsx.CodeUnauthorized, "authentication required", err)
-		}
 		WriteProblem(w, r, err)
 		return
 	}
@@ -88,11 +82,8 @@ func (h *AgentHandler) handleGetProfile(w http.ResponseWriter, r *http.Request) 
 }
 
 func (h *AgentHandler) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {
-	principal, err := h.resolver.ResolvePrincipal(r)
+	principal, err := resolvePrincipalOrUnauthorized(h.resolver, r, "authentication required")
 	if err != nil {
-		if errorsx.CodeOf(err) == errorsx.CodeUnknown {
-			err = errorsx.Wrap(errorsx.CodeUnauthorized, "authentication required", err)
-		}
 		WriteProblem(w, r, err)
 		return
 	}
@@ -123,11 +114,8 @@ func (h *AgentHandler) handleUpdateProfile(w http.ResponseWriter, r *http.Reques
 }
 
 func (h *AgentHandler) handleGetHandoff(w http.ResponseWriter, r *http.Request) {
-	principal, err := h.resolver.ResolvePrincipal(r)
+	principal, err := resolvePrincipalOrUnauthorized(h.resolver, r, "authentication required")
 	if err != nil {
-		if errorsx.CodeOf(err) == errorsx.CodeUnknown {
-			err = errorsx.Wrap(errorsx.CodeUnauthorized, "authentication required", err)
-		}
 		WriteProblem(w, r, err)
 		return
 	}

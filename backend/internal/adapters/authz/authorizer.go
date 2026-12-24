@@ -11,16 +11,33 @@ import (
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/identity"
 )
 
-// Authorizer implements go-ddd-core/ports/auth.Authorizer with default-deny policy enforcement.
+// Authorizer implements go-ddd-core/ports/auth.Authorizer with default-deny declarative ActionRules.
 type Authorizer struct {
 	matrix gate.PolicyMatrix
+	rules  map[string]ActionRule
 }
 
-// NewAuthorizer constructs an Authorizer from a PolicyMatrix.
+// NewAuthorizer constructs an Authorizer from a PolicyMatrix using DefaultActionRules.
 func NewAuthorizer(matrix gate.PolicyMatrix) *Authorizer {
-	return &Authorizer{matrix: matrix}
+	return NewAuthorizerWithRules(matrix, DefaultActionRules())
 }
 
+// NewAuthorizerWithRules constructs an Authorizer with a custom declarative ActionRule table.
+func NewAuthorizerWithRules(matrix gate.PolicyMatrix, rules []ActionRule) *Authorizer {
+	ruleMap := make(map[string]ActionRule, len(rules))
+	for _, r := range rules {
+		if strings.TrimSpace(r.Action) == "" {
+			continue
+		}
+		ruleMap[r.Action] = cloneActionRule(r)
+	}
+	return &Authorizer{
+		matrix: matrix,
+		rules:  ruleMap,
+	}
+}
+
+// Allow enforces default-deny authorization using the declarative ActionRule table.
 func (a *Authorizer) Allow(ctx context.Context, caller auth.Identity, action string, resource auth.Resource) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -46,146 +63,20 @@ func (a *Authorizer) Allow(ctx context.Context, caller auth.Identity, action str
 		}
 	}
 
-	switch action {
-	case "admin:disable_user":
-		if isAgent {
-			return auth.ErrForbidden
-		}
-		if slices.Contains(roles, identity.RoleAuditor) {
-			return auth.ErrForbidden
-		}
-		if slices.Contains(roles, identity.RolePlatformAdmin) {
-			return nil
-		}
-		if slices.Contains(roles, identity.RoleBUOwner) {
-			rawTargetBUs, hasTargetBUs := caller.Claims["target_bu_ids"]
-			if !hasTargetBUs {
-				return auth.ErrForbidden
-			}
-			targetBUs := stringSliceFromValue(rawTargetBUs)
-			if len(targetBUs) == 0 {
-				return auth.ErrForbidden
-			}
-			actorBUs := stringSliceClaim(caller.Claims, "bu_ids")
-			for _, bu := range targetBUs {
-				if !slices.Contains(actorBUs, bu) {
-					return auth.ErrForbidden
-				}
-			}
-			return nil
-		}
-		return auth.ErrForbidden
-
-	case "decision:read":
-		if hasPlatformAdminRole(roles, caller.Claims) {
-			return auth.ErrForbidden
-		}
-		if canReadBusinessPlaintextRoles(roles) {
-			return nil
-		}
-		return auth.ErrForbidden
-
-	case "audit:read":
-		if isAgent || hasPlatformAdminRole(roles, caller.Claims) {
-			return auth.ErrForbidden
-		}
-		if canReadBusinessPlaintextRoles(roles) {
-			return nil
-		}
-		return auth.ErrForbidden
-
-	case "audit:verify_chain":
-		if hasPlatformAdminRole(roles, caller.Claims) || canReadBusinessPlaintextRoles(roles) {
-			return nil
-		}
-		return auth.ErrForbidden
-
-	case "gate:read":
-		if hasPlatformAdminRole(roles, caller.Claims) {
-			rawGateID, _ := caller.Claims["gate_id"].(string)
-			gateID, err := gate.ParseGateID(rawGateID)
-			if err != nil || gateID != gate.GateRoleGrant {
-				return auth.ErrForbidden
-			}
-			return nil
-		}
-		if canReadBusinessPlaintextRoles(roles) {
-			return nil
-		}
-		return auth.ErrForbidden
-
-	case "decision:write":
-		if slices.Contains(roles, identity.RoleAuditor) {
-			return auth.ErrForbidden
-		}
-		if hasPlatformAdminRole(roles, caller.Claims) {
-			return auth.ErrForbidden
-		}
-		if hasBusinessWriteRole(roles) {
-			return nil
-		}
-		return auth.ErrForbidden
-
-	case "gate:open":
-		if slices.Contains(roles, identity.RoleAuditor) {
-			return auth.ErrForbidden
-		}
-		if hasPlatformAdminRole(roles, caller.Claims) {
-			return auth.ErrForbidden
-		}
-		if isAgent {
-			rawGateID, _ := caller.Claims["gate_id"].(string)
-			if gateID, err := gate.ParseGateID(rawGateID); err == nil && (gateID == gate.GateRoleGrant || gateID == gate.GateDataErasure) {
-				return auth.ErrForbidden
-			}
-		}
-		if hasBusinessWriteRole(roles) {
-			return nil
-		}
-		return auth.ErrForbidden
-
-	case "decision:confirm_low_risk":
-		if isAgent {
-			return auth.ErrForbidden
-		}
-		if slices.Contains(roles, identity.RoleAuditor) || hasPlatformAdminRole(roles, caller.Claims) {
-			return auth.ErrForbidden
-		}
-		if slices.Contains(roles, identity.RoleSeller) {
-			return nil
-		}
-		return auth.ErrForbidden
-
-	case "gate:decide":
-		if isAgent && !a.matrix.AgentCanApproveGate {
-			return auth.ErrForbidden
-		}
-		if slices.Contains(roles, identity.RoleAuditor) && a.matrix.AuditorReadOnly {
-			return auth.ErrForbidden
-		}
-		rawGateID, _ := caller.Claims["gate_id"].(string)
-		gateID, err := gate.ParseGateID(rawGateID)
-		if err != nil {
-			return auth.ErrForbidden
-		}
-		if slices.Contains(roles, identity.RolePlatformAdmin) && gateID != gate.GateRoleGrant && !a.matrix.PlatformAdminBusinessSignoff {
-			return auth.ErrForbidden
-		}
-		rule, ok := a.matrix.RuleFor(gateID)
-		if !ok {
-			return auth.ErrForbidden
-		}
-		for _, r := range roles {
-			if slices.Contains(rule.RequiredRoles, r) {
-				return nil
-			}
-		}
-		return auth.ErrForbidden
-
-	default:
+	rule, ok := a.rules[action]
+	if !ok {
 		// default_decision: deny
 		return auth.ErrForbidden
 	}
+
+	return evaluateActionRule(ctx, rule, EvalContext{
+		Caller:   caller,
+		Action:   action,
+		Resource: resource,
+		Roles:    roles,
+		IsAgent:  isAgent,
+		Matrix:   a.matrix,
+	})
 }
 
 // IdentityFromPrincipal adapts a domain Principal into a ports/auth.Identity.
@@ -226,24 +117,6 @@ func hasPlatformAdminRole(roles []identity.Role, claims map[string]any) bool {
 	}
 	ownerRoles := parseIdentityRoles(stringSliceClaim(claims, "owner_roles"))
 	return slices.Contains(ownerRoles, identity.RolePlatformAdmin)
-}
-
-func canReadBusinessPlaintextRoles(roles []identity.Role) bool {
-	for _, r := range roles {
-		if r.CanApproveBusinessGate() || r == identity.RoleAuditor {
-			return true
-		}
-	}
-	return false
-}
-
-func hasBusinessWriteRole(roles []identity.Role) bool {
-	for _, r := range roles {
-		if r.CanApproveBusinessGate() {
-			return true
-		}
-	}
-	return false
 }
 
 func stringSliceClaim(claims map[string]any, key string) []string {

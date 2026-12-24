@@ -5,7 +5,6 @@ import (
 
 	mcpSDK "github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/platform"
 	appagent "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/agentbridge"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/agent"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/identity"
@@ -75,7 +74,7 @@ type gateRequestApprovalInput struct {
 
 // NewServer creates the MCP server with the 6 authorized personal agent tools.
 func NewServer(agentSvc *appagent.Service) *mcpSDK.Server {
-	srv := platform.NewMCPServer("ai-sdlc-intranet-mcp-gateway", "1.0.0")
+	srv := mcpSDK.NewServer(&mcpSDK.Implementation{Name: "ai-sdlc-intranet-mcp-gateway", Version: "1.0.0"}, nil)
 
 	mcpSDK.AddTool(srv, &mcpSDK.Tool{
 		Name:        agent.ToolPromiseRead,

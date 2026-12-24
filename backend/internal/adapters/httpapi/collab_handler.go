@@ -4,8 +4,6 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/slam0504/go-ddd-core/pkg/errorsx"
-
 	appcollab "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/collab"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/collab"
 )
@@ -41,11 +39,8 @@ func (h *CollabHandler) RegisterProtectedRoutes(mux *http.ServeMux, authMW func(
 }
 
 func (h *CollabHandler) handleAsk(w http.ResponseWriter, r *http.Request) {
-	principal, err := h.resolver.ResolvePrincipal(r)
+	principal, err := resolvePrincipalOrUnauthorized(h.resolver, r, "authentication required")
 	if err != nil {
-		if errorsx.CodeOf(err) == errorsx.CodeUnknown {
-			err = errorsx.Wrap(errorsx.CodeUnauthorized, "authentication required", err)
-		}
 		WriteProblem(w, r, err)
 		return
 	}
@@ -75,10 +70,7 @@ func (h *CollabHandler) handleAsk(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *CollabHandler) handleProviders(w http.ResponseWriter, r *http.Request) {
-	if _, err := h.resolver.ResolvePrincipal(r); err != nil {
-		if errorsx.CodeOf(err) == errorsx.CodeUnknown {
-			err = errorsx.Wrap(errorsx.CodeUnauthorized, "authentication required", err)
-		}
+	if _, err := resolvePrincipalOrUnauthorized(h.resolver, r, "authentication required"); err != nil {
 		WriteProblem(w, r, err)
 		return
 	}

@@ -1,14 +1,9 @@
 package httpapi
 
 import (
-	"crypto/hmac"
-	"crypto/sha256"
 	"crypto/subtle"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"net/http"
-	"path"
 	"slices"
 	"strings"
 	"time"
@@ -18,8 +13,6 @@ import (
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/authsvc"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/identity"
 )
-
-const pkceCookieName = "sdlc_oidc_pkce"
 
 // AuthHandlerConfig configures auth HTTP endpoints and PKCE state signing.
 type AuthHandlerConfig struct {
@@ -63,106 +56,6 @@ func (h *AuthHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/me/tokens", h.AuthMiddleware(http.HandlerFunc(h.handleListTokens)))
 	mux.Handle("DELETE /api/v1/me/tokens/{token_id}", h.AuthMiddleware(http.HandlerFunc(h.handleRevokeToken)))
 	mux.Handle("POST /api/v1/admin/users/{user_id}/disable", h.AuthMiddleware(http.HandlerFunc(h.handleDisableUser)))
-}
-
-// AuthMiddleware verifies Bearer JWT or pat_... tokens and attaches identity.Principal to the request context.
-func (h *AuthHandler) AuthMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		token, err := extractBearerToken(r)
-		if err != nil {
-			w.Header().Set("WWW-Authenticate", "Bearer")
-			WriteProblem(w, r, err)
-			return
-		}
-		principal, err := h.svc.AuthenticateBearer(r.Context(), token)
-		if err != nil {
-			if errorsx.CodeOf(err) == errorsx.CodeUnauthorized {
-				w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
-			}
-			WriteProblem(w, r, err)
-			return
-		}
-		if isStateChangingMethod(r.Method) &&
-			(principal.HasRole(identity.RoleAuditor) || principal.OwnerHasRole(identity.RoleAuditor)) &&
-			!isAuditorReadOnlyAllowedRequest(r.Method, r.URL.Path) {
-			WriteProblem(w, r, errorsx.New(errorsx.CodeForbidden, "auditor role is strictly read-only"))
-			return
-		}
-		ctx := WithPrincipal(r.Context(), principal)
-		next.ServeHTTP(w, r.WithContext(ctx))
-	})
-}
-
-func isStateChangingMethod(method string) bool {
-	switch method {
-	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
-		return true
-	default:
-		return false
-	}
-}
-
-func isAuditorReadOnlyAllowedRequest(method, rawPath string) bool {
-	return method == http.MethodPost && path.Clean(rawPath) == "/api/v1/collab/ask"
-}
-
-func extractBearerToken(r *http.Request) (string, error) {
-	vals := r.Header.Values("Authorization")
-	if len(vals) != 1 {
-		return "", errorsx.New(errorsx.CodeUnauthorized, "missing or ambiguous Authorization header")
-	}
-	parts := strings.SplitN(vals[0], " ", 2)
-	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
-		return "", errorsx.New(errorsx.CodeUnauthorized, "Authorization header must use Bearer scheme")
-	}
-	tok := parts[1]
-	if tok == "" || strings.ContainsAny(tok, " \t\r\n") {
-		return "", errorsx.New(errorsx.CodeUnauthorized, "invalid bearer token format")
-	}
-	return tok, nil
-}
-
-type pkceCookiePayload struct {
-	State    string `json:"state"`
-	Verifier string `json:"verifier"`
-	Exp      int64  `json:"exp"`
-}
-
-func (h *AuthHandler) signPKCECookie(p pkceCookiePayload) (string, error) {
-	raw, err := json.Marshal(p)
-	if err != nil {
-		return "", err
-	}
-	encoded := base64.RawURLEncoding.EncodeToString(raw)
-	mac := hmac.New(sha256.New, h.cfg.CookieSecret)
-	_, _ = mac.Write([]byte(encoded))
-	sig := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
-	return encoded + "." + sig, nil
-}
-
-func (h *AuthHandler) verifyPKCECookie(val string) (pkceCookiePayload, error) {
-	parts := strings.Split(val, ".")
-	if len(parts) != 2 {
-		return pkceCookiePayload{}, errors.New("malformed pkce cookie")
-	}
-	mac := hmac.New(sha256.New, h.cfg.CookieSecret)
-	_, _ = mac.Write([]byte(parts[0]))
-	expectedSig := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
-	if subtle.ConstantTimeCompare([]byte(parts[1]), []byte(expectedSig)) != 1 {
-		return pkceCookiePayload{}, errors.New("invalid pkce cookie signature")
-	}
-	raw, err := base64.RawURLEncoding.DecodeString(parts[0])
-	if err != nil {
-		return pkceCookiePayload{}, err
-	}
-	var p pkceCookiePayload
-	if err := json.Unmarshal(raw, &p); err != nil {
-		return pkceCookiePayload{}, err
-	}
-	if p.State == "" || p.Verifier == "" || time.Now().UTC().Unix() > p.Exp {
-		return pkceCookiePayload{}, errors.New("expired or incomplete pkce cookie")
-	}
-	return p, nil
 }
 
 func (h *AuthHandler) handleGoogleLogin(w http.ResponseWriter, r *http.Request) {
@@ -234,24 +127,6 @@ func (h *AuthHandler) handleGoogleCallback(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	writeJSON(w, http.StatusOK, toLoginResponse(loginRes))
-}
-
-func (h *AuthHandler) isCookieSecure(r *http.Request) bool {
-	return h.cfg.CookieSecure ||
-		strings.EqualFold(strings.TrimSpace(h.cfg.AppEnv), "production") ||
-		(r != nil && (r.TLS != nil || strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), "https")))
-}
-
-func clearPKCECookie(w http.ResponseWriter, secure bool) {
-	http.SetCookie(w, &http.Cookie{
-		Name:     pkceCookieName,
-		Value:    "",
-		Path:     "/api/v1/auth/google",
-		HttpOnly: true,
-		Secure:   secure,
-		SameSite: http.SameSiteLaxMode,
-		MaxAge:   -1,
-	})
 }
 
 func (h *AuthHandler) handleDevLogin(w http.ResponseWriter, r *http.Request) {
@@ -420,13 +295,6 @@ func toTokenMetaResponse(m identity.AgentTokenMeta) tokenMetaResponse {
 		ExpiresAt:   m.ExpiresAt,
 		CreatedAt:   m.CreatedAt,
 	}
-}
-
-func nonNilStrings(s []string) []string {
-	if s == nil {
-		return []string{}
-	}
-	return s
 }
 
 func toLoginResponse(res authsvc.LoginResult) map[string]any {

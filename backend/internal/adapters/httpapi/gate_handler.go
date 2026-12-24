@@ -1,25 +1,20 @@
 package httpapi
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
-	ddd "github.com/slam0504/go-ddd-core/domain"
 	"github.com/slam0504/go-ddd-core/pkg/errorsx"
 	"github.com/slam0504/go-ddd-core/ports/auth"
 
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/authz"
 	appgate "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/gate"
-	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/decision"
+	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/txkit"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/gate"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/identity"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/auditstore"
@@ -54,23 +49,6 @@ func (h *GateHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/business-units/{bu_id}/gates/{gate_decision_id}/decisions", h.handleDecideGate)
 }
 
-func (h *GateHandler) resolveAndCheckBU(r *http.Request, buID string) (identity.Principal, error) {
-	p, err := h.resolver.ResolvePrincipal(r)
-	if err != nil {
-		if errorsx.CodeOf(err) == errorsx.CodeUnknown {
-			return identity.Principal{}, errorsx.Wrap(errorsx.CodeUnauthorized, "authentication failed", err)
-		}
-		return identity.Principal{}, err
-	}
-	if err := decision.ValidateBUID(buID); err != nil {
-		return identity.Principal{}, errorsx.New(errorsx.CodeInvalidArgument, err.Error())
-	}
-	if !p.CanAccessBU(buID) {
-		return identity.Principal{}, errorsx.New(errorsx.CodeForbidden, "access denied to business unit "+buID)
-	}
-	return p, nil
-}
-
 func (h *GateHandler) authorizeAction(ctx context.Context, p identity.Principal, action, buID string, extra map[string]any) error {
 	if h.authorizer == nil {
 		return nil
@@ -87,7 +65,7 @@ func (h *GateHandler) authorizeAction(ctx context.Context, p identity.Principal,
 
 func (h *GateHandler) handleOpenGate(w http.ResponseWriter, r *http.Request) {
 	buID := r.PathValue("bu_id")
-	principal, err := h.resolveAndCheckBU(r, buID)
+	principal, err := resolvePrincipalAndCheckBU(h.resolver, r, buID)
 	if err != nil {
 		WriteProblem(w, r, err)
 		return
@@ -101,7 +79,7 @@ func (h *GateHandler) handleOpenGate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.handleWriteWithIdempotency(w, r, principal, buID, "open_gate", func(rawBody []byte, expectedVer int64) (func(context.Context) (int, any, string, int64, error), string, error) {
+	serveIdempotentWrite(w, r, principal, buID, "open_gate", h.idem, gateIdempotentRunner(h.svc), func(rawBody []byte, expectedVer int64) (preparedWriteFunc, string, error) {
 		var req openGateRequest
 		fingerprint, err := decodeStrictJSON(rawBody, &req)
 		if err != nil {
@@ -151,13 +129,9 @@ func (h *GateHandler) handleOpenGate(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func isPlatformAdminPrincipal(p identity.Principal) bool {
-	return p.HasRole(identity.RolePlatformAdmin) || p.OwnerHasRole(identity.RolePlatformAdmin)
-}
-
 func (h *GateHandler) handleListGates(w http.ResponseWriter, r *http.Request) {
 	buID := r.PathValue("bu_id")
-	principal, err := h.resolveAndCheckBU(r, buID)
+	principal, err := resolvePrincipalAndCheckBU(h.resolver, r, buID)
 	if err != nil {
 		WriteProblem(w, r, err)
 		return
@@ -209,7 +183,7 @@ func (h *GateHandler) handleListGates(w http.ResponseWriter, r *http.Request) {
 
 func (h *GateHandler) handleGetGate(w http.ResponseWriter, r *http.Request) {
 	buID := r.PathValue("bu_id")
-	principal, err := h.resolveAndCheckBU(r, buID)
+	principal, err := resolvePrincipalAndCheckBU(h.resolver, r, buID)
 	if err != nil {
 		WriteProblem(w, r, err)
 		return
@@ -239,14 +213,9 @@ func (h *GateHandler) handleGetGate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, toGateResponse(view))
 }
 
-type gateDriftProblemDetails struct {
-	ProblemDetails
-	GateState string `json:"gate_state,omitempty"`
-}
-
 func (h *GateHandler) handleDecideGate(w http.ResponseWriter, r *http.Request) {
 	buID := r.PathValue("bu_id")
-	principal, err := h.resolveAndCheckBU(r, buID)
+	principal, err := resolvePrincipalAndCheckBU(h.resolver, r, buID)
 	if err != nil {
 		WriteProblem(w, r, err)
 		return
@@ -293,7 +262,7 @@ func (h *GateHandler) handleDecideGate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	h.handleWriteWithIdempotency(w, r, principal, buID, "decide_gate:"+string(gdID), func(rawBody []byte, expectedVer int64) (func(context.Context) (int, any, string, int64, error), string, error) {
+	serveIdempotentWrite(w, r, principal, buID, "decide_gate:"+string(gdID), h.idem, gateIdempotentRunner(h.svc), func(rawBody []byte, expectedVer int64) (preparedWriteFunc, string, error) {
 		var req decideGateRequest
 		fingerprint, err := decodeStrictJSON(rawBody, &req)
 		if err != nil {
@@ -349,172 +318,35 @@ func (h *GateHandler) handleDecideGate(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (h *GateHandler) handleWriteWithIdempotency(
-	w http.ResponseWriter,
-	r *http.Request,
-	principal identity.Principal,
-	buID string,
-	operation string,
-	prepare func(rawBody []byte, expectedVersion int64) (func(txCtx context.Context) (status int, resp any, aggID string, version int64, err error), string, error),
-) {
-	serveIdempotentWrite(w, r, principal, buID, operation, h.idem, func(
+func gateIdempotentRunner(svc *appgate.Service) idempotentWriteRunner {
+	return func(
 		ctx context.Context,
 		idem auditstore.IdempotencyStore,
 		key auditstore.IdempotencyKey,
 		fingerprint string,
 		expiresAt time.Time,
-		fn func(txCtx context.Context) (int, json.RawMessage, string, int64, error),
-	) (int, json.RawMessage, int64, error) {
-		res, err := h.svc.ExecuteIdempotent(ctx, idem, key, fingerprint, expiresAt, func(txCtx context.Context) (appgate.IdempotentActionResult, error) {
-			st, body, aggID, ver, err := fn(txCtx)
+		fn func(txCtx context.Context) (txkit.IdempotentActionResult, error),
+	) (txkit.IdempotentReplayResult, error) {
+		res, err := svc.ExecuteIdempotent(ctx, idem, key, fingerprint, expiresAt, func(txCtx context.Context) (appgate.IdempotentActionResult, error) {
+			actionRes, err := fn(txCtx)
 			if err != nil {
 				return appgate.IdempotentActionResult{}, err
 			}
 			return appgate.IdempotentActionResult{
-				Status:           st,
-				ResponseBody:     body,
-				AggregateID:      aggID,
-				ResultingVersion: ver,
+				Status:           actionRes.Status,
+				ResponseBody:     actionRes.ResponseBody,
+				AggregateID:      actionRes.AggregateID,
+				ResultingVersion: actionRes.ResultingVersion,
 			}, nil
 		})
 		if err != nil {
-			return 0, nil, 0, err
+			return txkit.IdempotentReplayResult{}, err
 		}
-		return res.Status, res.ResponseBody, res.ResultingVersion, nil
-	}, prepare)
-}
-
-type openGateRequest struct {
-	GateID                 string          `json:"gate_id"`
-	TargetAggregateType    string          `json:"target_aggregate_type"`
-	TargetAggregateID      string          `json:"target_aggregate_id"`
-	TargetAggregateVersion int64           `json:"target_aggregate_version"`
-	Bindings               json.RawMessage `json:"bindings"`
-}
-
-func decodeBindingEntries(raw json.RawMessage) ([]gate.BindingEntry, error) {
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
-		return nil, nil
-	}
-	dec := json.NewDecoder(bytes.NewReader(trimmed))
-	dec.UseNumber()
-	var obj map[string]any
-	if err := dec.Decode(&obj); err != nil {
-		return nil, errorsx.Wrap(errorsx.CodeInvalidArgument, "bindings must be a JSON object", err)
-	}
-	if _, err := dec.Token(); err != io.EOF {
-		return nil, errorsx.New(errorsx.CodeInvalidArgument, "bindings must contain a single JSON object")
-	}
-	keys := make([]string, 0, len(obj))
-	for k := range obj {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	entries := make([]gate.BindingEntry, 0, len(keys))
-	for _, k := range keys {
-		if strings.TrimSpace(k) != k {
-			return nil, ddd.NewRuleViolation("INVALID_BINDING_KEY", fmt.Sprintf("binding key %q must not have leading or trailing whitespace", k))
-		}
-		switch v := obj[k].(type) {
-		case string:
-			entries = append(entries, gate.BindingEntry{
-				Key:         k,
-				Kind:        gate.BindingKindString,
-				StringValue: v,
-			})
-		case json.Number:
-			n, err := v.Int64()
-			if err != nil {
-				return nil, errorsx.New(errorsx.CodeInvalidArgument, fmt.Sprintf("binding %q numeric value must be an integer", k))
-			}
-			entries = append(entries, gate.BindingEntry{
-				Key:      k,
-				Kind:     gate.BindingKindInt,
-				IntValue: int(n),
-			})
-		default:
-			return nil, errorsx.New(errorsx.CodeInvalidArgument, fmt.Sprintf("binding %q must be a string or integer", k))
-		}
-	}
-	return entries, nil
-}
-
-type decideGateRequest struct {
-	Decision     string `json:"decision"`
-	ApproverRole string `json:"approver_role"`
-	MFAVerified  bool   `json:"mfa_verified"`
-	Note         string `json:"note"`
-}
-
-type approvalRecordDTO struct {
-	ApproverUserID string    `json:"approver_user_id"`
-	ApproverRole   string    `json:"approver_role"`
-	Decision       string    `json:"decision"`
-	MFAVerified    bool      `json:"mfa_verified"`
-	Note           string    `json:"note,omitempty"`
-	DecidedAt      time.Time `json:"decided_at"`
-}
-
-type gateDecisionResponse struct {
-	GateDecisionID         string              `json:"gate_decision_id"`
-	BUID                   string              `json:"bu_id"`
-	GateID                 string              `json:"gate_id"`
-	State                  string              `json:"state"`
-	TargetAggregateType    string              `json:"target_aggregate_type"`
-	TargetAggregateID      string              `json:"target_aggregate_id"`
-	TargetAggregateVersion int64               `json:"target_aggregate_version"`
-	AuthorUserID           string              `json:"author_user_id"`
-	ForbidAuthorApproval   bool                `json:"forbid_author_approval"`
-	MinApprovers           int                 `json:"min_approvers"`
-	RequiredRoles          []string            `json:"required_roles"`
-	MandatoryRoles         []string            `json:"mandatory_roles,omitempty"`
-	Approvals              []approvalRecordDTO `json:"approvals"`
-	Bindings               map[string]any      `json:"bindings,omitempty"`
-	ExpiresAt              time.Time           `json:"expires_at"`
-	AggregateVersion       int64               `json:"aggregate_version"`
-	CreatedAt              time.Time           `json:"created_at"`
-	UpdatedAt              time.Time           `json:"updated_at"`
-}
-
-func toGateResponse(v auditstore.GateDecisionView) gateDecisionResponse {
-	reqRoles := make([]string, 0, len(v.RequiredRoles))
-	for _, r := range v.RequiredRoles {
-		reqRoles = append(reqRoles, string(r))
-	}
-	mandRoles := make([]string, 0, len(v.MandatoryRoles))
-	for _, r := range v.MandatoryRoles {
-		mandRoles = append(mandRoles, string(r))
-	}
-	approvals := make([]approvalRecordDTO, 0, len(v.Approvals))
-	for _, a := range v.Approvals {
-		approvals = append(approvals, approvalRecordDTO{
-			ApproverUserID: a.ApproverUserID,
-			ApproverRole:   string(a.ApproverRole),
-			Decision:       string(a.Decision),
-			MFAVerified:    a.MFAVerified,
-			Note:           a.Note,
-			DecidedAt:      a.DecidedAt,
-		})
-	}
-	return gateDecisionResponse{
-		GateDecisionID:         string(v.GateDecisionID),
-		BUID:                   v.BUID,
-		GateID:                 string(v.GateID),
-		State:                  string(v.State),
-		TargetAggregateType:    v.TargetAggregateType,
-		TargetAggregateID:      v.TargetAggregateID,
-		TargetAggregateVersion: v.TargetAggregateVersion,
-		AuthorUserID:           v.AuthorUserID,
-		ForbidAuthorApproval:   v.ForbidAuthorApproval,
-		MinApprovers:           v.MinApprovers,
-		RequiredRoles:          reqRoles,
-		MandatoryRoles:         mandRoles,
-		Approvals:              approvals,
-		Bindings:               v.Bindings,
-		ExpiresAt:              v.ExpiresAt,
-		AggregateVersion:       v.AggregateVersion,
-		CreatedAt:              v.CreatedAt,
-		UpdatedAt:              v.UpdatedAt,
+		return txkit.IdempotentReplayResult{
+			Status:           res.Status,
+			ResponseBody:     res.ResponseBody,
+			ResultingVersion: res.ResultingVersion,
+			Replayed:         res.Replayed,
+		}, nil
 	}
 }
