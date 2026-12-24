@@ -77,15 +77,18 @@ func (s *Service) propagateStaleTx(
 }
 
 func downstreamTargetForEdge(edge domain.ImpactEdge, upstreamID domain.NodeID) (domain.NodeID, bool) {
-	switch edge.EdgeType {
-	case domain.EdgeDependsOn, domain.EdgeImplements:
+	sem, ok := edge.EdgeType.Semantic()
+	if !ok || !sem.PropagatesStale {
+		return "", false
+	}
+	if sem.DownstreamIsSource {
 		if edge.TargetNodeID == upstreamID {
 			return edge.SourceNodeID, true
 		}
-	case domain.EdgeSupports:
-		if edge.SourceNodeID == upstreamID {
-			return edge.TargetNodeID, true
-		}
+		return "", false
+	}
+	if edge.SourceNodeID == upstreamID {
+		return edge.TargetNodeID, true
 	}
 	return "", false
 }

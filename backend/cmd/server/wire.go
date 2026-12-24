@@ -1,0 +1,182 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	httpclientstd "github.com/slam0504/go-ddd-adapters/httpclient/std"
+	pgxdb "github.com/slam0504/go-ddd-adapters/ports/database/pgx"
+	"github.com/slam0504/go-ddd-adapters/transport/http/stdlib/health"
+	"github.com/slam0504/go-ddd-core/pkg/errorsx"
+	"github.com/slam0504/go-ddd-core/pkg/idgen"
+
+	adapteragent "github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/agentbridge"
+	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/authz"
+	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/directory"
+	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/httpapi"
+	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/llm"
+	mcpadapter "github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/mcp"
+	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/oidc"
+	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/platform"
+	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/policy"
+	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/postgres"
+	appagent "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/agentbridge"
+	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/authsvc"
+	appcollab "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/collab"
+	appdecision "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/decision"
+	appgate "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/gate"
+	portsoidc "github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/oidc"
+	"github.com/slam0504/ai-sdlc-team-platform/backend/migrations"
+)
+
+// BuildServerHandler wires migrations, seeds, services, HTTP routes, health checks, and MCP gateway.
+func BuildServerHandler(ctx context.Context, pool *pgxpool.Pool, cfg ServerConfig) (http.Handler, error) {
+	if pool == nil {
+		return nil, errors.New("server: pgxpool must not be nil")
+	}
+	if err := migrations.ApplyAll(ctx, pool); err != nil {
+		return nil, err
+	}
+
+	matrix, err := policy.LoadGateMatrix(cfg.GateMatrixPath)
+	if err != nil {
+		return nil, fmt.Errorf("server: load gate matrix: %w", err)
+	}
+
+	txMgr := pgxdb.NewTxManager(pool)
+	es := postgres.NewEventStore(pool)
+	idem := postgres.NewIdempotencyStore(pool)
+	decRepo := postgres.NewDecisionRepository(pool)
+	gateRepo := postgres.NewGateRepository(pool)
+	knowledgeIndex := postgres.NewKnowledgeIndex(pool)
+	profileStore := postgres.NewAgentProfileStore(pool)
+
+	aliases := directory.ParseEmailAliases(cfg.MockEmailAlias)
+	authStore := postgres.NewAuthStore(pool, postgres.WithEmailAliases(aliases))
+	if err := directory.LoadMockDirectory(ctx, cfg.SeedDirPath, authStore, decRepo); err != nil {
+		return nil, fmt.Errorf("server: load mock directory: %w", err)
+	}
+
+	llmReg, activeProvider, defaultModel, err := llm.BuildRegistry(cfg.LLMConfig)
+	if err != nil {
+		return nil, fmt.Errorf("server: build llm registry: %w", err)
+	}
+
+	var oidcCli portsoidc.Client
+	if cfg.OIDCIssuerURL != "" && cfg.OIDCClientID != "" {
+		httpCli, err := httpclientstd.New(httpclientstd.WithTimeout(10 * time.Second))
+		if err != nil {
+			return nil, fmt.Errorf("server: build oidc http client: %w", err)
+		}
+		oidcCli, err = oidc.NewClient(oidc.Config{
+			IssuerURL:    cfg.OIDCIssuerURL,
+			ClientID:     cfg.OIDCClientID,
+			ClientSecret: cfg.OIDCClientSec,
+			RedirectURL:  cfg.OIDCRedirectURL,
+			HTTPClient:   httpCli,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("server: build oidc client: %w", err)
+		}
+	}
+
+	jwtVerifier, err := platform.NewHMACJWTVerifier(cfg.JWTSecret, cfg.JWTIssuer)
+	if err != nil {
+		return nil, fmt.Errorf("server: build jwt verifier: %w", err)
+	}
+	authorizer := authz.NewAuthorizer(matrix)
+
+	authSvc := authsvc.NewService(authsvc.Config{
+		TxManager:     txMgr,
+		Directory:     authStore,
+		Tokens:        authStore,
+		OIDC:          oidcCli,
+		Authorizer:    authorizer,
+		JWTVerifier:   jwtVerifier,
+		SessionSigner: platform.NewHMACSessionSigner(cfg.JWTSecret, cfg.JWTIssuer),
+		Issuer:        cfg.JWTIssuer,
+		SessionTTL:    24 * time.Hour,
+		IDGen:         platform.NewULIDGenerator(),
+	})
+
+	decSvc := appdecision.NewService(txMgr, es, decRepo, platform.NewULIDGenerator(), idgen.UUIDv4())
+	gateSvc := appgate.NewService(txMgr, es, gateRepo, decRepo, authStore, matrix, platform.NewULIDGenerator(), idgen.UUIDv4())
+	collabSvc := appcollab.NewService(knowledgeIndex, llmReg, activeProvider, defaultModel)
+	agentSvc := appagent.NewService(
+		profileStore,
+		adapteragent.NewRenderer(),
+		txMgr,
+		es,
+		idem,
+		decRepo,
+		gateRepo,
+		decSvc,
+		gateSvc,
+		platform.NewULIDGenerator(),
+		cfg.MCPEndpoint,
+	)
+
+	authHandler, err := httpapi.NewAuthHandler(authSvc, httpapi.AuthHandlerConfig{
+		DevMockLogin:             cfg.DevMockLogin,
+		AppEnv:                   cfg.AppEnv,
+		CookieSecret:             cfg.CookieSecret,
+		CookieSecure:             cfg.CookieSecure,
+		AllowInsecureDevDefaults: cfg.AppEnv == "development" || cfg.AppEnv == "test",
+	})
+	if err != nil {
+		return nil, fmt.Errorf("server: init auth handler: %w", err)
+	}
+	decHandler := httpapi.NewDecisionHandler(decSvc, idem, httpapi.ContextPrincipalResolver{})
+	gateHandler := httpapi.NewGateHandler(gateSvc, idem, authorizer, httpapi.ContextPrincipalResolver{})
+	collabHandler := httpapi.NewCollabHandler(collabSvc, httpapi.ContextPrincipalResolver{})
+	agentHandler := httpapi.NewAgentHandler(agentSvc, httpapi.ContextPrincipalResolver{})
+
+	healthReg := &health.Registry{}
+	healthReg.MustRegister(platform.DBHealthCheck(pool))
+
+	mux := http.NewServeMux()
+	mux.Handle("/healthz", healthReg.LivenessHandler())
+	mux.Handle("/readyz", healthReg.ReadinessHandler())
+	mux.HandleFunc("GET /api/v1/health", newAPIHealthHandler(pool, activeProvider, defaultModel))
+
+	humanControlPlaneMux := http.NewServeMux()
+	decHandler.RegisterRoutes(humanControlPlaneMux)
+	gateHandler.RegisterRoutes(humanControlPlaneMux)
+	collabHandler.RegisterRoutes(humanControlPlaneMux)
+
+	agentAwareMux := http.NewServeMux()
+	agentHandler.RegisterRoutes(agentAwareMux)
+
+	humanControlPlaneHandler := authHandler.AuthMiddleware(rejectAgentOnHumanControlPlane(humanControlPlaneMux))
+	agentAwareHandler := authHandler.AuthMiddleware(agentAwareMux)
+
+	authHandler.RegisterRoutes(mux)
+	mux.Handle("GET /api/v1/business-units", agentAwareHandler)
+	mux.Handle("GET /api/v1/me/agent-profile", agentAwareHandler)
+	mux.Handle("PUT /api/v1/me/agent-profile", agentAwareHandler)
+	mux.Handle("GET /api/v1/business-units/{bu_id}/decision-nodes/{node_id}/handoff", agentAwareHandler)
+	mux.Handle("/api/v1/business-units/", humanControlPlaneHandler)
+	mux.Handle("/api/v1/audit/", humanControlPlaneHandler)
+	mux.Handle("/api/v1/collab/", humanControlPlaneHandler)
+	mux.Handle("/mcp", mcpadapter.NewHTTPHandler(authSvc, agentSvc))
+
+	return mux, nil
+}
+
+func rejectAgentOnHumanControlPlane(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		principal, ok := httpapi.PrincipalFromContext(r.Context())
+		if ok && principal.IsAgent {
+			httpapi.WriteProblem(w, r, errorsx.New(
+				errorsx.CodeForbidden,
+				"agent tokens must access project data via /mcp or authorized handoff endpoints",
+			))
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}

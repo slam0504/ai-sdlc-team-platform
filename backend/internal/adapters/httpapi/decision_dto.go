@@ -4,50 +4,15 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/txkit"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/decision"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/auditstore"
 )
 
-type whyRefDTO struct {
-	SourceType        string    `json:"source_type"`
-	SnapshotCASDigest string    `json:"snapshot_cas_digest"`
-	SourceID          string    `json:"source_id,omitempty"`
-	Summary           string    `json:"summary"`
-	CapturedAt        time.Time `json:"captured_at"`
-}
+type whyRefDTO = txkit.WhyRefDTO
 
 func toDomainWhyRefs(in []whyRefDTO) []decision.WhyReference {
-	if len(in) == 0 {
-		return nil
-	}
-	out := make([]decision.WhyReference, 0, len(in))
-	for _, r := range in {
-		out = append(out, decision.WhyReference{
-			SourceType:        r.SourceType,
-			SnapshotCASDigest: r.SnapshotCASDigest,
-			SourceID:          r.SourceID,
-			Summary:           r.Summary,
-			CapturedAt:        r.CapturedAt,
-		})
-	}
-	return out
-}
-
-func fromDomainWhyRefs(in []decision.WhyReference) []whyRefDTO {
-	if len(in) == 0 {
-		return nil
-	}
-	out := make([]whyRefDTO, 0, len(in))
-	for _, r := range in {
-		out = append(out, whyRefDTO{
-			SourceType:        r.SourceType,
-			SnapshotCASDigest: r.SnapshotCASDigest,
-			SourceID:          r.SourceID,
-			Summary:           r.Summary,
-			CapturedAt:        r.CapturedAt,
-		})
-	}
-	return out
+	return txkit.ToDomainWhyRefs(in, nil)
 }
 
 type createNodeRequest struct {
@@ -147,7 +112,7 @@ func toNodeResponse(v auditstore.DecisionNodeView) decisionNodeResponse {
 		SpecDigest:            v.SpecDigest,
 		CodeCommitSHA:         v.CodeCommitSHA,
 		TaskRunID:             v.TaskRunID,
-		WhyRefs:               fromDomainWhyRefs(v.WhyRefs),
+		WhyRefs:               txkit.FromDomainWhyRefs(v.WhyRefs),
 		Rules:                 v.Rules,
 		CornerCases:           v.CornerCases,
 		StaleReason:           v.StaleReason,
