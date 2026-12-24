@@ -15,6 +15,7 @@ FE_E2E_LINES=1291
 - `wrapConflictError`: 3
 - `canonicalJSON`: 2
 - `ifMatchPattern`: 4
+- `parseIfMatchVersion`: 1（`backend/internal/application/agentbridge/service.go:1732`，另 `backend/internal/adapters/httpapi/decision_handler.go:736` 有 `parseWriteHeaders`）
 - `handleWriteWithIdempotency`: 2
 - `appendNodeEvents|appendGateEvents`: 2
 - `writeProblem|WriteProblem`: 2
