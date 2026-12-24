@@ -1,45 +1,42 @@
 # 交接紀錄：simplify-flexibility-refactor-p1-txkit-decision
 
-- **一句話結論**：通過（R2）— 已同步 `origin/feat/simplify-flexibility-refactor`（`921fc39`）、完成泛型 `txkit.ExecuteIdempotent[T]` 與 `ParseStrictUUID`、`MemTxManager` 交易序列化鎖與深拷貝隔離，並通過 M1 R2 全部 9 項驗收（含 Go 137 案與 Playwright 7 案全綠），已推送至 `origin/feat/simplify-flexibility-refactor-p1-txkit-decision`（HEAD：`84aa72e22136f5d5827f040283db10a20268fe0b`）。
+- **一句話結論**：通過（R3）— 已依 `review-p1-r2.md` 精準修正 `memstores.go` 深拷貝 nil 零值保留（阻塞項）與 `memstores_test.go` 併發測試確定性同步（建議項），通過 targeted `-race` 與完整 `scripts/verify-phase.sh`（exit 0），已推送至 `origin/feat/simplify-flexibility-refactor-p1-txkit-decision`（HEAD：`17fc0228262f02a9fedde389a40c50e29bf19174`）。
 - **關鍵事實（最多 5 行）**：
-  1. 同步整合分支：`git merge --no-edit origin/feat/simplify-flexibility-refactor` 合併 `921fc39`（於 `9bd1357`），確認 `.scratch/simplify-baseline/baseline.md` 已含 `parseIfMatchVersion: 1` 且 `docs/plan/simplify-flexibility-refactor-plan.md` 允許 `backend/internal/testutil/memstores*.go`。
-  2. 泛型契約修正（`txkit.go` 404 行、`txkit_test.go` 542 行）：新增 `TypedActionResult[T]`、`TypedReplayResult[T]` 與 `ExecuteIdempotent[T any]`（一般型別 JSON 編解碼、`json.RawMessage` 保留原始 bytes 不重排），既有 `IdempotentExecutor.ExecuteIdempotent` 委派至 `ExecuteIdempotent[json.RawMessage]` 零重複邏輯；另保留 `ParseIdempotencyUUID`（HTTP）並新增 `ParseStrictUUID`（MCP 36 字元 regex）。
-  3. 記憶體交易隔離與深拷貝（`memstores.go` 604 行、`memstores_test.go` 345 行）：`MemTxManager` 新增 `txMu` 序列化鎖（鎖序 `txMu -> store.mu`），於 `Snapshot`/`Restore`、`Upsert*`/`Append`/`Save`、`Get*`/`List*` 全面套用深拷貝（含 `cloneAnyMap` 遞迴深拷貝），補齊 `TestMemTxManager_ConcurrentFailureDoesNotClobberCommittedTx` 與 `TestMemTxManager_RollbackRestoresMutatedSlicesAndMaps`。
-  4. 完整實測通過：`verify-phase.sh` exit 0、`run-acceptance-tests.sh`（未設 `SKIP_PLAYWRIGHT=1`，於 `frontend/` 執行 `npm ci && npm run build` 後實跑）產出 `go-junit.xml`（`tests=137 failures=0 errors=0 skipped=0`）與 `playwright-junit.xml`（`tests=7 failures=0 errors=0 skipped=0`），詳細摘要位於 `/Users/eason/playground/project/ai-sdlc-team-platform-p1/.scratch/m1-r2-verify.log`。
-  5. 靜態與工作樹檢查全過：單包 `-race`、架構相依、單檔 `<=700` 行、`decision` 內 `ExecuteIdempotent` 定義數 `0`、`baseline.md` 指標、`git status --porcelain` 完全乾淨。
+  1. 變更範圍嚴格限定於 `backend/internal/testutil/memstores.go`（+22/-3，共 623 行）與 `backend/internal/testutil/memstores_test.go`（+285/-5，共 625 行），未改動其他檔案。
+  2. 修正 R2 阻塞項：`cloneAnyValue` 於 `case []any:` 的 `nil` 分支改回傳型別化 `([]any)(nil)`；新增 `reflectValueForType(cloned any, targetType reflect.Type) reflect.Value`（`nil` 回傳 `reflect.Zero(targetType)`，其餘安全檢查 `AssignableTo`/`ConvertibleTo`），統一用於 `reflect.Slice` 元素與 `reflect.Map` 鍵／值寫入，消除 `reflect.ValueOf(nil)` 刪鍵與 panic 風險。
+  3. 補齊 R2 阻塞項回歸測試（TDD 先紅後綠）：`TestMemGateRepo_CloneAnyValuePreservesTypedNilsAndNestedNils` 經 `MemGateRepo.UpsertGate` + `GetGate` 及交易回滾驗證 `map[string][]any{"keep": nil}`、`[][]any{nil}`、`map[string]any{"nil_val": nil}`、`map[string]map[string]any{"keep_map": nil}`、`map[int]any{1: nil}`、`map[any]any{nil: ..., "k": nil}` 與 `[]error{nil}`。
+  4. 修正 R2 建議項：`TestMemTxManager_ConcurrentFailureDoesNotClobberCommittedTx` 移除固定 `time.Sleep(25 * time.Millisecond)`，改以 `txAEntered`／`txBAboutToEnter`／`txBEntered` 通道與 `txLifecycleProbe`（`RollbackTarget`）確定性驗證交易 B 的 `Snapshot()` 與回呼皆嚴格發生於交易 A 回滾完成之後，且回滾不覆寫 B 提交的節點與事件（`-race -count=20` 全過）。
+  5. 完整驗證通過：targeted `-race`（`testutil`、`txkit`、`decision`）exit 0、`bash scripts/verify-phase.sh`（`gofmt`、`go vet`、全後端 `go test -race -count=1 ./...` 含 Postgres 16 與 Docker E2E）exit 0、`git status --porcelain` 完全乾淨。
 
-- **目前狀態**：待審查 R2（分支：`feat/simplify-flexibility-refactor-p1-txkit-decision`，最新 SHA：`84aa72e22136f5d5827f040283db10a20268fe0b`）
+- **目前狀態**：待審查 R3（分支：`feat/simplify-flexibility-refactor-p1-txkit-decision`，最新 SHA：`17fc0228262f02a9fedde389a40c50e29bf19174`）
 - **基準起點**：`simplify-flexibility-refactor-base-v1`（`f9bbe1cce2c16025dbaf834793e096275111766c`，並已合併 `origin/feat/simplify-flexibility-refactor` `921fc39`）
-- **相關連結**：規劃書 `simplify-flexibility-refactor-plan-v1` ｜ 票單 `simplify-flexibility-refactor-plan-v1`
+- **相關連結**：規劃書 `simplify-flexibility-refactor-plan-v1` ｜ 票單 `simplify-flexibility-refactor-plan-v1` ｜ 前輪審查 `review-p1-r2.md`
 
-## 1. R2 修正摘要與已做的決定
-- **`ExecuteIdempotent[T any]` 泛型實作與過渡零重複**：
-  - `backend/internal/application/txkit/txkit.go` 定義 `TypedActionResult[T any]`、`TypedReplayResult[T any]` 與頂層泛型函式 `ExecuteIdempotent[T any]`；透過 `encodeIdempotentResponse[T]`／`decodeIdempotentResponse[T]` 對一般可 JSON 序列化型別執行 `json.Marshal`/`json.Unmarshal`，對 `json.RawMessage` 則以 `slices.Clone` 直接保留原始 bytes 不重排。
-  - `IdempotentExecutor.ExecuteIdempotent` 維持既有 `IdempotentActionResult`/`IdempotentReplayResult` 簽章供 `decision.Service` 過渡嵌入，內部直接委派 `ExecuteIdempotent[json.RawMessage]`。
-  - 保留 `ParseIdempotencyUUID`（`uuid.Parse`，HTTP 契約）並新增 `ParseStrictUUID`（`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`，MCP 契約）。
-- **`MemTxManager` 交易序列化與全面深拷貝**：
-  - `MemTxManager` 持有 `txMu sync.Mutex`，`WithinTx` 於整個 `Snapshot() -> fn(ctx) -> restore()` 期間持有 `txMu`，維持單一鎖序 `txMu -> 各 store.mu`，徹底避免併發失敗交易回滾覆寫已提交交易。
-  - 新增 `cloneEventEnvelope`、`cloneEventEnvelopes`、`cloneIdempotencyRecord`、`cloneIdemMap`、`cloneDecisionNodeView`、`cloneNodeMap`、`cloneGateDecisionView`、`cloneGateMap`、`cloneAnyMap`/`cloneAnyValue`（支援 `map[string]any` 與任意 nested slice/map），覆蓋所有 `Snapshot`、`restore`、寫入與讀取回傳路徑。
-- **完整含 Playwright 驗收**：
-  - 於 `frontend/` 執行 `npm ci && npm run build`（產出 `.gitignore` 內之 `node_modules/` 與 `dist/`），隨後以絕對 JUnit 路徑執行 `scripts/run-acceptance-tests.sh`，確認同時產出 `go-junit.xml` 與 `playwright-junit.xml` 且零失敗零跳過。
+## 1. R3 修正摘要與已做的決定（承接 R2 成果）
+- **R3 深拷貝型別化零值保護（`backend/internal/testutil/memstores.go`）**：
+  - `cloneAnyValue` 的 `case []any:` 在 `val == nil` 時回傳 `([]any)(nil)`，避免轉為 untyped `nil` 遺失型別（`cloneAnyMap(nil)` 原已回傳 `(map[string]any)(nil)`）。
+  - 新增 `reflectValueForType(cloned any, targetType reflect.Type) reflect.Value`：遇到 `cloned == nil` 回傳 `reflect.Zero(targetType)`；非 `nil` 則回傳 `reflect.ValueOf(cloned)`（經 `AssignableTo`／`ConvertibleTo` 安全保護）。
+  - `reflect.Slice` 的 `cp.Index(i).Set(...)` 與 `reflect.Map` 的 `cp.SetMapIndex(keyVal, elemVal)`（鍵與值皆深拷貝並經 `reflectValueForType` 轉換）均不再對 `nil` 呼叫 `reflect.ValueOf(nil)`。
+- **R3 併發測試確定性同步與回歸測試（`backend/internal/testutil/memstores_test.go`）**：
+  - 移除 `TestMemTxManager_ConcurrentFailureDoesNotClobberCommittedTx` 內的 `time.Sleep(25 * time.Millisecond)`，改用 `txAEntered`、`txBAboutToEnter`、`txBEntered` 明確同步與 `txLifecycleProbe` 驗證 `Snapshot()`／回呼排序與回滾隔離。
+  - 新增 `TestMemGateRepo_CloneAnyValuePreservesTypedNilsAndNestedNils`（先於修復前執行確認重現 `keep` 鍵遺失與 `[][]any{nil}` panic，修復後全綠）。
+- **R2 已定案項目維持不變**：
+  - `txkit.ExecuteIdempotent[T any]`、`ParseStrictUUID`、`IdempotentExecutor.ExecuteIdempotent` 委派、`decision` 重構與 `MemTxManager.txMu` 序列化鎖均未再變動。
 
 ## 2. 已驗證／未驗證
-- **已驗證**（受測 SHA：`84aa72e22136f5d5827f040283db10a20268fe0b` 對應檔案狀態，`git status --porcelain` 無待提交異動）：
-  1. `bash scripts/verify-phase.sh` → exit 0（`gofmt -l` 無輸出、`go vet ./...`、`go test -race -count=1 ./...` 含 Postgres 16 與 Docker E2E 全過）
-  2. `(cd backend && go test -race -count=1 ./internal/application/txkit/... ./internal/application/decision/... ./internal/testutil/...)` → exit 0
-  3. `! (cd backend && go list -f '{{join .Imports "\n"}}' ./internal/application/... | grep -q '/internal/adapters')` → exit 0
-  4. `! (cd backend && go list -f '{{join .Imports "\n"}}' ./internal/testutil/... | grep -Eq '/internal/(application|adapters)')` → exit 0
-  5. `find backend/internal/application/decision backend/internal/application/txkit -name '*.go' ! -name '*_test.go' | xargs wc -l | awk '$2!="total" && $1>700 {print; bad=1} END{exit bad}'` → exit 0（`txkit.go` 404 行、`decision/*.go` 89–189 行）
-  6. `test "$(grep -rn 'func (.*) ExecuteIdempotent\|func ExecuteIdempotent' backend/internal/application/decision --include='*.go' | grep -v _test.go | wc -l | tr -d ' ')" = "0"` → exit 0
-  7. `grep -cE '^(PROD_LINES|TEST_LINES|TEST_COUNT)=[0-9]+$' .scratch/simplify-baseline/baseline.md | grep -qx 3 && grep -q 'parseIfMatchVersion' .scratch/simplify-baseline/baseline.md` → exit 0
-  8. `mkdir -p .scratch/tmp .scratch/junit && TMPDIR="$PWD/.scratch/tmp" bash scripts/run-acceptance-tests.sh "$PWD/.scratch/junit" && rm -rf .scratch/junit .scratch/tmp` → exit 0（`go-junit.xml`: `tests=137 failures=0 errors=0 skipped=0`；`playwright-junit.xml`: `tests=7 failures=0 errors=0 skipped=0`；彙整記錄：`/Users/eason/playground/project/ai-sdlc-team-platform-p1/.scratch/m1-r2-verify.log`）
-  9. `git status --porcelain` → exit 0（空輸出，工作樹完全乾淨）
-- **未驗證**：
-  - `ac_trace.py --verify-chain`／`--run --regression`（留待整合／回歸階段執行）
+- **本輪 R3 已驗證**（受測 SHA：`17fc0228262f02a9fedde389a40c50e29bf19174`，`git status --porcelain` 無待提交異動）：
+  1. `(cd backend && go test -race -count=1 ./internal/testutil/... ./internal/application/txkit/... ./internal/application/decision/...)` → exit 0（含新增回歸測試全數通過）
+  2. `(cd backend && go test -race -count=20 ./internal/testutil/... -run TestMemTxManager_ConcurrentFailureDoesNotClobberCommittedTx)` → exit 0（20 次連續通過）
+  3. `bash scripts/verify-phase.sh` → exit 0（`gofmt -l` 無輸出、`go vet ./...`、`go test -race -count=1 ./...` 全套件含 Postgres 16 與 Docker E2E 全過）
+  4. `git diff --check`、無 `time.Sleep` 殘留檢查、`testutil` 不相依 `application`/`adapters` 檢查 → exit 0
+  5. `git status --porcelain` → exit 0（空輸出，工作樹完全乾淨）
+- **本輪 R3 未重跑（原因說明）**：
+  - `scripts/run-acceptance-tests.sh`（Playwright 前端 E2E）：本輪僅修改 `backend/internal/testutil/memstores*.go` 測試工具，前輪 R2（`84aa72e`）已實跑通過 Go 137 案 + Playwright 7 案（記錄見 `.scratch/m1-r2-verify.log`）。
+  - `ac_trace.py --verify-chain`／`--run --regression`（留待整合／回歸階段執行）。
 
 ## 3. 下一步
 1. 整合者於 `ai-sdlc-team-platform-records` 提交 `simplify-flexibility-refactor/handoff-p1.md`。
-2. 整合者啟動 R2 獨立唯讀審查者與稽核者審查 `84aa72e22136f5d5827f040283db10a20268fe0b`。
+2. 整合者啟動 R3 獨立唯讀審查者審查 `17fc0228262f02a9fedde389a40c50e29bf19174`。
 
 ## 4. 環境設定（嚴禁寫入密碼或 Token）
 - 測試 PostgreSQL 16：`127.0.0.1:54329`（`backend/internal/testutil/pgtest.go` 預設連線 `TEST_DATABASE_URL`）。
