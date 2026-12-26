@@ -4,7 +4,7 @@ import {
   clearStoredSessionToken,
   getStoredSessionToken,
 } from '../api/client';
-import type { GateDecision, ProblemDetails } from '../types/api';
+import type { DecisionNode, GateDecision, ProblemDetails } from '../types/api';
 
 export interface WorkspaceBlockStats {
   node_count: number;
@@ -258,6 +258,35 @@ export interface OpsFeedbackResponse {
   reports: OpsWeeklyReport[];
 }
 
+export interface NodeComment {
+  comment_id: string;
+  bu_id: string;
+  node_id: string;
+  author_user_id: string;
+  author_role: string;
+  body: string;
+  created_at: string;
+}
+
+export interface ReviseDecisionNodePayload {
+  title?: string;
+  summary?: string;
+  active_paying_customers?: number;
+  rules?: string[];
+  corner_cases?: string[];
+}
+
+function formatIfMatchHeader(etagOrVersion: string | number): string {
+  if (typeof etagOrVersion === 'number') {
+    return `"${etagOrVersion}"`;
+  }
+  const trimmed = etagOrVersion.trim();
+  if (trimmed.startsWith('"') && trimmed.endsWith('"')) {
+    return trimmed;
+  }
+  return `"${trimmed}"`;
+}
+
 let stage2UnauthorizedHandler: (() => void) | null = null;
 
 export function registerStage2UnauthorizedHandler(handler: (() => void) | null): void {
@@ -492,6 +521,60 @@ export const stage2Api = {
         note: note || `${decision} via inline gate`,
       },
       signal,
+    );
+  },
+
+  getDecisionNode(buId: string, nodeId: string, signal?: AbortSignal): Promise<DecisionNode> {
+    return requestStage2<DecisionNode>(
+      buUrl(buId, `/decision-nodes/${encodeURIComponent(nodeId)}`),
+      { signal },
+    );
+  },
+
+  reviseDecisionNode(
+    buId: string,
+    nodeId: string,
+    etagOrVersion: string | number,
+    payload: ReviseDecisionNodePayload,
+    signal?: AbortSignal,
+  ): Promise<DecisionNode> {
+    return requestStage2<DecisionNode>(
+      buUrl(buId, `/decision-nodes/${encodeURIComponent(nodeId)}`),
+      {
+        method: 'PATCH',
+        ifMatch: formatIfMatchHeader(etagOrVersion),
+        idempotent: true,
+        body: JSON.stringify(payload),
+        signal,
+      },
+    );
+  },
+
+  listNodeComments(
+    buId: string,
+    nodeId: string,
+    signal?: AbortSignal,
+  ): Promise<{ items: NodeComment[] }> {
+    return requestStage2<{ items: NodeComment[] }>(
+      buUrl(buId, `/decision-nodes/${encodeURIComponent(nodeId)}/comments`),
+      { signal },
+    );
+  },
+
+  createNodeComment(
+    buId: string,
+    nodeId: string,
+    body: string,
+    signal?: AbortSignal,
+  ): Promise<NodeComment> {
+    return requestStage2<NodeComment>(
+      buUrl(buId, `/decision-nodes/${encodeURIComponent(nodeId)}/comments`),
+      {
+        method: 'POST',
+        idempotent: true,
+        body: JSON.stringify({ body }),
+        signal,
+      },
     );
   },
 };
