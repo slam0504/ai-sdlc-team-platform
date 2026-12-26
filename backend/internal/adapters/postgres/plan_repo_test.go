@@ -441,3 +441,63 @@ func TestPlanRepository_ReadSnapshotConsistency_ConcurrentUpdate(t *testing.T) {
 		t.Fatalf("expected at least 20 concurrent read cycles during updates, got %d", gotReads)
 	}
 }
+
+func TestPlanRepository_LookupUniqueDropPlanIDByTargetNode(t *testing.T) {
+	pool := testutil.NewTestDB(t)
+	ctx := context.Background()
+	seedPlanTestBUs(t, ctx, pool)
+
+	repo := postgres.NewPlanRepository(pool)
+	now := time.Date(2026, 12, 26, 12, 30, 0, 0, time.UTC)
+
+	seedPlan := func(id string, status plan.Status, op plan.DraftOperation, targetNodeID string) {
+		p := plan.RehydratePlan(plan.RehydratePlanParams{
+			ID:              id,
+			BUID:            "bu-alpha",
+			Title:           "Plan " + id,
+			Goal:            "Goal " + id,
+			Status:          status,
+			Layer:           plan.LayerTechnical,
+			VisibilityGroup: "grp-alpha-core",
+			SourceGroups:    []string{"grp-alpha-core"},
+			Version:         1,
+			CreatedBy:       "usr-seller",
+			UpdatedBy:       "usr-seller",
+			NodeDrafts: []plan.NodeDraft{{
+				ID:                    id + "-d1",
+				Title:                 "Draft " + id,
+				NodeType:              decision.NodePromise,
+				Summary:               "Summary",
+				Operation:             op,
+				TargetNodeID:          targetNodeID,
+				TargetVersion:         1,
+				ActivePayingCustomers: 10,
+			}},
+			CreatedAt: now,
+			UpdatedAt: now,
+		})
+		if err := repo.Create(ctx, p); err != nil {
+			t.Fatalf("Create %s: %v", id, err)
+		}
+	}
+
+	const nodeA = "node-paying-a"
+	// Unapplied drop plan and applied upsert plan on nodeA must not match.
+	seedPlan("plan-upsert-applied", plan.StatusApplied, plan.OperationUpsert, nodeA)
+	seedPlan("plan-drop-ready", plan.StatusReady, plan.OperationDrop, nodeA)
+	if got, err := repo.LookupUniqueDropPlanIDByTargetNode(ctx, "bu-alpha", nodeA); err != nil || got != "" {
+		t.Fatalf("expected empty before applied drop plan, got (%q, %v)", got, err)
+	}
+
+	// Single applied drop plan on nodeA resolves uniquely.
+	seedPlan("plan-drop-applied-1", plan.StatusApplied, plan.OperationDrop, nodeA)
+	if got, err := repo.LookupUniqueDropPlanIDByTargetNode(ctx, "bu-alpha", nodeA); err != nil || got != "plan-drop-applied-1" {
+		t.Fatalf("got (%q, %v), want plan-drop-applied-1", got, err)
+	}
+
+	// Second applied drop plan on nodeA makes lookup ambiguous -> empty string.
+	seedPlan("plan-drop-applied-2", plan.StatusApplied, plan.OperationDrop, nodeA)
+	if got, err := repo.LookupUniqueDropPlanIDByTargetNode(ctx, "bu-alpha", nodeA); err != nil || got != "" {
+		t.Fatalf("expected empty on ambiguous applied drop plans, got (%q, %v)", got, err)
+	}
+}

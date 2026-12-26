@@ -59,6 +59,7 @@ type DecisionNodeSnapshot struct {
 	Summary               string
 	VisibilityGroup       string
 	ActivePayingCustomers int
+	WhyRefs               []decision.WhyReference
 }
 
 // Repository persists and retrieves Plan aggregates with strict optimistic concurrency control.
@@ -75,4 +76,9 @@ type DecisionSnapshotReader interface {
 	GetBusinessUnitVisibilityGroup(ctx context.Context, buID string) (string, error)
 	ListDecisionNodes(ctx context.Context, buID string) ([]DecisionNodeSnapshot, error)
 	ListImpactEdges(ctx context.Context, buID string) ([]decision.ImpactEdge, error)
+}
+
+// DropPlanTargetLookup resolves a unique applied Plan ID that proposed dropping a target decision node.
+type DropPlanTargetLookup interface {
+	LookupUniqueDropPlanIDByTargetNode(ctx context.Context, buID, targetNodeID string) (string, error)
 }

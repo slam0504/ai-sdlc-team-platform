@@ -1,8 +1,9 @@
-import type { PlanDetail } from './api';
+import type { PlanDetail, WorkspacePlanSummaryItem } from './api';
 
 interface PlansListViewProps {
   buId: string;
   plans: PlanDetail[];
+  planSummaries?: WorkspacePlanSummaryItem[];
   loading: boolean;
   onCreateNew: () => void;
   onOpenPlan: (plan: PlanDetail) => void;
@@ -11,10 +12,12 @@ interface PlansListViewProps {
 export function PlansListView({
   buId,
   plans,
+  planSummaries = [],
   loading,
   onCreateNew,
   onOpenPlan,
 }: PlansListViewProps) {
+  const summaryByPlanId = new Map(planSummaries.map((s) => [s.plan_id, s]));
   return (
     <section className="s2-card" data-testid="s2-plans-list-view">
       <div className="s2-section-header">
@@ -38,6 +41,7 @@ export function PlansListView({
           {plans.map((p) => {
             const pendingCount = p.questions.filter((q) => q.status !== 'answered').length;
             const answeredCount = p.questions.length - pendingCount;
+            const pendingGateCount = summaryByPlanId.get(p.plan_id)?.pending_gate_count ?? 0;
             const statusCls =
               p.status === 'applied'
                 ? 'badge s2-badge-new'
@@ -72,6 +76,9 @@ export function PlansListView({
                     Questions: {answeredCount}/{p.questions.length} answered ({pendingCount} open)
                   </span>
                   <span className="s2-muted">Drafts: {p.node_drafts.length}</span>
+                  <span className="s2-muted" data-testid={`plan-pending-gates-${p.plan_id}`}>
+                    Pending gates: {pendingGateCount}
+                  </span>
                 </div>
               </article>
             );

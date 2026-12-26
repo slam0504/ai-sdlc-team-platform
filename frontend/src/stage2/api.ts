@@ -52,6 +52,8 @@ export interface WorkspacePlanSummaryItem {
   answered_questions: number;
   total_questions: number;
   draft_count: number;
+  pending_gate_count: number;
+  pending_gate_ids: string[];
   source_feedback_id?: string;
 }
 
@@ -68,6 +70,7 @@ export interface PendingQuestionSummary {
 }
 
 export interface InlineGateItem extends GateDecision {
+  plan_id?: string;
   etag: string;
   missing_roles: string[];
   can_current_user_approve: boolean;
@@ -458,10 +461,15 @@ export const stage2Api = {
 
   listInlineGates(
     buId: string,
+    planId?: string,
     state = 'pending',
     signal?: AbortSignal,
   ): Promise<{ items: InlineGateItem[] }> {
-    const query = state ? `?state=${encodeURIComponent(state)}` : '';
+    const params = new URLSearchParams();
+    if (state) params.set('state', state);
+    if (planId) params.set('plan_id', planId);
+    const qs = params.toString();
+    const query = qs ? `?${qs}` : '';
     return requestStage2<{ items: InlineGateItem[] }>(buUrl(buId, `/gates/inline${query}`), {
       signal,
     });

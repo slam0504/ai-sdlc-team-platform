@@ -8,6 +8,7 @@ import {
   type PlanDetail,
   type WorkspaceOverviewResponse,
 } from './api';
+import { BuOverviewCards } from './BuOverviewCards';
 import { OpsFeedbackPanel } from './OpsFeedbackPanel';
 import { PlansListView } from './PlansListView';
 import { PlanWorkbench } from './PlanWorkbench';
@@ -55,6 +56,9 @@ export function WorkspaceShell({
   stage1TabSlot,
 }: WorkspaceShellProps) {
   const [overview, setOverview] = useState<WorkspaceOverviewResponse | null>(null);
+  const [buOverviews, setBuOverviews] = useState<Record<string, WorkspaceOverviewResponse>>({});
+  const [buOverviewErrors, setBuOverviewErrors] = useState<Record<string, string>>({});
+  const [buCardsLoading, setBuCardsLoading] = useState(false);
   const [plans, setPlans] = useState<PlanDetail[]>([]);
   const [reports, setReports] = useState<OpsWeeklyReport[]>([]);
   const [activePlan, setActivePlan] = useState<PlanDetail | null>(null);
@@ -63,16 +67,95 @@ export function WorkspaceShell({
 
   const reqEpochRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
+  const buCardsEpochRef = useRef(0);
+  const buCardsAbortRef = useRef<AbortController | null>(null);
   const planFetchAbortRef = useRef<AbortController | null>(null);
   const currentBuIdRef = useRef(activeBuId);
   currentBuIdRef.current = activeBuId;
+  const currentUserIdRef = useRef(user.user_id);
+  currentUserIdRef.current = user.user_id;
   const currentSessionEpochRef = useRef(sessionEpoch);
   currentSessionEpochRef.current = sessionEpoch;
   const activeKeyRef = useRef(`${user.user_id}:${activeBuId}:${sessionEpoch}`);
   activeKeyRef.current = `${user.user_id}:${activeBuId}:${sessionEpoch}`;
+  const buIdsKey = businessUnits.map((b) => b.bu_id).join(',');
 
   const isPlatformAdmin = user.roles.includes('platform_admin');
   const canWrite = !isPlatformAdmin && !user.roles.includes('auditor');
+
+  const loadAllBuOverviews = useCallback(async () => {
+    buCardsAbortRef.current?.abort();
+    buCardsAbortRef.current = null;
+    buCardsEpochRef.current += 1;
+    const reqEpoch = buCardsEpochRef.current;
+    const expectedUserId = user.user_id;
+    const expectedSessionEpoch = sessionEpoch;
+
+    if (isPlatformAdmin || businessUnits.length === 0) {
+      setBuOverviews({});
+      setBuOverviewErrors({});
+      setBuCardsLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    buCardsAbortRef.current = controller;
+    const isCurrent = () =>
+      !controller.signal.aborted &&
+      buCardsEpochRef.current === reqEpoch &&
+      currentUserIdRef.current === expectedUserId &&
+      currentSessionEpochRef.current === expectedSessionEpoch;
+
+    setBuCardsLoading(true);
+    try {
+      const results = await Promise.allSettled(
+        businessUnits.map(async (bu) => {
+          const ov = await stage2Api.getWorkspaceOverview(bu.bu_id, controller.signal);
+          return { buId: bu.bu_id, ov };
+        }),
+      );
+      if (!isCurrent()) return;
+      const next: Record<string, WorkspaceOverviewResponse> = {};
+      const nextErrors: Record<string, string> = {};
+      results.forEach((r, idx) => {
+        const buId = businessUnits[idx].bu_id;
+        if (r.status === 'fulfilled') {
+          next[r.value.buId] = r.value.ov;
+        } else if (!isAbortError(r.reason)) {
+          nextErrors[buId] =
+            r.reason instanceof Error && r.reason.message
+              ? r.reason.message
+              : 'Failed to load BU overview';
+        }
+      });
+      setBuOverviews((prev) => ({ ...prev, ...next }));
+      setBuOverviewErrors((prev) => {
+        const updated = { ...prev };
+        for (const buId of Object.keys(next)) {
+          delete updated[buId];
+        }
+        return { ...updated, ...nextErrors };
+      });
+    } finally {
+      if (buCardsAbortRef.current === controller) {
+        buCardsAbortRef.current = null;
+      }
+      if (isCurrent()) {
+        setBuCardsLoading(false);
+      }
+    }
+  }, [buIdsKey, businessUnits, isPlatformAdmin, sessionEpoch, user.user_id]);
+
+  useEffect(() => {
+    setBuOverviews({});
+    setBuOverviewErrors({});
+    void loadAllBuOverviews();
+    return () => {
+      buCardsEpochRef.current += 1;
+      buCardsAbortRef.current?.abort();
+      buCardsAbortRef.current = null;
+    };
+  }, [loadAllBuOverviews]);
 
   const loadStage2Data = useCallback(async () => {
     abortRef.current?.abort();
@@ -107,6 +190,13 @@ export function WorkspaceShell({
       ]);
       if (!isCurrent()) return;
       setOverview(ov);
+      setBuOverviews((prev) => ({ ...prev, [activeBuId]: ov }));
+      setBuOverviewErrors((prev) => {
+        if (!(activeBuId in prev)) return prev;
+        const nextErrs = { ...prev };
+        delete nextErrs[activeBuId];
+        return nextErrs;
+      });
       setPlans(pl.items || []);
       setReports(fb.reports || []);
     } catch (err) {
@@ -182,7 +272,7 @@ export function WorkspaceShell({
   }
 
   async function handleWorkspaceChanged() {
-    await Promise.all([loadStage2Data(), onRefreshBuResources()]);
+    await Promise.all([loadStage2Data(), loadAllBuOverviews(), onRefreshBuResources()]);
   }
 
   const pendingToAnswerCount =
@@ -344,6 +434,16 @@ export function WorkspaceShell({
             <>
               {!isPlatformAdmin ? (
                 <>
+                  <BuOverviewCards
+                    key={`bu-cards:${user.user_id}:${sessionEpoch}`}
+                    businessUnits={businessUnits}
+                    activeBuId={activeBuId}
+                    overviewsByBu={buOverviews}
+                    errorsByBu={buOverviewErrors}
+                    loading={buCardsLoading}
+                    onSelectBu={onSelectBu}
+                    onRetry={() => void loadAllBuOverviews()}
+                  />
                   <WorkspaceMap
                     key={`ws-map:${activeBuId}:${sessionEpoch}`}
                     overview={overview}
@@ -402,6 +502,7 @@ export function WorkspaceShell({
               key={`plans-list:${activeBuId}:${sessionEpoch}`}
               buId={activeBuId}
               plans={plans}
+              planSummaries={overview?.plans_summary.items ?? []}
               loading={loading}
               onCreateNew={() => {
                 setActivePlan(null);

@@ -291,7 +291,8 @@ func (r *PlanRepository) ListDecisionNodes(ctx context.Context, buID string) ([]
 		`SELECT n.node_id, n.bu_id, n.node_type, n.lifecycle_state, n.aggregate_version,
 			n.title, n.summary,
 			COALESCE(NULLIF(BTRIM(n.visibility_group), ''), NULLIF(BTRIM(b.visibility_group), ''), '') AS effective_group,
-			n.active_paying_customers
+			n.active_paying_customers,
+			n.why_refs
 		FROM decision_nodes_projection n
 		LEFT JOIN business_units_projection b ON b.bu_id = n.bu_id
 		WHERE n.bu_id = $1
@@ -310,16 +311,23 @@ func (r *PlanRepository) ListDecisionNodes(ctx context.Context, buID string) ([]
 			idStr    string
 			typeStr  string
 			stateStr string
+			whyBytes []byte
 		)
 		if err := rows.Scan(
 			&idStr, &s.BUID, &typeStr, &stateStr, &s.Version,
 			&s.Title, &s.Summary, &s.VisibilityGroup, &s.ActivePayingCustomers,
+			&whyBytes,
 		); err != nil {
 			return nil, fmt.Errorf("postgres scan decision node snapshot: %w", err)
 		}
 		s.NodeID = decision.NodeID(idStr)
 		s.NodeType = decision.NodeType(typeStr)
 		s.LifecycleState = decision.LifecycleState(stateStr)
+		if len(whyBytes) > 0 {
+			if err := json.Unmarshal(whyBytes, &s.WhyRefs); err != nil {
+				return nil, fmt.Errorf("postgres unmarshal decision node why_refs: %w", err)
+			}
+		}
 		out = append(out, s)
 	}
 	return out, rows.Err()

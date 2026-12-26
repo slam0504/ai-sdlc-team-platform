@@ -178,11 +178,15 @@ test('S2_S05_1_AllWillWorkspaceInterviewMindmapAndInlineGate', async ({ page }) 
   await expect(page.getByTestId('nav-audit')).toBeVisible();
   await expect(page.getByTestId('node-list')).toContainText('ALPHA-S2-SEED-101', { timeout: 10_000 });
 
-  // Verify Workspace Map displays Seller/Builder/Operations stats and supports Map/List toggle
+  // Verify Workspace Map displays Seller/Builder/Operations numeric stats and supports Map/List toggle
+  await expect(page.getByTestId('workspace-bu-cards')).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByTestId('workspace-bu-card-bu-alpha')).toBeVisible();
+  await expect(page.getByTestId('bu-card-seller-bu-alpha')).toContainText('2 nodes');
+  await expect(page.getByTestId('bu-card-operations-bu-alpha')).toContainText('1 reports');
   await expect(page.getByTestId('s2-workspace-map')).toBeVisible({ timeout: 10_000 });
-  await expect(page.getByTestId('s2-block-seller')).toBeVisible();
-  await expect(page.getByTestId('s2-block-builder')).toBeVisible();
-  await expect(page.getByTestId('s2-block-operations')).toBeVisible();
+  await expect(page.getByTestId('s2-block-seller')).toContainText('Nodes 2');
+  await expect(page.getByTestId('s2-block-builder')).toContainText('Nodes 0');
+  await expect(page.getByTestId('s2-block-operations')).toContainText('Reports 1');
   await expect(page.getByTestId('s2-map-canvas')).toBeVisible();
 
   await page.getByTestId('s2-view-toggle-list').click();
@@ -445,9 +449,23 @@ test('S2_S05_1_AllWillWorkspaceInterviewMindmapAndInlineGate', async ({ page }) 
   expect(capturedCreateGoal).toContain('Align enterprise SAML checklist');
   expect(capturedCreateGoal).toContain('Customer meeting note: multi-IdP rollout');
 
-  // 6. Switch to authorized approver (uria.buowner@example.com) and one-click Approve in To Answer
+  // 6. Switch to multi-BU authorized approver (uria.buowner@example.com), verify multi-BU cards + stats, and Approve in To Answer
   await page.getByTestId('logout-btn').click();
   await loginAs(page, 'uria.buowner@example.com', 'usr-uria-owner');
+
+  await expect(page.getByTestId('workspace-bu-cards')).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByTestId('workspace-bu-card-bu-alpha')).toBeVisible();
+  await expect(page.getByTestId('workspace-bu-card-bu-beta')).toBeVisible();
+  await expect(page.getByTestId('bu-card-seller-bu-alpha')).toContainText(/\d+ nodes/);
+  await expect(page.getByTestId('bu-card-builder-bu-alpha')).toContainText(/\d+ nodes/);
+  await expect(page.getByTestId('bu-card-operations-bu-alpha')).toContainText('1 reports');
+  await expect(page.getByTestId('bu-card-seller-bu-beta')).toContainText('1 nodes');
+  await expect(page.getByTestId('bu-card-operations-bu-beta')).toContainText('1 reports');
+  await page.getByTestId('workspace-bu-card-bu-beta').click();
+  await expect(page.getByTestId('bu-selector')).toHaveValue('bu-beta');
+  await expect(page.getByTestId('s2-ops-feedback-panel')).toContainText('Beta Weekly Operations Pulse', { timeout: 10_000 });
+  await page.getByTestId('workspace-bu-card-bu-alpha').click();
+  await expect(page.getByTestId('bu-selector')).toHaveValue('bu-alpha');
 
   await page.getByTestId('s2-nav-to-answer').click();
   await expect(page.getByTestId('s2-to-answer-gates')).toBeVisible({ timeout: 10_000 });

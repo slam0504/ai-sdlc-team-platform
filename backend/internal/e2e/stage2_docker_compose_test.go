@@ -10,7 +10,9 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -89,9 +91,27 @@ func TestS2_S06_1_DockerComposeStage2MigrationAPIAndSPA(t *testing.T) {
 	}
 	spaBody, _ := io.ReadAll(spaResp.Body)
 	_ = spaResp.Body.Close()
-	// AC-ASSERT: S2_S06_1 Docker Compose 啟動後 GET / 回傳 HTTP 200 並載入前端 SPA
-	if spaResp.StatusCode != http.StatusOK || !strings.Contains(string(spaBody), `<div id="root">`) {
-		t.Fatalf("GET / status=%d body=%s", spaResp.StatusCode, string(spaBody))
+	spaHTML := string(spaBody)
+	// AC-ASSERT: S2_S06_1 Docker Compose 啟動後 GET / 回傳 HTTP 200 並載入前端 SPA 與建置資產
+	if spaResp.StatusCode != http.StatusOK || !strings.Contains(spaHTML, `<div id="root">`) {
+		t.Fatalf("GET / status=%d body=%s", spaResp.StatusCode, spaHTML)
+	}
+	scriptMatches := regexp.MustCompile(`<script[^>]+src="(/assets/[^"]+)"`).FindAllStringSubmatch(spaHTML, -1)
+	cssMatches := regexp.MustCompile(`<link[^>]+href="(/assets/[^"]+\.css)"`).FindAllStringSubmatch(spaHTML, -1)
+	if len(scriptMatches) == 0 || len(cssMatches) == 0 {
+		t.Fatalf("index.html missing built JS/CSS assets: scripts=%d css=%d html=%s", len(scriptMatches), len(cssMatches), spaHTML)
+	}
+	for _, m := range append(scriptMatches, cssMatches...) {
+		assetPath := m[1]
+		aResp, err := httpClient.Get(baseURL + assetPath)
+		if err != nil {
+			t.Fatalf("GET asset %s: %v", assetPath, err)
+		}
+		aBody, _ := io.ReadAll(aResp.Body)
+		_ = aResp.Body.Close()
+		if aResp.StatusCode != http.StatusOK || len(aBody) == 0 {
+			t.Fatalf("GET asset %s failed: status=%d len=%d", assetPath, aResp.StatusCode, len(aBody))
+		}
 	}
 
 	loginRaw, _ := json.Marshal(map[string]string{"email": "eason.seller@example.com"})
@@ -153,5 +173,60 @@ func TestS2_S06_1_DockerComposeStage2MigrationAPIAndSPA(t *testing.T) {
 		stPlan != http.StatusCreated || stPrev != http.StatusOK {
 		t.Fatalf("Stage 2 Compose API failed: ov=%d (%s) ops=%d (%s) plan=%d (%s) prev=%d (%s)",
 			stOv, string(bodyOv), stOps, string(bodyOps), stPlan, string(bodyPlan), stPrev, string(bodyPrev))
+	}
+
+	// AC-ASSERT: S2_S06_1 透過真實 Playwright Chromium 連線 Compose Nginx 入口驗證新版暗黑 SPA 畫面、多 BU 卡片與零 console/page error
+	verifyComposeSPAWithPlaywright(t, root, baseURL)
+}
+
+func verifyComposeSPAWithPlaywright(t *testing.T, root, baseURL string) {
+	t.Helper()
+	script := `
+import { chromium } from '@playwright/test';
+
+const baseUrl = process.env.COMPOSE_WEB_URL;
+const browser = await chromium.launch({ headless: true });
+const page = await browser.newPage();
+const consoleErrors = [];
+const pageErrors = [];
+page.on('console', (msg) => { if (msg.type() === 'error') consoleErrors.push(msg.text()); });
+page.on('pageerror', (err) => pageErrors.push(err.message));
+
+try {
+  await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+  await page.getByTestId('login-email-input').waitFor({ state: 'visible', timeout: 15000 });
+  await page.getByTestId('login-email-input').fill('uria.buowner@example.com');
+  await page.getByTestId('login-submit-btn').click();
+
+  const shell = page.getByTestId('s2-workspace-shell');
+  await shell.waitFor({ state: 'visible', timeout: 15000 });
+  await page.getByTestId('workspace-bu-cards').waitFor({ state: 'visible', timeout: 15000 });
+  await page.getByTestId('workspace-bu-card-bu-alpha').waitFor({ state: 'visible', timeout: 15000 });
+  await page.getByTestId('workspace-bu-card-bu-beta').waitFor({ state: 'visible', timeout: 15000 });
+  await page.getByTestId('s2-workspace-map').waitFor({ state: 'visible', timeout: 15000 });
+  await page.getByTestId('s2-ops-feedback-panel').waitFor({ state: 'visible', timeout: 15000 });
+
+  const bg = await shell.evaluate((el) => getComputedStyle(el).backgroundColor);
+  if (bg !== 'rgb(14, 16, 21)') {
+    throw new Error('expected Obsidian dark theme background rgb(14, 16, 21), got ' + bg);
+  }
+
+  await page.getByTestId('workspace-bu-card-bu-beta').click();
+  await page.getByTestId('s2-ops-feedback-panel').filter({ hasText: 'Beta Weekly Operations Pulse' }).waitFor({ state: 'visible', timeout: 15000 });
+
+  if (consoleErrors.length > 0 || pageErrors.length > 0) {
+    throw new Error('browser errors: console=' + JSON.stringify(consoleErrors) + ' page=' + JSON.stringify(pageErrors));
+  }
+} finally {
+  await browser.close();
+}
+`
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "node", "--input-type=module", "-e", script)
+	cmd.Dir = filepath.Join(root, "frontend")
+	cmd.Env = append(os.Environ(), "COMPOSE_WEB_URL="+baseURL)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("Playwright Compose SPA verification failed: %v\noutput:\n%s", err, string(out))
 	}
 }

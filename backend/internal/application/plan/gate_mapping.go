@@ -212,3 +212,25 @@ func cloneGateMappingSpec(spec GateMappingSpec) GateMappingSpec {
 	spec.RequiredBindings = slices.Clone(spec.RequiredBindings)
 	return spec
 }
+
+// WithPlanIDBinding ensures the authoritative plan_id is recorded in Gate bindings
+// for durable Plan-to-Gate traceability without mutating caller input slices.
+func WithPlanIDBinding(bindings []gate.BindingEntry, planID string) []gate.BindingEntry {
+	pid := strings.TrimSpace(planID)
+	if pid == "" {
+		return slices.Clone(bindings)
+	}
+	out := make([]gate.BindingEntry, 0, len(bindings)+1)
+	for _, b := range bindings {
+		if strings.TrimSpace(b.Key) == "plan_id" {
+			continue
+		}
+		out = append(out, b)
+	}
+	out = append(out, gate.BindingEntry{
+		Key:         "plan_id",
+		Kind:        gate.BindingKindString,
+		StringValue: pid,
+	})
+	return out
+}

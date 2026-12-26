@@ -50,7 +50,6 @@ export function PlanWorkbench({
   const [preview, setPreview] = useState<ImpactPreviewResponse | null>(null);
   const [previewForKey, setPreviewForKey] = useState('');
   const [inlineGates, setInlineGates] = useState<InlineGateItem[]>([]);
-  const [appliedGateIds, setAppliedGateIds] = useState<string[]>([]);
   const [statusMessage, setStatusMessage] = useState('');
   const [ideaNotes, setIdeaNotes] = useState(initialPlan?.goal || '');
   const [aiAnalysis, setAiAnalysis] = useState<CollabAskResponse | null>(null);
@@ -113,7 +112,7 @@ export function PlanWorkbench({
       const res = await previewAction.run(async ({ signal }) => {
         const [pv, gt] = await Promise.all([
           stage2Api.getImpactPreview(buId, targetPlan.plan_id, signal),
-          stage2Api.listInlineGates(buId, 'pending', signal),
+          stage2Api.listInlineGates(buId, targetPlan.plan_id, 'pending', signal),
         ]);
         return { pv, gt };
       });
@@ -268,7 +267,6 @@ export function PlanWorkbench({
     });
     if (res.ok) {
       setPlan(res.data.plan);
-      setAppliedGateIds((res.data.opened_gates || []).map((g) => g.gate_decision_id));
       onPlanUpdated(res.data.plan);
       setStatusMessage(
         `Applied ${res.data.applied_nodes.length} nodes and opened ${res.data.opened_gates.length} gates.`,
@@ -319,11 +317,6 @@ export function PlanWorkbench({
     preview.plan_id === plan.plan_id &&
     digestsReady &&
     evidenceReqs.missingFields.length === 0;
-
-  const visibleInlineGates =
-    appliedGateIds.length > 0
-      ? inlineGates.filter((g) => appliedGateIds.includes(g.gate_decision_id))
-      : inlineGates;
 
   return (
     <div className="form-stack" data-testid="s2-plan-workbench">
@@ -641,10 +634,10 @@ export function PlanWorkbench({
             ) : null}
 
             <div className="form-stack" data-testid="s2-plan-inline-gates">
-              {visibleInlineGates.length === 0 ? (
-                <div className="s2-muted">No pending inline gates for this business unit.</div>
+              {inlineGates.length === 0 ? (
+                <div className="s2-muted">No pending inline gates for this plan.</div>
               ) : (
-                visibleInlineGates.map((gate) => (
+                inlineGates.map((gate) => (
                   <InlineGateCard
                     key={gate.gate_decision_id}
                     buId={buId}

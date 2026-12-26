@@ -235,7 +235,7 @@ func (h *Stage2Handler) handleWorkspaceOverview(w http.ResponseWriter, r *http.R
 			})
 		}
 	}
-	inlineGates, err := h.buildInlineGatesWithScope(ctx, principal, buID, "pending", buVisGroup, readableIDs)
+	inlineGates, err := h.buildInlineGatesWithScope(ctx, principal, buID, "pending", buVisGroup, readableIDs, allNodes, plans)
 	if err != nil {
 		writeStage2Problem(w, r, err)
 		return
@@ -263,6 +263,13 @@ func (h *Stage2Handler) handleWorkspaceOverview(w http.ResponseWriter, r *http.R
 		}
 	}
 
+	pendingGatesByPlan := make(map[string][]string)
+	for _, g := range inlineGates {
+		if g.PlanID != "" {
+			pendingGatesByPlan[g.PlanID] = append(pendingGatesByPlan[g.PlanID], g.GateDecisionID)
+		}
+	}
+
 	clarifying, ready, applied := 0, 0, 0
 	planItems := make([]map[string]any, 0, len(plans))
 	for _, p := range plans {
@@ -282,11 +289,16 @@ func (h *Stage2Handler) handleWorkspaceOverview(w http.ResponseWriter, r *http.R
 				pPending++
 			}
 		}
+		planGateIDs := pendingGatesByPlan[p.ID]
+		if planGateIDs == nil {
+			planGateIDs = []string{}
+		}
 		planItems = append(planItems, map[string]any{
 			"plan_id": p.ID, "title": p.Title, "status": string(p.Status), "layer": string(p.Layer),
 			"visibility_group": p.VisibilityGroup, "version": p.Version, "etag": fmt.Sprintf("\"%d\"", p.Version),
 			"pending_questions": pPending, "answered_questions": pAnswered, "total_questions": len(p.Questions),
 			"draft_count": len(p.NodeDrafts), "source_feedback_id": p.SourceFeedbackID,
+			"pending_gate_count": len(planGateIDs), "pending_gate_ids": planGateIDs,
 		})
 	}
 

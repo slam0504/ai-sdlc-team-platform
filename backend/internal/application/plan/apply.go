@@ -396,6 +396,7 @@ func (s *ApplyService) applySingleDraftTx(
 		if err != nil {
 			return AppliedDraftResult{}, nil, err
 		}
+		validatedBindings = WithPlanIDBinding(validatedBindings, p.ID)
 	}
 
 	whyRefs := buildDraftWhyRefs(p, d, now)
