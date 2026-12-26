@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { apiClient } from '../api/client';
-import { ProblemAlert } from '../components/ProblemAlert';
 import { useAbortableAction } from '../hooks/useAbortableAction';
 import type { CollabAskResponse, UserInfo } from '../types/api';
 import {
   stage2Api,
+  type ImpactPreviewNode,
   type ImpactPreviewResponse,
   type InlineGateItem,
   type PlanDetail,
@@ -14,12 +14,22 @@ import {
   buildPreviewKey,
   buildVerifiedDraftBindings,
   computePlanDigests,
+  deriveGate1Defaults,
   evaluateEvidenceRequirements,
   type ComputedDraftDigests,
 } from './gateEvidence';
-import { InlineGateCard } from './InlineGateCard';
+import {
+  humanizeLayer,
+  humanizeLayerOwner,
+  humanizeNodeType,
+  humanizePlanStatus,
+  humanizeRole,
+  humanizeRoles,
+} from './humanize';
+import { HumanizedErrorBanner, InlineGateCard } from './InlineGateCard';
 import { Mindmap } from './Mindmap';
-import { PlanCreateForm } from './PlanCreateForm';
+import { NodeDetailDrawer } from './NodeDetailDrawer';
+import { derivePlanTitleAndGoal, PlanCreateForm } from './PlanCreateForm';
 
 interface PlanWorkbenchProps {
   buId: string;
@@ -27,13 +37,27 @@ interface PlanWorkbenchProps {
   initialPlan: PlanDetail | null;
   onPlanUpdated: (plan: PlanDetail) => void;
   onWorkspaceChanged: () => Promise<void>;
+  onSelectNode?: (nodeId: string) => void;
 }
 
-const LAYERS: Array<{ key: 'business' | 'product' | 'technical'; label: string; owner: string }> = [
-  { key: 'business', label: 'Business', owner: 'Seller / BU Owner' },
-  { key: 'product', label: 'Product', owner: 'Operations / Product' },
-  { key: 'technical', label: 'Technical', owner: 'Builder / Engineering' },
+const LAYERS: Array<{ key: 'business' | 'product' | 'technical' }> = [
+  { key: 'business' },
+  { key: 'product' },
+  { key: 'technical' },
 ];
+
+type WorkbenchStep = 'plan' | 'clarify' | 'spec';
+
+function resolveCurrentStep(plan: PlanDetail): WorkbenchStep {
+  if (plan.status === 'ready' || plan.status === 'applied') return 'spec';
+  return 'clarify';
+}
+
+function resolveOptionLabels(q: PlanQuestion, selectedIds: string[]): string {
+  if (!selectedIds || selectedIds.length === 0) return '';
+  const map = new Map(q.options.map((o) => [o.id, o.label]));
+  return selectedIds.map((id) => map.get(id) || id).join('、');
+}
 
 export function PlanWorkbench({
   buId,
@@ -41,10 +65,10 @@ export function PlanWorkbench({
   initialPlan,
   onPlanUpdated,
   onWorkspaceChanged,
+  onSelectNode,
 }: PlanWorkbenchProps) {
   const [plan, setPlan] = useState<PlanDetail | null>(initialPlan);
-  const [title, setTitle] = useState('');
-  const [goal, setGoal] = useState('');
+  const [prompt, setPrompt] = useState('');
   const [selectedByQ, setSelectedByQ] = useState<Record<string, string[]>>({});
   const [otherByQ, setOtherByQ] = useState<Record<string, string>>({});
   const [preview, setPreview] = useState<ImpactPreviewResponse | null>(null);
@@ -53,11 +77,22 @@ export function PlanWorkbench({
   const [statusMessage, setStatusMessage] = useState('');
   const [ideaNotes, setIdeaNotes] = useState(initialPlan?.goal || '');
   const [aiAnalysis, setAiAnalysis] = useState<CollabAskResponse | null>(null);
+
+  // Plain-language customer migration explanation for drop_paying_customer
+  const [migrationPlanText, setMigrationPlanText] = useState('');
+
+  // Optional technical overrides collapsed inside "進階／合規詳情"
   const [specManifest, setSpecManifest] = useState('');
   const [baseCommit, setBaseCommit] = useState('');
   const [migrationPlanDigest, setMigrationPlanDigest] = useState('');
+
   const [computedDigests, setComputedDigests] = useState<ComputedDraftDigests | null>(null);
   const [digestsForPreviewKey, setDigestsForPreviewKey] = useState('');
+
+  // Node detail drawer fallback (when parent does not pass onSelectNode) & draft preview
+  const [drawerNodeId, setDrawerNodeId] = useState<string | null>(null);
+  const [selectedDraftPreview, setSelectedDraftPreview] = useState<ImpactPreviewNode | null>(null);
+  const [appliedNodeIdByDraftId, setAppliedNodeIdByDraftId] = useState<Record<string, string>>({});
 
   const previewAction = useAbortableAction();
   const writeAction = useAbortableAction();
@@ -70,6 +105,13 @@ export function PlanWorkbench({
   useEffect(() => {
     setIdeaNotes(initialPlan?.goal || '');
     setAiAnalysis(null);
+    setMigrationPlanText('');
+    setSpecManifest('');
+    setBaseCommit('');
+    setMigrationPlanDigest('');
+    setDrawerNodeId(null);
+    setSelectedDraftPreview(null);
+    setAppliedNodeIdByDraftId({});
   }, [initialPlan?.plan_id]);
 
   useEffect(() => {
@@ -136,25 +178,18 @@ export function PlanWorkbench({
 
   async function handleCreatePlan(e: FormEvent) {
     e.preventDefault();
-    if (!buId || !title.trim() || !goal.trim()) return;
+    const { title, goal } = derivePlanTitleAndGoal(prompt);
+    if (!buId || !title || !goal) return;
     setStatusMessage('');
-    const trimmedNotes = ideaNotes.trim();
-    const combinedGoal = trimmedNotes
-      ? `${goal.trim()}\n\nNotes:\n${trimmedNotes}`
-      : goal.trim();
     const res = await writeAction.run(async ({ signal, isCurrent }) => {
-      const created = await stage2Api.createPlan(
-        buId,
-        { title: title.trim(), goal: combinedGoal },
-        signal,
-      );
+      const created = await stage2Api.createPlan(buId, { title, goal }, signal);
       if (!isCurrent()) throw new DOMException('Aborted', 'AbortError');
       return created;
     });
     if (res.ok) {
       setPlan(res.data);
-      setTitle('');
-      setGoal('');
+      setIdeaNotes(res.data.goal);
+      setPrompt('');
       onPlanUpdated(res.data);
       await onWorkspaceChanged();
     }
@@ -194,7 +229,7 @@ export function PlanWorkbench({
     const selected = selectedByQ[q.id] || [];
     const otherText = (otherByQ[q.id] || '').trim();
     if (selected.length === 0 && !otherText) {
-      writeAction.setError(new Error('Select at least one option or provide an Other response.'));
+      writeAction.setError(new Error('請至少選擇一個選項，或在補充欄位輸入您的看法。'));
       return;
     }
     setStatusMessage('');
@@ -217,7 +252,11 @@ export function PlanWorkbench({
     if (res.ok) {
       setPlan(res.data);
       onPlanUpdated(res.data);
-      setStatusMessage(`Answer recorded. Current layer: ${res.data.layer} (${res.data.status}).`);
+      setStatusMessage(
+        res.data.status === 'ready'
+          ? '已完成所有釐清問題！請檢視右側「規格樹與影響範圍」，確認無誤後即可套用計畫。'
+          : `已記錄您的回答，目前進入「${humanizeLayer(res.data.layer)}」階段。`,
+      );
       await onWorkspaceChanged();
     }
   }
@@ -241,12 +280,15 @@ export function PlanWorkbench({
     ) {
       return;
     }
-    const evidenceInputs = { specManifest, baseCommit, migrationPlanDigest };
+    const evidenceInputs = {
+      specManifest,
+      baseCommit,
+      migrationPlanText,
+      migrationPlanDigest,
+    };
     const reqs = evaluateEvidenceRequirements(plan.node_drafts, evidenceInputs, computedDigests);
     if (reqs.missingFields.length > 0) {
-      writeAction.setError(
-        new Error(`Missing required gate evidence: ${reqs.missingFields.join(', ')}`),
-      );
+      writeAction.setError(new Error('請先填寫「客戶遷移說明」後再套用計畫。'));
       return;
     }
     setStatusMessage('');
@@ -258,7 +300,7 @@ export function PlanWorkbench({
         plan.etag,
         {
           draft_bindings: draftBindings,
-          confirmation_note: `Applied plan ${plan.plan_id} via AllWill workbench`,
+          confirmation_note: `Applied plan ${plan.title} via AllWill workbench`,
         },
         signal,
       );
@@ -266,27 +308,51 @@ export function PlanWorkbench({
       return applied;
     });
     if (res.ok) {
+      const mapping: Record<string, string> = {};
+      for (const item of res.data.applied_nodes) {
+        if (item.draft_id && item.target_node_id) {
+          mapping[item.draft_id] = item.target_node_id;
+        }
+      }
+      setAppliedNodeIdByDraftId((prev) => ({ ...prev, ...mapping }));
       setPlan(res.data.plan);
       onPlanUpdated(res.data.plan);
+      const gateCount = res.data.opened_gates.length;
       setStatusMessage(
-        `Applied ${res.data.applied_nodes.length} nodes and opened ${res.data.opened_gates.length} gates.`,
+        gateCount > 0
+          ? `已套用 ${res.data.applied_nodes.length} 項決策變更，並開啟 ${gateCount} 項待審查簽核項目。`
+          : `已成功套用 ${res.data.applied_nodes.length} 項決策變更至工作區圖譜。`,
       );
       await onWorkspaceChanged();
     }
+  }
+
+  function handleSelectImpactNode(nodeId: string, node: ImpactPreviewNode) {
+    const appliedTargetId = node.draft_id ? appliedNodeIdByDraftId[node.draft_id] : undefined;
+    const resolvedId = appliedTargetId || nodeId;
+    const isPersistedNode = Boolean(appliedTargetId) || node.current_version > 0 || !node.draft_id;
+
+    if (isPersistedNode) {
+      setSelectedDraftPreview(null);
+      if (onSelectNode) {
+        onSelectNode(resolvedId);
+      } else {
+        setDrawerNodeId(resolvedId);
+      }
+      return;
+    }
+
+    setSelectedDraftPreview(node);
   }
 
   if (!plan) {
     return (
       <PlanCreateForm
         buId={buId}
-        title={title}
-        goal={goal}
-        ideaNotes={ideaNotes}
+        prompt={prompt}
         loading={writeAction.loading}
         error={writeAction.error}
-        onTitleChange={setTitle}
-        onGoalChange={setGoal}
-        onIdeaNotesChange={setIdeaNotes}
+        onPromptChange={setPrompt}
         onSubmit={handleCreatePlan}
       />
     );
@@ -296,12 +362,20 @@ export function PlanWorkbench({
   const answeredQuestions = plan.questions.filter((q) => q.status === 'answered');
   const layerOrder = ['business', 'product', 'technical'];
   const activeLayerIdx = layerOrder.indexOf(plan.layer);
-  const evidenceInputs = { specManifest, baseCommit, migrationPlanDigest };
+  const currentStep = resolveCurrentStep(plan);
+
+  const evidenceInputs = {
+    specManifest,
+    baseCommit,
+    migrationPlanText,
+    migrationPlanDigest,
+  };
   const evidenceReqs = evaluateEvidenceRequirements(
     plan.node_drafts,
     evidenceInputs,
     computedDigests,
   );
+  const gate1Defaults = deriveGate1Defaults(plan, computedDigests);
   const expectedPreviewKey = buildPreviewKey(plan, preview);
   const digestsReady =
     Boolean(computedDigests) &&
@@ -318,36 +392,98 @@ export function PlanWorkbench({
     digestsReady &&
     evidenceReqs.missingFields.length === 0;
 
+  const matchedDraft = selectedDraftPreview?.draft_id
+    ? plan.node_drafts.find((d) => d.id === selectedDraftPreview.draft_id)
+    : undefined;
+
+  const aiActivityLabel = analyzeAction.loading
+    ? '正在閱讀筆記與歷史決策...'
+    : writeAction.loading
+      ? '正在更新問卷與規格草案...'
+      : previewAction.loading
+        ? '正在比對工作區影響範圍...'
+        : humanizePlanStatus(plan.status);
+
+  const stepItems: Array<{ key: WorkbenchStep; title: string; subtitle: string; done: boolean }> = [
+    { key: 'plan', title: '1. Plan', subtitle: '想法與脈絡整理', done: true },
+    {
+      key: 'clarify',
+      title: '2. Clarify',
+      subtitle: '商業 → 產品 → 技術釐清',
+      done: plan.status === 'ready' || plan.status === 'applied',
+    },
+    {
+      key: 'spec',
+      title: '3. Spec',
+      subtitle: '規格樹與發佈審查',
+      done: plan.status === 'applied',
+    },
+  ];
+
   return (
     <div className="form-stack" data-testid="s2-plan-workbench">
-      <div className="s2-card">
-        <div className="s2-section-header" style={{ marginBottom: 4 }}>
-          <div>
-            <h2 className="s2-section-title">{plan.title}</h2>
-            <div className="s2-muted">{plan.goal}</div>
+      {/* Progressive Plan -> Clarify -> Spec Header */}
+      <div className="s2-card form-stack">
+        <div
+          className="row-actions"
+          data-testid="s2-plan-steps"
+          style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}
+        >
+          <div className="row-actions" style={{ flexWrap: 'wrap', gap: 8 }}>
+            {stepItems.map((step) => {
+              const isActive = currentStep === step.key;
+              const cls = `s2-layer-step ${isActive ? 'active' : ''} ${step.done ? 'done' : ''}`;
+              return (
+                <div
+                  key={step.key}
+                  className={cls}
+                  data-testid={`s2-step-${step.key}`}
+                  style={{ padding: '6px 12px', minWidth: 160 }}
+                >
+                  <div className="item-meta" style={{ gap: 8 }}>
+                    <strong>{step.title}</strong>
+                    <span className="s2-muted" style={{ fontSize: 11.5 }}>
+                      {step.done ? '已完成' : isActive ? '進行中' : '待進行'}
+                    </span>
+                  </div>
+                  <div className="s2-muted" style={{ fontSize: 11.5 }}>
+                    {step.subtitle}
+                  </div>
+                </div>
+              );
+            })}
           </div>
-          <div className="row-actions">
-            <span className="badge" data-testid="s2-plan-status">
-              {plan.status}
-            </span>
-            <span className="mono">{plan.plan_id} · v{plan.version}</span>
-            <span className="badge">{plan.visibility_group}</span>
+          <span
+            className={`badge ${plan.status === 'applied' ? 's2-badge-new' : plan.status === 'ready' ? 's2-badge-stale' : ''}`}
+            data-testid="s2-plan-status"
+            data-status={plan.status}
+          >
+            {humanizePlanStatus(plan.status)}
+          </span>
+        </div>
+
+        <div>
+          <h2 className="s2-section-title">{plan.title}</h2>
+          <div className="s2-muted" style={{ marginTop: 4, whiteSpace: 'pre-wrap' }}>
+            {plan.goal}
           </div>
         </div>
+
         {statusMessage ? (
-          <div className="alert alert-ok" style={{ marginTop: 10 }} data-testid="s2-apply-result">
+          <div className="alert alert-ok" data-testid="s2-apply-result">
             {statusMessage}
           </div>
         ) : null}
-        <ProblemAlert error={writeAction.error || previewAction.error} />
+
+        <HumanizedErrorBanner error={writeAction.error || previewAction.error} />
       </div>
 
       <div className="s2-workbench-grid">
-        {/* Column 1: Idea/Notes, AI Reading/Analysis Progress & Interview Layers */}
+        {/* Column 1 (Plan): Conversational Notes, Real-API AI Activity & Layer Progress */}
         <aside className="s2-card form-stack" data-testid="s2-plan-layers">
           <div className="form-stack" data-testid="plan-idea-notes">
             <div className="item-meta">
-              <h3 className="s2-section-title">Idea / Notes</h3>
+              <h3 className="s2-section-title">對話與脈絡筆記</h3>
               <button
                 type="button"
                 className="btn btn-sm"
@@ -355,15 +491,15 @@ export function PlanWorkbench({
                 disabled={analyzeAction.loading || !ideaNotes.trim() || !buId}
                 onClick={() => void handleAnalyzeNotes()}
               >
-                {analyzeAction.loading ? 'Analyzing...' : 'Analyze notes'}
+                {analyzeAction.loading ? 'AI 閱讀中...' : '請 AI 分析脈絡'}
               </button>
             </div>
-            <div className="s2-muted">Original goal and working context notes</div>
+            <div className="s2-muted">補充想法、客戶原話或會議重點，讓 AI 協助比對既有決策</div>
             <textarea
               className="textarea"
               rows={3}
               data-testid="plan-idea-notes-input"
-              placeholder="Capture idea nuances, customer quotes, or scope notes..."
+              placeholder="補充客戶需求背景、限制條件或會議紀錄..."
               value={ideaNotes}
               onChange={(e) => setIdeaNotes(e.target.value)}
             />
@@ -373,84 +509,101 @@ export function PlanWorkbench({
 
           <div className="s2-card-elevated form-stack" data-testid="plan-ai-progress">
             <div className="item-meta">
-              <strong>AI Reading & Analysis</strong>
-              <span className="badge">
-                {analyzeAction.loading
-                  ? 'Reading notes & context...'
-                  : previewAction.loading
-                    ? 'Reading...'
-                    : plan.status}
-              </span>
+              <strong>AI 即時閱讀與分析</strong>
+              <span className="badge">{aiActivityLabel}</span>
             </div>
             {analyzeAction.loading ? (
-              <div className="s2-muted">Reading notes & context...</div>
+              <div className="s2-muted">AI 正在閱讀您提供的筆記並搜尋授權工作區脈絡...</div>
             ) : null}
-            <ProblemAlert error={analyzeAction.error} />
+            <HumanizedErrorBanner error={analyzeAction.error} />
             {aiAnalysis ? (
               <div className="s2-muted" data-testid="plan-ai-analysis-result">
                 <div>
-                  <strong>Context analysis</strong> ({aiAnalysis.provider} · {aiAnalysis.model})
+                  <strong>AI 脈絡分析摘要</strong>
                 </div>
-                <div style={{ whiteSpace: 'pre-wrap', marginTop: 4 }}>{aiAnalysis.answer}</div>
+                <div style={{ whiteSpace: 'pre-wrap', marginTop: 4, color: 'var(--ink)' }}>
+                  {aiAnalysis.answer}
+                </div>
                 {aiAnalysis.citations && aiAnalysis.citations.length > 0 ? (
-                  <div style={{ marginTop: 4 }}>
-                    Citations: {aiAnalysis.citations.map((c) => c.title).join(', ')}
+                  <div style={{ marginTop: 6 }}>
+                    參考脈絡：
+                    {aiAnalysis.citations
+                      .map((c) => `${c.title}（${humanizeNodeType(c.node_type)}）`)
+                      .join('、')}
                   </div>
                 ) : null}
               </div>
             ) : null}
             <div className="s2-muted">
-              Context groups: <span className="mono">{(plan.source_groups || []).join(', ') || plan.visibility_group}</span>
+              目前釐清階段：<strong>{humanizeLayer(plan.layer)}</strong>（已完成{' '}
+              {answeredQuestions.length}/{plan.questions.length} 題）
             </div>
             <div className="s2-muted">
-              Analysis stage: <strong>{plan.layer}</strong> ({answeredQuestions.length}/{plan.questions.length} answered)
-            </div>
-            <div className="s2-muted">
-              Drafts & graph: <strong>{plan.node_drafts.length}</strong> drafts ·{' '}
-              <strong>{preview?.nodes.length ?? 0}</strong> nodes ·{' '}
-              <strong>{preview?.edges.length ?? 0}</strong> edges
+              已整理 <strong>{plan.node_drafts.length}</strong> 項規格草案 · 影響{' '}
+              <strong>{preview?.nodes.length ?? 0}</strong> 個決策項目
             </div>
           </div>
 
           <div className="s2-divider" />
 
-          <h3 className="s2-section-title">Interview Layers</h3>
+          <h3 className="s2-section-title">三階段釐清進度</h3>
           {LAYERS.map((layer, idx) => {
             const isCurrent = plan.layer === layer.key && plan.status === 'clarifying';
             const isDone = plan.status !== 'clarifying' || idx < activeLayerIdx;
             const cls = `s2-layer-step ${isCurrent ? 'active' : ''} ${isDone ? 'done' : ''}`;
             return (
-              <div key={layer.key} className={cls}>
+              <div key={layer.key} className={cls} data-layer={layer.key}>
                 <div className="item-meta">
-                  <strong>{layer.label}</strong>
-                  <span className="mono">{layer.key}</span>
+                  <strong>{humanizeLayer(layer.key)}</strong>
+                  <span className="s2-muted" style={{ fontSize: 11.5 }}>
+                    {isDone ? '已完成' : isCurrent ? '進行中' : '待進行'}
+                  </span>
                 </div>
-                <div className="s2-muted">{layer.owner}</div>
-                <div className="s2-muted">
-                  {isDone ? 'Completed' : isCurrent ? 'Active layer' : 'Upcoming'}
-                </div>
+                <div className="s2-muted">{humanizeLayerOwner(layer.key)}</div>
               </div>
             );
           })}
-          {plan.source_feedback_id ? (
-            <div className="s2-muted">
-              Linked feedback: <span className="mono">{plan.source_feedback_id}</span>
-            </div>
+
+          {answeredQuestions.length > 0 ? (
+            <>
+              <div className="s2-divider" />
+              <div className="form-stack" style={{ gap: 8 }}>
+                <div className="s2-muted">對話紀錄（已確認 {answeredQuestions.length} 題）</div>
+                {answeredQuestions.map((q) => {
+                  const ans = plan.answers.find((a) => a.question_id === q.id);
+                  const chosenLabels = ans
+                    ? resolveOptionLabels(q, ans.selected_options)
+                    : '';
+                  return (
+                    <div key={q.id} className="s2-card-elevated" style={{ padding: 10 }}>
+                      <div style={{ fontSize: 12.5, fontWeight: 600 }}>{q.prompt}</div>
+                      {ans ? (
+                        <div className="s2-muted" style={{ marginTop: 4 }}>
+                          回答：{chosenLabels || '未選固定選項'}
+                          {ans.other_text ? `；補充：${ans.other_text}` : ''}
+                          {' · '}由 {humanizeRole(ans.answered_role)} 回覆
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+            </>
           ) : null}
         </aside>
 
-        {/* Column 2: Active clarification questions */}
+        {/* Column 2 (Clarify): Focused Structured Questionnaire Cards */}
         <section className="s2-card form-stack">
           <div className="s2-section-header" style={{ marginBottom: 4 }}>
-            <h3 className="s2-section-title">Clarify Questions ({pendingQuestions.length} open)</h3>
-            <span className="s2-muted">Current role: {user.roles.join(', ')}</span>
+            <h3 className="s2-section-title">釐清問卷 ({pendingQuestions.length} 題待確認)</h3>
+            <span className="s2-muted">目前身分：{humanizeRoles(user.roles)}</span>
           </div>
 
           {pendingQuestions.length === 0 ? (
-            <div className="s2-card-elevated">
-              <strong>All interview questions are answered.</strong>
-              <div className="s2-muted" style={{ marginTop: 4 }}>
-                Review the Decisions Impact graph on the right and apply the plan when ready.
+            <div className="s2-card-elevated form-stack">
+              <strong>所有釐清問題皆已確認完成。</strong>
+              <div className="s2-muted">
+                請檢視右側「規格樹與影響範圍」確認新增與受影響的決策內容，準備好後即可套用計畫。
               </div>
             </div>
           ) : (
@@ -465,11 +618,23 @@ export function PlanWorkbench({
                   data-question-id={q.id}
                 >
                   <div className="item-meta">
-                    <span className="badge">{q.layer}</span>
-                    {q.target_role ? <span className="badge">Target: {q.target_role}</span> : null}
-                    {q.required ? <span className="badge s2-badge-stale">Required</span> : null}
+                    <span className="badge">{humanizeLayer(q.layer)}</span>
+                    {q.target_role ? (
+                      <span className="badge">建議回答：{humanizeRole(q.target_role)}</span>
+                    ) : null}
+                    {q.required ? <span className="badge s2-badge-stale">必答</span> : null}
                   </div>
                   <div style={{ fontWeight: 600 }}>{q.prompt}</div>
+
+                  {aiAnalysis?.citations && aiAnalysis.citations.length > 0 ? (
+                    <div className="s2-muted" style={{ fontSize: 12 }}>
+                      相關脈絡出處：
+                      {aiAnalysis.citations
+                        .slice(0, 2)
+                        .map((c) => `${c.title}（${humanizeNodeType(c.node_type)}）`)
+                        .join('、')}
+                    </div>
+                  ) : null}
 
                   <div className="form-stack" style={{ gap: 6 }}>
                     {q.options.map((opt) => (
@@ -495,7 +660,7 @@ export function PlanWorkbench({
                     <input
                       className="input"
                       data-testid={`s2-q-other-${q.id}`}
-                      placeholder="Other context or nuance (optional)"
+                      placeholder="其他補充說明或背景細節（選填）"
                       value={otherByQ[q.id] || ''}
                       onChange={(e) =>
                         setOtherByQ((prev) => ({ ...prev, [q.id]: e.target.value }))
@@ -511,46 +676,64 @@ export function PlanWorkbench({
                       disabled={writeAction.loading}
                       onClick={() => void handleSubmitAnswer(q)}
                     >
-                      Submit answer
+                      確認送出回答
                     </button>
                   </div>
                 </article>
               );
             })
           )}
-
-          {answeredQuestions.length > 0 ? (
-            <div className="form-stack" style={{ marginTop: 8 }}>
-              <div className="s2-muted">Answered ({answeredQuestions.length})</div>
-              {answeredQuestions.map((q) => {
-                const ans = plan.answers.find((a) => a.question_id === q.id);
-                return (
-                  <div key={q.id} className="s2-card-elevated">
-                    <div className="item-meta">
-                      <span className="badge s2-badge-new">{q.layer}</span>
-                      <span>{q.prompt}</span>
-                    </div>
-                    {ans ? (
-                      <div className="s2-muted" style={{ marginTop: 4 }}>
-                        Selected: {ans.selected_options.join(', ') || 'none'}
-                        {ans.other_text ? ` · Other: ${ans.other_text}` : ''}
-                        {' · '}By {ans.answered_by} ({ans.answered_role})
-                      </div>
-                    ) : null}
-                  </div>
-                );
-              })}
-            </div>
-          ) : null}
         </section>
 
-        {/* Column 3: Decisions Impact Mindmap + Apply Plan + Inline Gate Cards */}
+        {/* Column 3 (Spec / Impact): Mindmap/FileTree + Publish/Apply + Inline Gates */}
         <div className="form-stack">
-          <Mindmap preview={preview} loading={previewAction.loading} />
+          <Mindmap
+            preview={preview}
+            loading={previewAction.loading}
+            onSelectNode={handleSelectImpactNode}
+          />
+
+          {selectedDraftPreview ? (
+            <section className="s2-card form-stack" data-testid="s2-draft-preview-card">
+              <div className="s2-section-header" style={{ marginBottom: 4 }}>
+                <div className="item-meta">
+                  <span className="badge s2-badge-new">草稿預覽</span>
+                  <span className="badge">
+                    {humanizeNodeType(selectedDraftPreview.node_type)}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => setSelectedDraftPreview(null)}
+                >
+                  關閉預覽
+                </button>
+              </div>
+              <div style={{ fontWeight: 600 }}>{selectedDraftPreview.title}</div>
+              <div className="s2-muted">{selectedDraftPreview.summary}</div>
+              {matchedDraft?.why_context ? (
+                <div className="s2-muted">設計緣由：{matchedDraft.why_context}</div>
+              ) : null}
+              {selectedDraftPreview.active_paying_customers > 0 ? (
+                <div className="s2-sod-notice">
+                  此項目目前影響 {selectedDraftPreview.active_paying_customers} 位付費客戶。
+                </div>
+              ) : null}
+              <div className="s2-muted">
+                此項目為尚未發佈的規劃草稿；完成下方「套用並發佈計畫」後，即可開啟完整討論留言與修訂抽屜。
+              </div>
+            </section>
+          ) : null}
 
           <section className="s2-card form-stack">
             <div className="s2-section-header" style={{ marginBottom: 4 }}>
-              <h3 className="s2-section-title">Publish & Inline Gates</h3>
+              <div>
+                <h3 className="s2-section-title">發佈確認與審查簽核</h3>
+                <div className="s2-muted">
+                  套用後將更新工作區決策圖譜，高風險變更會自動送交對應角色審查
+                </div>
+              </div>
               {plan.status === 'ready' ? (
                 <button
                   type="button"
@@ -559,89 +742,138 @@ export function PlanWorkbench({
                   disabled={!canApplyPlan}
                   onClick={() => void handleApplyPlan()}
                 >
-                  {writeAction.loading ? 'Applying...' : 'Apply plan'}
+                  {writeAction.loading ? '正在套用...' : '套用並發佈計畫'}
                 </button>
               ) : null}
             </div>
 
             {plan.status === 'ready' ? (
               <div className="s2-card-elevated form-stack" data-testid="s2-gate-evidence-form">
-                <strong>Gate Evidence & Content Digests</strong>
-                {evidenceReqs.needsPromiseChange || evidenceReqs.needsDropMigration ? (
-                  <div className="s2-muted mono" style={{ wordBreak: 'break-all' }}>
-                    impact_graph_digest:{' '}
-                    {computedDigests?.impactGraphDigest ||
-                      (previewAction.error ? 'preview failed' : 'waiting for preview...')}
-                  </div>
-                ) : null}
-                {evidenceReqs.needsGate1 ? (
-                  <>
-                    <div className="field">
-                      <label className="field-label" htmlFor="evidence-spec-manifest">
-                        Spec Manifest (Gate1 required)
-                      </label>
-                      <input
-                        id="evidence-spec-manifest"
-                        data-testid="evidence-spec-manifest"
-                        className="input"
-                        placeholder="e.g. specs/enterprise-sso-v1.yaml"
-                        value={specManifest}
-                        onChange={(e) => setSpecManifest(e.target.value)}
-                      />
-                    </div>
-                    <div className="field">
-                      <label className="field-label" htmlFor="evidence-base-commit">
-                        Base Git Commit SHA (Gate1 required)
-                      </label>
-                      <input
-                        id="evidence-base-commit"
-                        data-testid="evidence-base-commit"
-                        className="input"
-                        placeholder="e.g. 40-char git commit SHA"
-                        value={baseCommit}
-                        onChange={(e) => setBaseCommit(e.target.value)}
-                      />
-                    </div>
-                  </>
-                ) : null}
                 {evidenceReqs.needsDropMigration ? (
                   <div className="field">
-                    <label className="field-label" htmlFor="evidence-migration-plan">
-                      Customer Migration Plan Digest (Drop Paying Customer required)
+                    <label className="field-label" htmlFor="s2-migration-plan-input">
+                      客戶遷移說明（必填）
                     </label>
-                    <input
-                      id="evidence-migration-plan"
-                      data-testid="evidence-migration-plan"
-                      className="input"
-                      placeholder="e.g. sha256:<migration-plan-hash>"
-                      value={migrationPlanDigest}
-                      onChange={(e) => setMigrationPlanDigest(e.target.value)}
+                    <div className="s2-muted" style={{ marginBottom: 4 }}>
+                      本計畫包含下線或終止既有付費客戶正在使用的承諾，請說明團隊將如何協助客戶遷移與過渡：
+                    </div>
+                    <textarea
+                      id="s2-migration-plan-input"
+                      data-testid="s2-migration-plan-input"
+                      className="textarea"
+                      rows={3}
+                      placeholder="例如：提前 30 天通知客戶、提供一鍵匯入替代方案與專人遷移協助..."
+                      value={migrationPlanText}
+                      onChange={(e) => setMigrationPlanText(e.target.value)}
                     />
                   </div>
-                ) : null}
+                ) : (
+                  <div className="s2-muted">
+                    系統已自動備妥合規檢查與規格比對資訊，確認右側影響範圍後即可直接按「套用並發佈計畫」。
+                  </div>
+                )}
+
                 {evidenceReqs.missingFields.length > 0 ? (
                   <div className="s2-sod-notice" data-testid="s2-evidence-missing-notice">
-                    Required evidence missing: {evidenceReqs.missingFields.join(', ')}
+                    請先填寫「客戶遷移說明」，系統將自動產生合規查驗紀錄後再套用計畫。
                   </div>
                 ) : null}
+
+                <details
+                  className="s2-drawer-advanced"
+                  data-testid="s2-advanced-compliance-details"
+                >
+                  <summary>進階／合規詳情</summary>
+                  <div className="s2-drawer-advanced-body form-stack">
+                    <div className="s2-muted">
+                      計畫識別碼：<span className="mono">{plan.plan_id}</span> · 版本 v{plan.version}
+                    </div>
+                    <div className="s2-muted">
+                      群組邊界：<span className="mono">{plan.visibility_group}</span> · 來源群組：
+                      <span className="mono">
+                        {(plan.source_groups || []).join(', ') || plan.visibility_group}
+                      </span>
+                    </div>
+                    {computedDigests?.impactGraphDigest ? (
+                      <div className="s2-muted mono" style={{ wordBreak: 'break-all' }}>
+                        impact_graph_digest: {computedDigests.impactGraphDigest}
+                      </div>
+                    ) : null}
+
+                    {evidenceReqs.needsGate1 ? (
+                      <>
+                        <div className="field">
+                          <label className="field-label" htmlFor="evidence-spec-manifest">
+                            Spec Manifest（選填覆寫，預設自動推導）
+                          </label>
+                          <input
+                            id="evidence-spec-manifest"
+                            data-testid="evidence-spec-manifest"
+                            className="input"
+                            placeholder={gate1Defaults.specManifest}
+                            value={specManifest}
+                            onChange={(e) => setSpecManifest(e.target.value)}
+                          />
+                        </div>
+                        <div className="field">
+                          <label className="field-label" htmlFor="evidence-base-commit">
+                            Base Git Commit SHA（選填覆寫，預設自動推導）
+                          </label>
+                          <input
+                            id="evidence-base-commit"
+                            data-testid="evidence-base-commit"
+                            className="input"
+                            placeholder={gate1Defaults.baseCommit}
+                            value={baseCommit}
+                            onChange={(e) => setBaseCommit(e.target.value)}
+                          />
+                        </div>
+                      </>
+                    ) : null}
+
+                    {evidenceReqs.needsDropMigration ? (
+                      <div className="field">
+                        <label className="field-label" htmlFor="evidence-migration-plan">
+                          Customer Migration Plan Digest（選填覆寫）
+                        </label>
+                        <input
+                          id="evidence-migration-plan"
+                          data-testid="evidence-migration-plan"
+                          className="input"
+                          placeholder="留空時將由上方「客戶遷移說明」自動計算 SHA-256"
+                          value={migrationPlanDigest}
+                          onChange={(e) => setMigrationPlanDigest(e.target.value)}
+                        />
+                      </div>
+                    ) : null}
+                  </div>
+                </details>
               </div>
             ) : null}
 
             {plan.status === 'clarifying' ? (
               <div className="s2-muted">
-                Complete required Business, Product, and Technical questions to unlock Apply plan.
+                請先完成「商業 → 產品 → 技術」三階段的必填釐清問題，完成後即可發佈計畫。
               </div>
             ) : null}
 
             <div className="form-stack" data-testid="s2-plan-inline-gates">
               {inlineGates.length === 0 ? (
-                <div className="s2-muted">No pending inline gates for this plan.</div>
+                <div className="s2-muted">目前沒有待簽核的審查項目。</div>
               ) : (
                 inlineGates.map((gate) => (
                   <InlineGateCard
                     key={gate.gate_decision_id}
                     buId={buId}
                     gate={gate}
+                    onSelectTarget={(targetNodeId) => {
+                      setSelectedDraftPreview(null);
+                      if (onSelectNode) {
+                        onSelectNode(targetNodeId);
+                      } else {
+                        setDrawerNodeId(targetNodeId);
+                      }
+                    }}
                     onDecided={async () => {
                       await loadPreviewAndGates(plan);
                       await onWorkspaceChanged();
@@ -653,6 +885,23 @@ export function PlanWorkbench({
           </section>
         </div>
       </div>
+
+      {!onSelectNode ? (
+        <NodeDetailDrawer
+          buId={buId}
+          nodeId={drawerNodeId}
+          user={user}
+          onClose={() => setDrawerNodeId(null)}
+          onNodeUpdated={async () => {
+            await loadPreviewAndGates(plan);
+            await onWorkspaceChanged();
+          }}
+          onGateDecided={async () => {
+            await loadPreviewAndGates(plan);
+            await onWorkspaceChanged();
+          }}
+        />
+      ) : null}
     </div>
   );
 }

@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from 'react';
 import { apiClient } from '../api/client';
-import { ProblemAlert } from '../components/ProblemAlert';
 import { useAbortableAction } from '../hooks/useAbortableAction';
 import type { CollabAskResponse } from '../types/api';
+import { humanizeNodeType } from './humanize';
+import { HumanizedErrorBanner } from './InlineGateCard';
 
 interface QuickChatViewProps {
   buId: string;
@@ -39,18 +40,18 @@ export function QuickChatView({ buId }: QuickChatViewProps) {
         <div>
           <h2 className="s2-section-title">Quick Chat</h2>
           <div className="s2-muted">
-            ACL-isolated workspace Q&A scoped to your authorized groups in {buId || 'current BU'}
+            向工作區 AI 提問現有客戶承諾、規格或近期決策；僅會搜尋您有權限檢視的業務脈絡
           </div>
         </div>
       </div>
 
-      <ProblemAlert error={action.error} />
+      <HumanizedErrorBanner error={action.error} />
 
       <form className="form-stack" onSubmit={handleAsk}>
         <textarea
           className="textarea"
           data-testid="s2-quick-chat-input"
-          placeholder="Ask about active promises, technical specs, or recent impact decisions..."
+          placeholder="例如：目前企業版 SSO 的客戶承諾有哪些？近期有哪些決策受影響？"
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
         />
@@ -61,7 +62,7 @@ export function QuickChatView({ buId }: QuickChatViewProps) {
             data-testid="s2-quick-chat-submit"
             disabled={action.loading || !question.trim()}
           >
-            {action.loading ? 'Asking...' : 'Ask'}
+            {action.loading ? '正在查詢脈絡...' : '送出提問'}
           </button>
         </div>
       </form>
@@ -69,16 +70,18 @@ export function QuickChatView({ buId }: QuickChatViewProps) {
       {reply ? (
         <div className="s2-card-elevated form-stack" data-testid="s2-quick-chat-answer">
           <div className="item-meta">
-            <span className="badge">{reply.provider}</span>
-            <span className="mono">{reply.model}</span>
+            <span className="badge s2-badge-new">已依授權範圍回答</span>
             <span className="s2-muted">
-              Scope BU: {reply.acl_scope_applied.permitted_bu_ids.join(', ')}
+              授權事業群範圍：{reply.acl_scope_applied.permitted_bu_ids.length} 個工作區
             </span>
           </div>
           <div style={{ whiteSpace: 'pre-wrap' }}>{reply.answer}</div>
           {reply.citations && reply.citations.length > 0 ? (
             <div className="s2-muted">
-              Citations: {reply.citations.map((c) => `${c.title} (${c.node_type})`).join(', ')}
+              參考來源：
+              {reply.citations
+                .map((c) => `${c.title}（${humanizeNodeType(c.node_type)}）`)
+                .join('、')}
             </div>
           ) : null}
         </div>
