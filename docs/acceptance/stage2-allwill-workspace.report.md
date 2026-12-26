@@ -1,6 +1,6 @@
 # Stage 2 AllWill 風格 AI-Native 決策工作空間 — 完整驗收報告（M8）
 
-- **整合分支與基準**：`feat/stage2-allwill-workspace`（自 `main` @ `3f2a8ebeb4632c3ba56cfafa2511fcb907a186e4` 切出，最新實作合併 SHA：`a85682cc0475bb2be69a2d72685a9f2d564cd57b`）
+- **整合分支與基準**：`feat/stage2-allwill-workspace`（自 `main` @ `3f2a8ebeb4632c3ba56cfafa2511fcb907a186e4` 切出，最新實作合併 SHA：`40f48cea5e5d9132df58baf8cd24351404d8c660`，含 `p8b` Final Audit R1 阻塞修正）
 - **驗收規格與核准**：`docs/acceptance/stage2-allwill-workspace.md`（雜湊 `126e714b2d37805426afece3eff127559038c7db`，核准紀錄 `stage2-allwill-workspace/acceptance-approval-v1.md`）
 - **驗收日期**：2026-12-26
 
@@ -10,9 +10,9 @@
 |---|---|---|
 | `bash scripts/verify-phase.sh`（gofmt + go vet + 全後端 `go test -race`） | **PASS**（exit 0） | 20+ Go 套件全綠，含 Stage 1 與 Stage 2 |
 | AC-1 架構依賴檢查（`go list` Domain 白名單／Application 禁用 adapters & pgx） | **PASS**（exit 0） | Domain 僅依賴 stdlib 與 `go-ddd-core/domain` |
-| AC-1 全量 Stage 2 新檔長度檢查（每檔 `≤ 700` 行） | **PASS**（exit 0） | 所有新增 `.go`/`.ts`/`.tsx`/`.css`/`.sql`/`.sh` 皆 `≤ 700` 行 |
-| 前端 `npm run typecheck && npm run build && npm run test:e2e` | **PASS**（exit 0） | 10/10 Playwright 通過（`race-isolation` 7/7、`stage1-mvp` 1/1、`stage2-workspace` 2/2） |
-| 後端 E2E `go test -race -count=1 ./internal/e2e/...` | **PASS**（exit 0） | 含 Stage 1 & Stage 2 Docker Compose 端到端（使用 M7 新建置 SPA） |
+| AC-1 全量 Stage 2 新檔長度檢查（每檔 `≤ 700` 行） | **PASS**（exit 0） | 所有新增 `.go`/`.ts`/`.tsx`/`.css`/`.sql`/`.sh` 皆 `≤ 700` 行（最大 697 行） |
+| 前端 `npm run typecheck && npm run build && npm run test:e2e` | **PASS**（exit 0） | 11/11 Playwright 通過（`race-isolation` 7/7、`stage1-mvp` 1/1、`stage2-plan-isolation` 1/1、`stage2-workspace` 2/2） |
+| 後端 E2E `go test -race -count=1 ./internal/e2e/...` | **PASS**（exit 0） | 含 Stage 1 & Stage 2 Docker Compose 真實瀏覽器（Chromium 連線 Nginx 驗證登入／深色工作空間／多 BU 卡片與切換）與雙 Plan Gate 隔離＋舊資料降級相容測試 |
 | Stage 2 `ac_trace.py --verify-chain` | **PASS**（exit 0） | `acceptance-approval-v1.md` 歷史鏈通過 |
 | Stage 2 `ac_trace.py --coverage-only` | **PASS**（exit 0） | 11 案全覆蓋、零孤兒、零未登記 |
 | Stage 2 `ac_trace.py --run`（綁定 `red-m6.md` + `red-m7.md`） | **PASS**（exit 0） | **11/11 必驗案例通過、0 失敗、0 例外** |
@@ -33,7 +33,7 @@
 | `S2_S04_1` | `red-m6.md`（`011fffc`） | 通過 | Operations 週報、一鍵開 Plan、跨 BU 403、`auditor` 權限邊界與外層交易回滾 |
 | `S2_S05_1` | `red-m7.md`（`12d8829`） | 通過 | AllWill 深色工作空間 UI、Workspace Map SVG 邊、Mindmap `New`/`Stale`/`Unchanged` 節點與邊、Inline Gate 一鍵簽核、Idea/Notes AI 分析 |
 | `S2_S05_2` | `red-m7.md`（`12d8829`） | 通過 | 前端競態隔離（延遲回應期間切 BU／登出換帳不覆寫狀態、storage 零 PAT） |
-| `S2_S06_1` | `red-m6.md`（`011fffc`） | 通過 | Docker Compose 套用 `002_stage2_allwill_workspace.up.sql`、SPA（含 M7 建置）與 Stage 2 API 端到端 |
+| `S2_S06_1` | `red-m6.md`（`011fffc`） | 通過 | Docker Compose 套用 `002_stage2_allwill_workspace.up.sql`、驗證建置 JS/CSS 資產與真實 Chromium 連線 Compose Nginx 登入／深色工作空間／多 BU 卡片與切換 |
 
 ## 3. 驗證邊界與明確揭露（誠實邊界）
 
