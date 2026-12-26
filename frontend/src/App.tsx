@@ -70,9 +70,12 @@ export function App() {
     </>
   );
 
+  const isStage1SecondaryTab =
+    view === 'gates' || view === 'collab' || view === 'agent' || view === 'audit';
+
   const stage1TabSlot = (
     <>
-      {view !== 'board' ? <ProblemAlert error={bu.buError} /> : null}
+      {isStage1SecondaryTab ? <ProblemAlert error={bu.buError} /> : null}
 
       {view === 'gates' ? (
         <GateInboxView
