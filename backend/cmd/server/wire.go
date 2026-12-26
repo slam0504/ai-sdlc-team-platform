@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -13,6 +14,7 @@ import (
 	"github.com/slam0504/go-ddd-adapters/transport/http/stdlib/health"
 	"github.com/slam0504/go-ddd-core/pkg/errorsx"
 	"github.com/slam0504/go-ddd-core/pkg/idgen"
+	"github.com/slam0504/go-ddd-core/ports/database"
 
 	adapteragent "github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/agentbridge"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/authz"
@@ -21,6 +23,8 @@ import (
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/llm"
 	mcpadapter "github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/mcp"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/oidc"
+	adapterops "github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/opsfeedback"
+	adapterplanai "github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/planai"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/platform"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/policy"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/postgres"
@@ -29,6 +33,8 @@ import (
 	appcollab "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/collab"
 	appdecision "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/decision"
 	appgate "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/gate"
+	appops "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/ops"
+	appplan "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/plan"
 	portsoidc "github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/oidc"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/migrations"
 )
@@ -135,6 +141,34 @@ func BuildServerHandler(ctx context.Context, pool *pgxpool.Pool, cfg ServerConfi
 	collabHandler := httpapi.NewCollabHandler(collabSvc, httpapi.ContextPrincipalResolver{})
 	agentHandler := httpapi.NewAgentHandler(agentSvc, httpapi.ContextPrincipalResolver{})
 
+	planRepo := postgres.NewPlanRepository(pool)
+	planAIReg, activePlanAI, err := adapterplanai.BuildRegistry(adapterplanai.ConfigFromEnv(os.Getenv))
+	if err != nil {
+		return nil, fmt.Errorf("server: build planai registry: %w", err)
+	}
+	reentrantTxMgr := reentrantTxManager{base: txMgr}
+	planSvc := appplan.NewService(reentrantTxMgr, planRepo, planRepo, knowledgeIndex, planAIReg, activePlanAI, platform.NewULIDGenerator())
+	applySvc := appplan.NewApplyService(reentrantTxMgr, planRepo, planRepo, decSvc, gateSvc)
+
+	opsRepo := adapterops.NewPostgresRepository(pool)
+	if cfg.AppEnv == "development" {
+		if err := adapterops.SeedOperationsFeedback(ctx, opsRepo); err != nil {
+			return nil, fmt.Errorf("server: seed operations feedback: %w", err)
+		}
+	}
+	opsSvc := appops.NewService(opsRepo, appops.NewPlanServiceCreator(planSvc))
+	stage2Handler := httpapi.NewStage2Handler(httpapi.Stage2HandlerConfig{
+		TxManager:  txMgr,
+		PlanSvc:    planSvc,
+		ApplySvc:   applySvc,
+		OpsSvc:     opsSvc,
+		GateSvc:    gateSvc,
+		Snapshots:  planRepo,
+		IdemStore:  idem,
+		Authorizer: authorizer,
+		Resolver:   httpapi.ContextPrincipalResolver{},
+	})
+
 	healthReg := &health.Registry{}
 	healthReg.MustRegister(platform.DBHealthCheck(pool))
 
@@ -147,6 +181,7 @@ func BuildServerHandler(ctx context.Context, pool *pgxpool.Pool, cfg ServerConfi
 	decHandler.RegisterRoutes(humanControlPlaneMux)
 	gateHandler.RegisterRoutes(humanControlPlaneMux)
 	collabHandler.RegisterRoutes(humanControlPlaneMux)
+	stage2Handler.RegisterRoutes(humanControlPlaneMux)
 
 	agentAwareMux := http.NewServeMux()
 	agentHandler.RegisterRoutes(agentAwareMux)
@@ -179,4 +214,15 @@ func rejectAgentOnHumanControlPlane(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+type reentrantTxManager struct {
+	base database.TxManager
+}
+
+func (m reentrantTxManager) WithinTx(ctx context.Context, fn database.TxFunc) error {
+	if tx, ok := pgxdb.TxFromContext(ctx); ok && tx != nil {
+		return fn(ctx)
+	}
+	return m.base.WithinTx(ctx, fn)
 }
