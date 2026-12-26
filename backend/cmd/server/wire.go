@@ -32,6 +32,7 @@ import (
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/authsvc"
 	appcollab "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/collab"
 	appdecision "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/decision"
+	appdiscussion "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/discussion"
 	appgate "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/gate"
 	appops "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/ops"
 	appplan "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/plan"
@@ -157,16 +158,19 @@ func BuildServerHandler(ctx context.Context, pool *pgxpool.Pool, cfg ServerConfi
 		}
 	}
 	opsSvc := appops.NewService(opsRepo, appops.NewPlanServiceCreator(planSvc))
+	discussionRepo := postgres.NewDiscussionRepository(pool)
+	discussionSvc := appdiscussion.NewService(discussionRepo, decRepo, platform.NewULIDGenerator())
 	stage2Handler := httpapi.NewStage2Handler(httpapi.Stage2HandlerConfig{
-		TxManager:  txMgr,
-		PlanSvc:    planSvc,
-		ApplySvc:   applySvc,
-		OpsSvc:     opsSvc,
-		GateSvc:    gateSvc,
-		Snapshots:  planRepo,
-		IdemStore:  idem,
-		Authorizer: authorizer,
-		Resolver:   httpapi.ContextPrincipalResolver{},
+		TxManager:     txMgr,
+		PlanSvc:       planSvc,
+		ApplySvc:      applySvc,
+		OpsSvc:        opsSvc,
+		GateSvc:       gateSvc,
+		DiscussionSvc: discussionSvc,
+		Snapshots:     planRepo,
+		IdemStore:     idem,
+		Authorizer:    authorizer,
+		Resolver:      httpapi.ContextPrincipalResolver{},
 	})
 
 	healthReg := &health.Registry{}
