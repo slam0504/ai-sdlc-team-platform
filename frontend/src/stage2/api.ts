@@ -1,0 +1,489 @@
+import {
+  ApiProblemError,
+  apiClient,
+  clearStoredSessionToken,
+  getStoredSessionToken,
+} from '../api/client';
+import type { GateDecision, ProblemDetails } from '../types/api';
+
+export interface WorkspaceBlockStats {
+  node_count: number;
+  active_count: number;
+  proposed_count: number;
+  stale_count: number;
+  pending_gates: number;
+}
+
+export interface WorkspaceOpsStats {
+  report_count: number;
+  open_feedback_count: number;
+  planned_feedback_count: number;
+  latest_report_title: string;
+}
+
+export interface WorkspaceMapNode {
+  node_id: string;
+  node_type: string;
+  title: string;
+  summary: string;
+  lifecycle_state: string;
+  block: 'seller' | 'builder' | string;
+  version: number;
+  active_paying_customers: number;
+  visibility_group: string;
+}
+
+export interface WorkspaceMapEdge {
+  edge_id: string;
+  source_node_id: string;
+  target_node_id: string;
+  edge_type: string;
+}
+
+export interface WorkspacePlanSummaryItem {
+  plan_id: string;
+  title: string;
+  status: string;
+  layer: string;
+  visibility_group: string;
+  version: number;
+  etag: string;
+  pending_questions: number;
+  answered_questions: number;
+  total_questions: number;
+  draft_count: number;
+  source_feedback_id?: string;
+}
+
+export interface PendingQuestionSummary {
+  plan_id: string;
+  plan_title: string;
+  plan_layer: string;
+  question_id: string;
+  prompt: string;
+  target_role?: string;
+  required: boolean;
+  allow_multi_select: boolean;
+  allow_other: boolean;
+}
+
+export interface InlineGateItem extends GateDecision {
+  etag: string;
+  missing_roles: string[];
+  can_current_user_approve: boolean;
+  eligible_approver_role?: string;
+  sod_blocked_reason?: string;
+}
+
+export interface WorkspaceOverviewResponse {
+  bu_id: string;
+  visibility_group: string;
+  blocks: {
+    seller: WorkspaceBlockStats;
+    builder: WorkspaceBlockStats;
+    operations: WorkspaceOpsStats;
+  };
+  map: {
+    nodes: WorkspaceMapNode[];
+    edges: WorkspaceMapEdge[];
+  };
+  plans_summary: {
+    total: number;
+    clarifying: number;
+    ready: number;
+    applied: number;
+    pending_questions: number;
+    pending_gates: number;
+    items: WorkspacePlanSummaryItem[];
+  };
+  to_answer: {
+    pending_questions: PendingQuestionSummary[];
+    pending_gates: InlineGateItem[];
+  };
+}
+
+export interface PlanOption {
+  id: string;
+  label: string;
+  description?: string;
+}
+
+export interface PlanQuestion {
+  id: string;
+  layer: 'business' | 'product' | 'technical' | string;
+  prompt: string;
+  options: PlanOption[];
+  allow_multi_select: boolean;
+  allow_other: boolean;
+  target_role?: string;
+  required: boolean;
+  status: string;
+}
+
+export interface PlanAnswer {
+  question_id: string;
+  selected_options: string[];
+  other_text?: string;
+  answered_by: string;
+  answered_role: string;
+  answered_at: string;
+}
+
+export interface PlanDraftEdge {
+  target_node_id: string;
+  edge_type: string;
+}
+
+export interface PlanNodeDraft {
+  id: string;
+  title: string;
+  node_type: string;
+  summary: string;
+  why_context?: string;
+  operation: string;
+  target_node_id?: string;
+  target_version?: number;
+  active_paying_customers: number;
+  impact_edges: PlanDraftEdge[];
+}
+
+export interface PlanDetail {
+  plan_id: string;
+  bu_id: string;
+  title: string;
+  goal: string;
+  status: string;
+  layer: string;
+  visibility_group: string;
+  source_groups: string[];
+  source_feedback_id?: string;
+  version: number;
+  etag: string;
+  created_by: string;
+  updated_by: string;
+  questions: PlanQuestion[];
+  answers: PlanAnswer[];
+  node_drafts: PlanNodeDraft[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ImpactPreviewNode {
+  draft_id?: string;
+  node_id: string;
+  title: string;
+  node_type: string;
+  summary: string;
+  operation: string;
+  classification: 'New' | 'Stale' | 'Unchanged' | string;
+  reason?: string;
+  active_paying_customers: number;
+  current_version: number;
+}
+
+export interface ImpactPreviewEdge {
+  source_node_id: string;
+  target_node_id: string;
+  edge_type: string;
+  classification: string;
+}
+
+export interface ImpactPreviewResponse {
+  plan_id: string;
+  bu_id: string;
+  nodes: ImpactPreviewNode[];
+  edges: ImpactPreviewEdge[];
+  summary: {
+    new: number;
+    stale: number;
+    unchanged: number;
+  };
+}
+
+export interface ApplyPlanResponse {
+  plan: PlanDetail;
+  applied_nodes: Array<{
+    draft_id: string;
+    risk_tier: string;
+    low_risk_confirmed: boolean;
+    target_node_id: string;
+    gate?: GateDecision;
+  }>;
+  created_edges: Array<{
+    edge_id: string;
+    source_node_id: string;
+    target_node_id: string;
+    edge_type: string;
+  }>;
+  opened_gates: GateDecision[];
+}
+
+export interface OpsMetric {
+  name: string;
+  value: string;
+  delta: string;
+}
+
+export interface OpsFeedbackItem {
+  feedback_id: string;
+  bu_id: string;
+  week_start: string;
+  source: string;
+  category: string;
+  severity: string;
+  title: string;
+  summary: string;
+  metric_delta?: string;
+  suggested_goal?: string;
+  status: string;
+  created_at: string;
+}
+
+export interface OpsWeeklyReport {
+  report_id: string;
+  bu_id: string;
+  week_start: string;
+  title: string;
+  summary: string;
+  metrics: OpsMetric[];
+  items: OpsFeedbackItem[];
+  created_at: string;
+}
+
+export interface OpsFeedbackResponse {
+  bu_id: string;
+  reports: OpsWeeklyReport[];
+}
+
+let stage2UnauthorizedHandler: (() => void) | null = null;
+
+export function registerStage2UnauthorizedHandler(handler: (() => void) | null): void {
+  stage2UnauthorizedHandler = handler;
+}
+
+interface Stage2RequestOptions extends RequestInit {
+  ifMatch?: string;
+  idempotent?: boolean;
+}
+
+function buUrl(buId: string, suffix: string): string {
+  return `/api/v1/business-units/${encodeURIComponent(buId)}${suffix}`;
+}
+
+async function requestStage2<T>(path: string, options: Stage2RequestOptions = {}): Promise<T> {
+  const { ifMatch, idempotent, ...init } = options;
+  if (init.signal?.aborted) {
+    throw new DOMException('Aborted', 'AbortError');
+  }
+  const headers = new Headers(init.headers);
+  if (init.body !== undefined && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+  if (ifMatch !== undefined) {
+    headers.set('If-Match', ifMatch);
+  }
+  if (idempotent || ifMatch !== undefined) {
+    if (!headers.has('Idempotency-Key')) {
+      headers.set('Idempotency-Key', crypto.randomUUID());
+    }
+  }
+  const token = getStoredSessionToken();
+  if (!token && !headers.has('Authorization')) {
+    throw new DOMException('Aborted', 'AbortError');
+  }
+  if (token && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+
+  const res = await fetch(path, { ...init, headers });
+  if (init.signal?.aborted) {
+    throw new DOMException('Aborted', 'AbortError');
+  }
+  const text = await res.text();
+  if (init.signal?.aborted) {
+    throw new DOMException('Aborted', 'AbortError');
+  }
+
+  if (res.status === 401) {
+    clearStoredSessionToken();
+    stage2UnauthorizedHandler?.();
+  }
+
+  let parsed: unknown = null;
+  if (text) {
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parsed = null;
+    }
+  }
+
+  if (!res.ok) {
+    if (parsed && typeof parsed === 'object') {
+      const p = parsed as Partial<ProblemDetails>;
+      throw new ApiProblemError({
+        status: typeof p.status === 'number' ? p.status : res.status,
+        title: p.title || res.statusText || 'Request Failed',
+        detail: p.detail || text || `HTTP ${res.status}`,
+        code: p.code,
+        type: p.type,
+        instance: p.instance,
+        aggregate_id: p.aggregate_id,
+        expected_version: p.expected_version,
+        current_version: p.current_version,
+        current_etag: p.current_etag,
+      });
+    }
+    throw new ApiProblemError({
+      status: res.status,
+      title: res.statusText || 'Request Failed',
+      detail: text || `HTTP ${res.status}`,
+    });
+  }
+
+  return (parsed ?? {}) as T;
+}
+
+export const stage2Api = {
+  getWorkspaceOverview(buId: string, signal?: AbortSignal): Promise<WorkspaceOverviewResponse> {
+    return requestStage2<WorkspaceOverviewResponse>(buUrl(buId, '/workspace/overview'), { signal });
+  },
+
+  listPlans(buId: string, signal?: AbortSignal): Promise<{ items: PlanDetail[] }> {
+    return requestStage2<{ items: PlanDetail[] }>(buUrl(buId, '/plans'), { signal });
+  },
+
+  getPlan(buId: string, planId: string, signal?: AbortSignal): Promise<PlanDetail> {
+    return requestStage2<PlanDetail>(buUrl(buId, `/plans/${encodeURIComponent(planId)}`), {
+      signal,
+    });
+  },
+
+  createPlan(
+    buId: string,
+    payload: {
+      title: string;
+      goal: string;
+      visibility_group?: string;
+      source_groups?: string[];
+      source_feedback_id?: string;
+    },
+    signal?: AbortSignal,
+  ): Promise<PlanDetail> {
+    return requestStage2<PlanDetail>(buUrl(buId, '/plans'), {
+      method: 'POST',
+      ifMatch: '"0"',
+      idempotent: true,
+      body: JSON.stringify(payload),
+      signal,
+    });
+  },
+
+  answerQuestion(
+    buId: string,
+    planId: string,
+    etag: string,
+    payload: {
+      question_id: string;
+      selected_options: string[];
+      other_text?: string;
+      answered_role?: string;
+    },
+    signal?: AbortSignal,
+  ): Promise<PlanDetail> {
+    return requestStage2<PlanDetail>(buUrl(buId, `/plans/${encodeURIComponent(planId)}/answers`), {
+      method: 'POST',
+      ifMatch: etag,
+      idempotent: true,
+      body: JSON.stringify(payload),
+      signal,
+    });
+  },
+
+  getImpactPreview(
+    buId: string,
+    planId: string,
+    signal?: AbortSignal,
+  ): Promise<ImpactPreviewResponse> {
+    return requestStage2<ImpactPreviewResponse>(
+      buUrl(buId, `/plans/${encodeURIComponent(planId)}/impact-preview`),
+      { signal },
+    );
+  },
+
+  applyPlan(
+    buId: string,
+    planId: string,
+    etag: string,
+    payload: {
+      default_bindings?: Record<string, string | number>;
+      draft_bindings?: Record<string, Record<string, string | number>>;
+      confirmation_note?: string;
+    },
+    signal?: AbortSignal,
+  ): Promise<ApplyPlanResponse> {
+    return requestStage2<ApplyPlanResponse>(
+      buUrl(buId, `/plans/${encodeURIComponent(planId)}/apply`),
+      {
+        method: 'POST',
+        ifMatch: etag,
+        idempotent: true,
+        body: JSON.stringify(payload),
+        signal,
+      },
+    );
+  },
+
+  listOpsFeedback(buId: string, signal?: AbortSignal): Promise<OpsFeedbackResponse> {
+    return requestStage2<OpsFeedbackResponse>(buUrl(buId, '/ops/feedback'), { signal });
+  },
+
+  startPlanFromFeedback(
+    buId: string,
+    feedbackId: string,
+    visibilityGroup?: string,
+    signal?: AbortSignal,
+  ): Promise<PlanDetail> {
+    return requestStage2<PlanDetail>(
+      buUrl(buId, `/ops/feedback/${encodeURIComponent(feedbackId)}/start-plan`),
+      {
+        method: 'POST',
+        ifMatch: '"0"',
+        idempotent: true,
+        body: JSON.stringify(visibilityGroup ? { visibility_group: visibilityGroup } : {}),
+        signal,
+      },
+    );
+  },
+
+  listInlineGates(
+    buId: string,
+    state = 'pending',
+    signal?: AbortSignal,
+  ): Promise<{ items: InlineGateItem[] }> {
+    const query = state ? `?state=${encodeURIComponent(state)}` : '';
+    return requestStage2<{ items: InlineGateItem[] }>(buUrl(buId, `/gates/inline${query}`), {
+      signal,
+    });
+  },
+
+  decideInlineGate(
+    buId: string,
+    gate: InlineGateItem,
+    decision: 'approve' | 'reject',
+    note: string,
+    signal?: AbortSignal,
+  ): Promise<GateDecision> {
+    return apiClient.decideGate(
+      buId,
+      gate.gate_decision_id,
+      gate.aggregate_version,
+      {
+        decision,
+        approver_role: gate.eligible_approver_role || gate.required_roles[0] || '',
+        note: note || `${decision} via inline gate`,
+      },
+      signal,
+    );
+  },
+};
