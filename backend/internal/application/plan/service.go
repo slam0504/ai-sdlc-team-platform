@@ -339,12 +339,12 @@ func (s *Service) advanceAndGenerate(ctx context.Context, principal identity.Pri
 	if err := p.AdvanceLayerAt(principal.UserID, now); err != nil {
 		return err
 	}
-	finalizeOnly := p.Status == domain.StatusReady
+	finalizeOnly := p.Status == domain.StatusReady || hasQuestionsInLayer(p, p.Layer)
 	aiRes, err := s.generateWithContext(ctx, principal, p, finalizeOnly)
 	if err != nil {
 		return err
 	}
-	if !finalizeOnly && !hasQuestionsInLayer(p, p.Layer) && p.Status == domain.StatusClarifying {
+	if !finalizeOnly && p.Status == domain.StatusClarifying {
 		nextQuestions := filterNewLayerQuestions(p.Questions, aiRes.Questions, p.Layer)
 		if err := ensureLayerQuestions(nextQuestions, p.Layer); err != nil {
 			return err
@@ -742,19 +742,19 @@ func findQuestionByID(questions []domain.Question, rawQuestionID string) (domain
 }
 
 func shouldAutoAdvanceOnAnswer(p *domain.Plan, prevTargetQ domain.Question, hasTargetQ bool) bool {
-	if !hasTargetQ || !prevTargetQ.Required || !checkLayerAdvanceReady(p, prevTargetQ.ID) {
+	if !hasTargetQ || !prevTargetQ.Required || prevTargetQ.Status != domain.QuestionPending || !checkLayerAdvanceReady(p, prevTargetQ.ID) {
 		return false
 	}
-	switch p.Layer {
-	case domain.LayerBusiness:
-		return !hasQuestionsInLayer(p, domain.LayerProduct)
-	case domain.LayerProduct:
-		return !hasQuestionsInLayer(p, domain.LayerTechnical)
-	case domain.LayerTechnical:
-		return prevTargetQ.Status == domain.QuestionPending
-	default:
-		return false
+	return !hasAnsweredQuestionAfterLayer(p, p.Layer)
+}
+
+func hasAnsweredQuestionAfterLayer(p *domain.Plan, layer domain.Layer) bool {
+	for _, q := range p.Questions {
+		if q.Layer.Order() > layer.Order() && q.Status == domain.QuestionAnswered {
+			return true
+		}
 	}
+	return false
 }
 
 func checkLayerAdvanceReady(p *domain.Plan, questionID string) bool {

@@ -1141,3 +1141,134 @@ func TestService_AnswerQuestion_ReopenEmptyDraftsFailClosed(t *testing.T) {
 	}
 	assertRepoUnchanged("applied reopen empty drafts", beforeApplied)
 }
+
+func TestService_AnswerQuestion_PreGeneratedFutureQuestionsAutoAdvance_Vs_ReopenManualAdvance(t *testing.T) {
+	ctx := context.Background()
+	seller := identity.Principal{UserID: "usr-seller", Roles: []identity.Role{identity.RoleSeller}, BUIDs: []string{"bu-alpha"}, Groups: []string{"grp-alpha-core"}}
+
+	var capturedReqs []planai.GenerateRequest
+	svc, _, _, _ := buildTestEnv(t, stubConsultantFunc(func(_ context.Context, req planai.GenerateRequest) (planai.GenerateResult, error) {
+		capturedReqs = append(capturedReqs, req)
+		if len(req.ExistingQuestions) == 0 {
+			return planai.GenerateResult{
+				Questions: []domain.Question{
+					{ID: req.PlanID + "-q-biz-req", Layer: domain.LayerBusiness, Prompt: "Biz req?", AllowOther: true, TargetRole: "seller", Required: true, Status: domain.QuestionPending},
+					{ID: req.PlanID + "-q-biz-opt-1", Layer: domain.LayerBusiness, Prompt: "Biz opt 1?", AllowOther: true, TargetRole: "seller", Required: false, Status: domain.QuestionPending},
+					{ID: req.PlanID + "-q-biz-opt-2", Layer: domain.LayerBusiness, Prompt: "Biz opt 2?", AllowOther: true, TargetRole: "seller", Required: false, Status: domain.QuestionPending},
+					{ID: req.PlanID + "-q-prod-req", Layer: domain.LayerProduct, Prompt: "Prod req?", AllowOther: true, TargetRole: "bu_owner", Required: true, Status: domain.QuestionPending},
+					{ID: req.PlanID + "-q-tech-req", Layer: domain.LayerTechnical, Prompt: "Tech req?", AllowOther: true, TargetRole: "builder", Required: true, Status: domain.QuestionPending},
+				},
+				NodeDrafts: []domain.NodeDraft{{
+					ID: "d-pregen-init", Title: "Initial PreGen Draft", NodeType: decision.NodePromise,
+					Summary: "Initial", Operation: domain.OperationUpsert,
+				}},
+			}, nil
+		}
+		if !req.FinalizeOnly {
+			return planai.GenerateResult{}, fmt.Errorf("expected FinalizeOnly=true when layer %s already has questions", req.Layer)
+		}
+		return planai.GenerateResult{
+			NodeDrafts: []domain.NodeDraft{{
+				ID: "d-pregen-updated", Title: "Updated PreGen Draft", NodeType: decision.NodeSpec,
+				Summary: fmt.Sprintf("Draft(%s,answers=%d)", req.Layer, len(req.ExistingAnswers)),
+				Operation: domain.OperationUpsert,
+			}},
+		}, nil
+	}))
+
+	// 1. Initial Plan with all 3 layers pre-generated on CreatePlan: answering required questions auto-advances every layer.
+	p, err := svc.CreatePlan(ctx, appplan.CreatePlanCommand{
+		Principal: seller, PlanID: "plan-pregen-1", BUID: "bu-alpha", Title: "Pre-generated Questions Plan",
+	})
+	if err != nil {
+		t.Fatalf("CreatePlan: %v", err)
+	}
+	if p.Status != domain.StatusClarifying || p.Layer != domain.LayerBusiness || len(p.Questions) != 5 {
+		t.Fatalf("unexpected initial pre-gen plan: status=%s layer=%s questions=%d", p.Status, p.Layer, len(p.Questions))
+	}
+
+	steps := []struct {
+		qID        string
+		wantStatus domain.Status
+		wantLayer  domain.Layer
+	}{
+		{qID: "plan-pregen-1-q-biz-req", wantStatus: domain.StatusClarifying, wantLayer: domain.LayerProduct},
+		{qID: "plan-pregen-1-q-prod-req", wantStatus: domain.StatusClarifying, wantLayer: domain.LayerTechnical},
+		{qID: "plan-pregen-1-q-tech-req", wantStatus: domain.StatusReady, wantLayer: domain.LayerTechnical},
+	}
+	for _, step := range steps {
+		capturedReqs = nil
+		p, err = svc.AnswerQuestion(ctx, appplan.AnswerQuestionCommand{
+			Principal: seller, BUID: "bu-alpha", PlanID: p.ID, QuestionID: step.qID,
+			OtherText: "answered " + step.qID, ExpectedVersion: p.Version,
+		})
+		if err != nil {
+			t.Fatalf("AnswerQuestion(%s): %v", step.qID, err)
+		}
+		if p.Status != step.wantStatus || p.Layer != step.wantLayer {
+			t.Fatalf("after %s: got status=%s layer=%s, want status=%s layer=%s", step.qID, p.Status, p.Layer, step.wantStatus, step.wantLayer)
+		}
+		if len(capturedReqs) != 1 || !capturedReqs[0].FinalizeOnly || capturedReqs[0].Layer != step.wantLayer {
+			t.Fatalf("after %s: expected 1 AI call with FinalizeOnly=true layer=%s, got %+v", step.qID, step.wantLayer, capturedReqs)
+		}
+	}
+
+	// 2. Contrast: answer optional business question on Ready plan -> reopens to clarifying/business without auto-advancing.
+	capturedReqs = nil
+	p, err = svc.AnswerQuestion(ctx, appplan.AnswerQuestionCommand{
+		Principal: seller, BUID: "bu-alpha", PlanID: p.ID, QuestionID: "plan-pregen-1-q-biz-opt-1",
+		OtherText: "reopen via optional business", ExpectedVersion: p.Version,
+	})
+	if err != nil {
+		t.Fatalf("reopen AnswerQuestion(q-biz-opt-1): %v", err)
+	}
+	if p.Status != domain.StatusClarifying || p.Layer != domain.LayerBusiness {
+		t.Fatalf("expected clarifying/business after reopen, got %s/%s", p.Status, p.Layer)
+	}
+	if len(capturedReqs) != 1 || !capturedReqs[0].FinalizeOnly || capturedReqs[0].Layer != domain.LayerBusiness {
+		t.Fatalf("unexpected reopen AI request: %+v", capturedReqs)
+	}
+
+	// Answering another optional business question or re-answering already-answered required business question must NOT auto-advance.
+	for _, qID := range []string{"plan-pregen-1-q-biz-opt-2", "plan-pregen-1-q-biz-req"} {
+		capturedReqs = nil
+		p, err = svc.AnswerQuestion(ctx, appplan.AnswerQuestionCommand{
+			Principal: seller, BUID: "bu-alpha", PlanID: p.ID, QuestionID: qID,
+			OtherText: "reopened edit " + qID, ExpectedVersion: p.Version,
+		})
+		if err != nil {
+			t.Fatalf("AnswerQuestion(%s) after reopen: %v", qID, err)
+		}
+		if p.Status != domain.StatusClarifying || p.Layer != domain.LayerBusiness {
+			t.Fatalf("AnswerQuestion(%s) after reopen must stay clarifying/business, got %s/%s", qID, p.Status, p.Layer)
+		}
+		if len(capturedReqs) != 0 {
+			t.Fatalf("AnswerQuestion(%s) after reopen must not trigger AI advance, got %+v", qID, capturedReqs)
+		}
+	}
+
+	// Must use AdvancePlanLayer manually step-by-step to return to StatusReady.
+	advances := []struct {
+		wantStatus domain.Status
+		wantLayer  domain.Layer
+	}{
+		{wantStatus: domain.StatusClarifying, wantLayer: domain.LayerProduct},
+		{wantStatus: domain.StatusClarifying, wantLayer: domain.LayerTechnical},
+		{wantStatus: domain.StatusReady, wantLayer: domain.LayerTechnical},
+	}
+	for i, adv := range advances {
+		capturedReqs = nil
+		p, err = svc.AdvancePlanLayer(ctx, appplan.AdvancePlanLayerCommand{
+			Principal: seller, BUID: "bu-alpha", PlanID: p.ID, ExpectedVersion: p.Version,
+		})
+		if err != nil {
+			t.Fatalf("AdvancePlanLayer[%d]: %v", i, err)
+		}
+		if p.Status != adv.wantStatus || p.Layer != adv.wantLayer {
+			t.Fatalf("AdvancePlanLayer[%d]: got %s/%s, want %s/%s", i, p.Status, p.Layer, adv.wantStatus, adv.wantLayer)
+		}
+		if len(capturedReqs) != 1 || !capturedReqs[0].FinalizeOnly || capturedReqs[0].Layer != adv.wantLayer {
+			t.Fatalf("AdvancePlanLayer[%d]: expected FinalizeOnly=true layer=%s, got %+v", i, adv.wantLayer, capturedReqs)
+		}
+	}
+}
