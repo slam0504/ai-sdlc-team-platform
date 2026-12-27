@@ -1,0 +1,110 @@
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/cmd/server	(cached)
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/agentbridge	(cached)
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/authz	(cached)
+?   	github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/directory	[no test files]
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/httpapi	(cached)
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/llm	(cached)
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/mcp	(cached)
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/oidc	(cached)
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/opsfeedback	(cached)
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/planai	(cached)
+?   	github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/platform	[no test files]
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/policy	(cached)
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/postgres	(cached)
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/agentbridge	(cached)
+?   	github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/authsvc	[no test files]
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/collab	(cached)
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/decision	(cached)
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/discussion	(cached)
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/gate	(cached)
+?   	github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/meeting	[no test files]
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/ops	(cached)
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/plan	(cached)
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/txkit	(cached)
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/agent	(cached)
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/collab	(cached)
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/decision	(cached)
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/discussion	(cached)
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/gate	(cached)
+?   	github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/identity	[no test files]
+?   	github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/meeting	[no test files]
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/opsfeedback	(cached)
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/plan	(cached)
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/e2e	(cached)
+?   	github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/agentbridge	[no test files]
+?   	github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/auditstore	[no test files]
+?   	github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/directory	[no test files]
+?   	github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/discussionstore	[no test files]
+?   	github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/gate	[no test files]
+?   	github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/llmprovider	[no test files]
+?   	github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/meetingstore	[no test files]
+?   	github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/oidc	[no test files]
+?   	github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/opsfeedback	[no test files]
+?   	github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/planai	[no test files]
+?   	github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/planstore	[no test files]
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/testutil	(cached)
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/testutil/httpharness	(cached)
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/migrations	(cached)
+
+> ai-sdlc-team-platform-web@0.1.0 typecheck
+> tsc --noEmit
+
+
+> ai-sdlc-team-platform-web@0.1.0 build
+> vite build
+
+vite v6.4.6 building for production...
+transforming...
+✓ 64 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                   0.46 kB │ gzip:   0.33 kB
+dist/assets/index-CcVcb2ES.css   23.54 kB │ gzip:   4.72 kB
+dist/assets/index-mry0pHYs.js   387.69 kB │ gzip: 115.29 kB
+✓ built in 485ms
+
+> ai-sdlc-team-platform-web@0.1.0 test:e2e
+> playwright test
+
+
+> ai-sdlc-team-platform-web@0.1.0 build
+> vite build
+
+vite v6.4.6 building for production...
+transforming...
+✓ 64 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                   0.46 kB │ gzip:   0.33 kB
+dist/assets/index-CcVcb2ES.css   23.54 kB │ gzip:   4.72 kB
+dist/assets/index-mry0pHYs.js   387.69 kB │ gzip: 115.29 kB
+✓ built in 478ms
+
+Running 24 tests using 1 worker
+
+  ✓   1 e2e/node-drawer-poll-race.spec.ts:56:1 › NodeDetailDrawer in-flight poll v2 response must not advance v1 draft past 409 conflict (3.7s)
+  ✓   2 e2e/race-isolation.spec.ts:57:1 › P5_B5_CrossAccountDelayedResponseRaceDoesNotLeakBetaSecret (844ms)
+  ✓   3 e2e/race-isolation.spec.ts:128:1 › P5_B5_CrossBUDelayedResponseRaceDoesNotOverwriteSelectedAlpha (646ms)
+  ✓   4 e2e/race-isolation.spec.ts:193:1 › B6: expired session token recovers to interactive login without reload (313ms)
+  ✓   5 e2e/race-isolation.spec.ts:238:1 › B7: switching BU during delayed handoff clears busy state and prevents stale handoff leak (949ms)
+  ✓   6 e2e/race-isolation.spec.ts:331:1 › B8: Agent profile load failure blocks save and token 500 preserves custom_config (692ms)
+  ✓   7 e2e/race-isolation.spec.ts:487:1 › B9: delayed initial PAT list response does not overwrite newly issued PAT (723ms)
+  ✓   8 e2e/race-isolation.spec.ts:591:1 › R2: create node clears form immediately after POST and preserves draft during delayed refresh (390ms)
+  ✓   9 e2e/stage1-mvp.spec.ts:40:1 › S1MVP_S07_1_WebControlPlaneE2E (1.0s)
+  ✓  10 e2e/stage2-plan-isolation.spec.ts:93:1 › S2_B2_TwoPlansPendingGateCountAndReopenIsolation (822ms)
+  ✓  11 e2e/stage2-workspace.spec.ts:150:1 › S2_S05_1_AllWillWorkspaceInterviewMindmapAndInlineGate (3.0s)
+  ✓  12 e2e/stage2-workspace.spec.ts:610:1 › S2_S05_2_FrontendRaceIsolationOnBUSwitchAndLogout (615ms)
+  ✓  13 e2e/uat-p0-fixes.spec.ts:141:1 › UATP0_S01_1_CrossTabAutoSyncWithoutReload (777ms)
+  ✓  14 e2e/uat-p0-fixes.spec.ts:227:1 › UATP0_S01_2_NodeDrawerLiveCommentPollingPreservesDraft (3.9s)
+  ✓  15 e2e/uat-p0-fixes.spec.ts:291:1 › UATP0_S02_1_ConflictLoadLatestDiffAndRetrySuccess (804ms)
+  ✓  16 e2e/uat-p0-fixes.spec.ts:387:1 › UATP0_S02_2_ConflictAdoptLatestOverwritesDraftAndClosesPanel (794ms)
+  ✓  17 e2e/uat-p0-fixes.spec.ts:465:1 › UATP0_S03_1_AuditorReadOnlyStage1BoardAndGateInbox (363ms)
+  ✓  18 e2e/uat-p0-fixes.spec.ts:512:1 › UATP0_S03_2_Stage1GateInboxSoDAndRoleAuthzGuardrails (804ms)
+  ✓  19 e2e/uat-p1-construction-pack.spec.ts:80:1 › UATP1_S01_1_ConstructionDomainPackPlanAndThreeTierQuestions (767ms)
+  ✓  20 e2e/uat-p1-construction-pack.spec.ts:169:1 › UATP1_S01_2_DefaultSoftwareSaasDomainPackBackwardCompatibility (748ms)
+  ✓  21 e2e/uat-p1-construction-pack.spec.ts:230:1 › UATP1_S02_1_GateStructuredFormAndExecutiveDecisionCard (460ms)
+  ✓  22 e2e/uat-p1-construction-pack.spec.ts:298:1 › UATP1_S02_2_GateMarginRedlineWarningAndJsonToggleCompatibility (405ms)
+  ✓  23 e2e/uat-p1-construction-pack.spec.ts:361:1 › UATP1_S03_1_SharedMeetingQuickChatAndCrossBuIsolation (3.9s)
+  ✓  24 e2e/uat-p1-construction-pack.spec.ts:460:1 › UATP1_S03_2_NodeDrawerLivePresenceAndAuthzBoundaries (6.6s)
+
+  24 passed (44.2s)
