@@ -4,14 +4,18 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/slam0504/go-ddd-core/pkg/errorsx"
+	ddd "github.com/slam0504/go-ddd-core/domain"
 	"github.com/slam0504/go-ddd-core/pkg/idgen"
 
 	adapterai "github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/planai"
@@ -692,4 +696,448 @@ func assertPreviewEdgeEndpointsPresent(t *testing.T, preview domain.ImpactPrevie
 			t.Fatalf("dangling preview edge %+v: nodes=%+v", e, preview.Nodes)
 		}
 	}
+}
+
+func TestService_SkipQuestion_ClarifyingReadyApplied_And_Guards(t *testing.T) {
+	ctx := context.Background()
+	var aiCalls int
+	delegate := adapterai.NewMockConsultant("")
+	svc, repo, _, _ := buildTestEnv(t, stubConsultantFunc(func(ctx context.Context, req planai.GenerateRequest) (planai.GenerateResult, error) {
+		aiCalls++
+		return delegate.Generate(ctx, req)
+	}))
+
+	seller := identity.Principal{UserID: "usr-seller", Roles: []identity.Role{identity.RoleSeller}, BUIDs: []string{"bu-alpha"}, Groups: []string{"grp-alpha-core", "grp-exec"}}
+	coreOnly := identity.Principal{UserID: "usr-core", Roles: []identity.Role{identity.RoleBuilder}, BUIDs: []string{"bu-alpha"}, Groups: []string{"grp-alpha-core"}}
+	auditor := identity.Principal{UserID: "usr-auditor", Roles: []identity.Role{identity.RoleAuditor}, BUIDs: []string{"bu-alpha"}, Groups: []string{"grp-alpha-core", "grp-exec"}}
+
+	p, err := svc.CreatePlan(ctx, appplan.CreatePlanCommand{
+		Principal: seller, PlanID: "plan-skip-1", BUID: "bu-alpha", Title: "Skip Flow",
+	})
+	if err != nil {
+		t.Fatalf("CreatePlan: %v", err)
+	}
+	callsAfterCreate := aiCalls
+
+	// Unauthorized role or group ACL rejected before any mutation.
+	if _, err := svc.SkipQuestion(ctx, appplan.SkipQuestionCommand{
+		Principal: auditor, BUID: "bu-alpha", PlanID: p.ID, QuestionID: "plan-skip-1-q-biz-2", ExpectedVersion: p.Version,
+	}); errorsx.CodeOf(err) != errorsx.CodeForbidden {
+		t.Fatalf("auditor SkipQuestion err=%v, want Forbidden", err)
+	}
+	if _, err := svc.SkipQuestion(ctx, appplan.SkipQuestionCommand{
+		Principal: coreOnly, BUID: "bu-alpha", PlanID: p.ID, QuestionID: "plan-skip-1-q-biz-2", ExpectedVersion: p.Version,
+	}); errorsx.CodeOf(err) != errorsx.CodeForbidden {
+		t.Fatalf("coreOnly SkipQuestion err=%v, want Forbidden", err)
+	}
+
+	// Version conflict rejected.
+	if _, err := svc.SkipQuestion(ctx, appplan.SkipQuestionCommand{
+		Principal: seller, BUID: "bu-alpha", PlanID: p.ID, QuestionID: "plan-skip-1-q-biz-2", ExpectedVersion: p.Version + 10,
+	}); !errors.As(err, new(*planstore.VersionConflictError)) {
+		t.Fatalf("stale version SkipQuestion err=%v, want VersionConflictError", err)
+	}
+
+	// Required question cannot be skipped.
+	var rv *ddd.RuleViolation
+	if _, err := svc.SkipQuestion(ctx, appplan.SkipQuestionCommand{
+		Principal: seller, BUID: "bu-alpha", PlanID: p.ID, QuestionID: "plan-skip-1-q-biz-1", ExpectedVersion: p.Version,
+	}); !errors.As(err, &rv) || rv.Code != "REQUIRED_QUESTION_CANNOT_SKIP" {
+		t.Fatalf("skip required err=%v, want REQUIRED_QUESTION_CANNOT_SKIP", err)
+	}
+
+	// Skip optional q-biz-2 in clarifying status -> no AI call, status/layer unchanged, excluded from pending count.
+	p, err = svc.SkipQuestion(ctx, appplan.SkipQuestionCommand{
+		Principal: seller, BUID: "bu-alpha", PlanID: p.ID, QuestionID: "plan-skip-1-q-biz-2", ExpectedVersion: p.Version,
+	})
+	if err != nil {
+		t.Fatalf("SkipQuestion q-biz-2: %v", err)
+	}
+	if aiCalls != callsAfterCreate {
+		t.Fatalf("SkipQuestion must not call AI: before=%d after=%d", callsAfterCreate, aiCalls)
+	}
+	if p.Status != domain.StatusClarifying || p.Layer != domain.LayerBusiness || p.PendingQuestionCount() != 1 || p.SkippedQuestionCount() != 1 {
+		t.Fatalf("unexpected state after skip: status=%s layer=%s pending=%d skipped=%d", p.Status, p.Layer, p.PendingQuestionCount(), p.SkippedQuestionCount())
+	}
+
+	// Re-skip or answer skipped question fails with QUESTION_ALREADY_SKIPPED.
+	if _, err := svc.SkipQuestion(ctx, appplan.SkipQuestionCommand{
+		Principal: seller, BUID: "bu-alpha", PlanID: p.ID, QuestionID: "plan-skip-1-q-biz-2", ExpectedVersion: p.Version,
+	}); !errors.As(err, &rv) || rv.Code != "QUESTION_ALREADY_SKIPPED" {
+		t.Fatalf("re-skip err=%v, want QUESTION_ALREADY_SKIPPED", err)
+	}
+	if _, err := svc.AnswerQuestion(ctx, appplan.AnswerQuestionCommand{
+		Principal: seller, BUID: "bu-alpha", PlanID: p.ID, QuestionID: "plan-skip-1-q-biz-2", SelectedOptions: []string{"retention"}, ExpectedVersion: p.Version,
+	}); !errors.As(err, &rv) || rv.Code != "QUESTION_ALREADY_SKIPPED" {
+		t.Fatalf("answer skipped err=%v, want QUESTION_ALREADY_SKIPPED", err)
+	}
+
+	// Complete required questions to reach StatusReady.
+	for _, qid := range []string{"plan-skip-1-q-biz-1", "plan-skip-1-q-prod-1", "plan-skip-1-q-tech-1"} {
+		p, err = svc.AnswerQuestion(ctx, appplan.AnswerQuestionCommand{
+			Principal: seller, BUID: "bu-alpha", PlanID: p.ID, QuestionID: qid, OtherText: "done", ExpectedVersion: p.Version,
+		})
+		if err != nil {
+			t.Fatalf("AnswerQuestion(%s): %v", qid, err)
+		}
+	}
+	if p.Status != domain.StatusReady {
+		t.Fatalf("expected StatusReady, got %s", p.Status)
+	}
+
+	// Skip optional q-prod-2 while in StatusReady -> stays StatusReady without AI call.
+	callsBeforeReadySkip := aiCalls
+	p, err = svc.SkipQuestion(ctx, appplan.SkipQuestionCommand{
+		Principal: seller, BUID: "bu-alpha", PlanID: p.ID, QuestionID: "plan-skip-1-q-prod-2", ExpectedVersion: p.Version,
+	})
+	if err != nil {
+		t.Fatalf("SkipQuestion in ready: %v", err)
+	}
+	if p.Status != domain.StatusReady || aiCalls != callsBeforeReadySkip {
+		t.Fatalf("ready skip mismatch: status=%s aiCalls=%d/%d", p.Status, aiCalls, callsBeforeReadySkip)
+	}
+
+	// Skip optional q-tech-2 while in StatusApplied -> stays StatusApplied without AI call.
+	applied := domain.RehydratePlan(domain.RehydratePlanParams{
+		ID: p.ID, BUID: p.BUID, Title: p.Title, Goal: p.Goal, DomainPack: p.DomainPack,
+		Status: domain.StatusApplied, Layer: domain.LayerTechnical, VisibilityGroup: "grp-alpha-core",
+		SourceGroups: []string{"grp-alpha-core"}, Version: p.Version, CreatedBy: p.CreatedBy, UpdatedBy: p.UpdatedBy,
+		Questions: p.Questions, Answers: p.Answers, NodeDrafts: p.NodeDrafts, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt,
+	})
+	if err := repo.UpdateWithVersion(ctx, applied, p.Version); err != nil {
+		t.Fatalf("seed applied plan: %v", err)
+	}
+	p, err = svc.SkipQuestion(ctx, appplan.SkipQuestionCommand{
+		Principal: seller, BUID: "bu-alpha", PlanID: p.ID, QuestionID: "plan-skip-1-q-tech-2", ExpectedVersion: applied.Version,
+	})
+	if err != nil {
+		t.Fatalf("SkipQuestion in applied: %v", err)
+	}
+	if p.Status != domain.StatusApplied || aiCalls != callsBeforeReadySkip {
+		t.Fatalf("applied skip mismatch: status=%s aiCalls=%d/%d", p.Status, aiCalls, callsBeforeReadySkip)
+	}
+
+	// Archived plan rejects SkipQuestion.
+	_ = p.Archive(seller.UserID, time.Now().UTC())
+	_ = repo.UpdateWithVersion(ctx, p, p.Version-1)
+	if _, err := svc.SkipQuestion(ctx, appplan.SkipQuestionCommand{
+		Principal: seller, BUID: "bu-alpha", PlanID: p.ID, QuestionID: "plan-skip-1-q-tech-2", ExpectedVersion: p.Version,
+	}); !errors.As(err, &rv) || rv.Code != "PLAN_ARCHIVED" {
+		t.Fatalf("archived skip err=%v, want PLAN_ARCHIVED", err)
+	}
+}
+
+func TestService_AnswerQuestion_ReopenFromReadyAndApplied_And_ManualAdvance(t *testing.T) {
+	ctx := context.Background()
+	delegate := adapterai.NewMockConsultant("")
+	var capturedReqs []planai.GenerateRequest
+	svc, repo, _, _ := buildTestEnv(t, stubConsultantFunc(func(ctx context.Context, req planai.GenerateRequest) (planai.GenerateResult, error) {
+		reqCopy := req
+		reqCopy.ExistingAnswers = make([]domain.Answer, len(req.ExistingAnswers))
+		for i, a := range req.ExistingAnswers {
+			a.SelectedOptions = slices.Clone(a.SelectedOptions)
+			reqCopy.ExistingAnswers[i] = a
+		}
+		capturedReqs = append(capturedReqs, reqCopy)
+		res, err := delegate.Generate(ctx, req)
+		if err != nil {
+			return res, err
+		}
+		if req.FinalizeOnly && len(res.NodeDrafts) > 0 {
+			res.NodeDrafts[0].Summary = fmt.Sprintf("Regenerated(%s,answers=%d)", req.Layer, len(req.ExistingAnswers))
+		}
+		return res, nil
+	}))
+	assertCapturedAnswer := func(answers []domain.Answer, qID string, wantOpts []string, wantOther string) {
+		t.Helper()
+		for _, a := range answers {
+			if a.QuestionID == qID && slices.Equal(a.SelectedOptions, wantOpts) && a.OtherText == wantOther {
+				return
+			}
+		}
+		t.Fatalf("ExistingAnswers %+v missing latest answer (q=%s opts=%v other=%q)", answers, qID, wantOpts, wantOther)
+	}
+
+	seller := identity.Principal{UserID: "usr-seller", Roles: []identity.Role{identity.RoleSeller}, BUIDs: []string{"bu-alpha"}, Groups: []string{"grp-alpha-core"}}
+	p, err := svc.CreatePlan(ctx, appplan.CreatePlanCommand{
+		Principal: seller, PlanID: "plan-reopen-1", BUID: "bu-alpha", Title: "Reopen Flow",
+	})
+	if err != nil {
+		t.Fatalf("CreatePlan: %v", err)
+	}
+	for _, qid := range []string{"plan-reopen-1-q-biz-1", "plan-reopen-1-q-prod-1", "plan-reopen-1-q-tech-1"} {
+		p, err = svc.AnswerQuestion(ctx, appplan.AnswerQuestionCommand{
+			Principal: seller, BUID: "bu-alpha", PlanID: p.ID, QuestionID: qid, OtherText: "initial", ExpectedVersion: p.Version,
+		})
+		if err != nil {
+			t.Fatalf("initial AnswerQuestion(%s): %v", qid, err)
+		}
+	}
+	if p.Status != domain.StatusReady {
+		t.Fatalf("expected StatusReady, got %s", p.Status)
+	}
+
+	// Reopen from StatusReady by editing business question q-biz-1:
+	// must reopen to clarifying/business, invoke AI with FinalizeOnly=true, update drafts, and NOT auto-advance!
+	capturedReqs = nil
+	p, err = svc.AnswerQuestion(ctx, appplan.AnswerQuestionCommand{
+		Principal: seller, BUID: "bu-alpha", PlanID: p.ID, QuestionID: "plan-reopen-1-q-biz-1",
+		SelectedOptions: []string{"ent"}, OtherText: "Revised enterprise scope", ExpectedVersion: p.Version,
+	})
+	if err != nil {
+		t.Fatalf("reopen AnswerQuestion from ready: %v", err)
+	}
+	if p.Status != domain.StatusClarifying || p.Layer != domain.LayerBusiness {
+		t.Fatalf("reopened plan must stay clarifying/business, got %s/%s", p.Status, p.Layer)
+	}
+	if len(capturedReqs) != 1 || !capturedReqs[0].FinalizeOnly || capturedReqs[0].Layer != domain.LayerBusiness || len(capturedReqs[0].ExistingDrafts) == 0 {
+		t.Fatalf("unexpected reopen AI request: %+v", capturedReqs)
+	}
+	assertCapturedAnswer(capturedReqs[0].ExistingAnswers, "plan-reopen-1-q-biz-1", []string{"ent"}, "Revised enterprise scope")
+	if !strings.Contains(p.NodeDrafts[0].Summary, "Regenerated(business") {
+		t.Fatalf("expected regenerated draft summary, got %q", p.NodeDrafts[0].Summary)
+	}
+
+	// Answering optional q-biz-2 while reopened in clarifying/business must NOT auto-advance.
+	p, err = svc.AnswerQuestion(ctx, appplan.AnswerQuestionCommand{
+		Principal: seller, BUID: "bu-alpha", PlanID: p.ID, QuestionID: "plan-reopen-1-q-biz-2",
+		SelectedOptions: []string{"retention"}, ExpectedVersion: p.Version,
+	})
+	if err != nil || p.Status != domain.StatusClarifying || p.Layer != domain.LayerBusiness {
+		t.Fatalf("answering optional in reopened clarifying must stay business: status=%s layer=%s err=%v", p.Status, p.Layer, err)
+	}
+
+	// Re-answering required q-biz-1 while reopened in clarifying/business must NOT auto-advance because product already has questions.
+	p, err = svc.AnswerQuestion(ctx, appplan.AnswerQuestionCommand{
+		Principal: seller, BUID: "bu-alpha", PlanID: p.ID, QuestionID: "plan-reopen-1-q-biz-1",
+		SelectedOptions: []string{"smb"}, ExpectedVersion: p.Version,
+	})
+	if err != nil || p.Status != domain.StatusClarifying || p.Layer != domain.LayerBusiness {
+		t.Fatalf("re-answering required in reopened clarifying must stay business: status=%s layer=%s err=%v", p.Status, p.Layer, err)
+	}
+
+	// Manually advance step-by-step via AdvancePlanLayer: business -> product -> technical -> ready.
+	p, err = svc.AdvancePlanLayer(ctx, appplan.AdvancePlanLayerCommand{Principal: seller, BUID: "bu-alpha", PlanID: p.ID, ExpectedVersion: p.Version})
+	if err != nil || p.Status != domain.StatusClarifying || p.Layer != domain.LayerProduct {
+		t.Fatalf("AdvancePlanLayer 1 got %s/%s err=%v", p.Status, p.Layer, err)
+	}
+	p, err = svc.AdvancePlanLayer(ctx, appplan.AdvancePlanLayerCommand{Principal: seller, BUID: "bu-alpha", PlanID: p.ID, ExpectedVersion: p.Version})
+	if err != nil || p.Status != domain.StatusClarifying || p.Layer != domain.LayerTechnical {
+		t.Fatalf("AdvancePlanLayer 2 got %s/%s err=%v", p.Status, p.Layer, err)
+	}
+	p, err = svc.AdvancePlanLayer(ctx, appplan.AdvancePlanLayerCommand{Principal: seller, BUID: "bu-alpha", PlanID: p.ID, ExpectedVersion: p.Version})
+	if err != nil || p.Status != domain.StatusReady || len(p.NodeDrafts) == 0 {
+		t.Fatalf("AdvancePlanLayer 3 got %s/%s drafts=%d err=%v", p.Status, p.Layer, len(p.NodeDrafts), err)
+	}
+
+	// Reopen from StatusApplied at technical layer: must stay clarifying/technical and not jump back to ready.
+	applied := domain.RehydratePlan(domain.RehydratePlanParams{
+		ID: p.ID, BUID: p.BUID, Title: p.Title, Goal: p.Goal, DomainPack: p.DomainPack,
+		Status: domain.StatusApplied, Layer: domain.LayerTechnical, VisibilityGroup: "grp-alpha-core",
+		SourceGroups: []string{"grp-alpha-core"}, Version: p.Version, CreatedBy: p.CreatedBy, UpdatedBy: p.UpdatedBy,
+		Questions: p.Questions, Answers: p.Answers, NodeDrafts: p.NodeDrafts, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt,
+	})
+	if err := repo.UpdateWithVersion(ctx, applied, p.Version); err != nil {
+		t.Fatalf("seed applied plan: %v", err)
+	}
+	capturedReqs = nil
+	p, err = svc.AnswerQuestion(ctx, appplan.AnswerQuestionCommand{
+		Principal: seller, BUID: "bu-alpha", PlanID: p.ID, QuestionID: "plan-reopen-1-q-tech-1",
+		SelectedOptions: []string{"api"}, OtherText: "Updated technical spec", ExpectedVersion: applied.Version,
+	})
+	if err != nil || p.Status != domain.StatusClarifying || p.Layer != domain.LayerTechnical {
+		t.Fatalf("reopen from applied at technical got %s/%s err=%v", p.Status, p.Layer, err)
+	}
+	if len(capturedReqs) != 1 || !capturedReqs[0].FinalizeOnly || capturedReqs[0].Layer != domain.LayerTechnical {
+		t.Fatalf("unexpected applied reopen AI request: %+v", capturedReqs)
+	}
+	assertCapturedAnswer(capturedReqs[0].ExistingAnswers, "plan-reopen-1-q-tech-1", []string{"api"}, "Updated technical spec")
+	// Re-answering q-tech-1 (already answered) while clarifying/technical must NOT auto-advance to ready!
+	p, err = svc.AnswerQuestion(ctx, appplan.AnswerQuestionCommand{
+		Principal: seller, BUID: "bu-alpha", PlanID: p.ID, QuestionID: "plan-reopen-1-q-tech-1",
+		OtherText: "Updated technical spec v2", ExpectedVersion: p.Version,
+	})
+	if err != nil || p.Status != domain.StatusClarifying || p.Layer != domain.LayerTechnical {
+		t.Fatalf("re-answering q-tech-1 while clarifying must stay clarifying/technical, got %s/%s err=%v", p.Status, p.Layer, err)
+	}
+	// Answering optional q-tech-2 while clarifying/technical must NOT auto-advance to ready!
+	p, err = svc.AnswerQuestion(ctx, appplan.AnswerQuestionCommand{
+		Principal: seller, BUID: "bu-alpha", PlanID: p.ID, QuestionID: "plan-reopen-1-q-tech-2",
+		SelectedOptions: []string{"contract_test"}, ExpectedVersion: p.Version,
+	})
+	if err != nil || p.Status != domain.StatusClarifying || p.Layer != domain.LayerTechnical {
+		t.Fatalf("answering optional q-tech-2 while clarifying must stay clarifying/technical, got %s/%s err=%v", p.Status, p.Layer, err)
+	}
+	// Final manual AdvancePlanLayer returns plan to StatusReady.
+	p, err = svc.AdvancePlanLayer(ctx, appplan.AdvancePlanLayerCommand{Principal: seller, BUID: "bu-alpha", PlanID: p.ID, ExpectedVersion: p.Version})
+	if err != nil || p.Status != domain.StatusReady {
+		t.Fatalf("final AdvancePlanLayer got %s err=%v", p.Status, err)
+	}
+}
+
+func TestService_AdvancePlanLayer_Guards(t *testing.T) {
+	ctx := context.Background()
+	svc, _, _, _ := buildTestEnv(t, nil)
+	seller := identity.Principal{UserID: "usr-seller", Roles: []identity.Role{identity.RoleSeller}, BUIDs: []string{"bu-alpha"}, Groups: []string{"grp-alpha-core"}}
+	auditor := identity.Principal{UserID: "usr-aud", Roles: []identity.Role{identity.RoleAuditor}, BUIDs: []string{"bu-alpha"}, Groups: []string{"grp-alpha-core"}}
+
+	p, err := svc.CreatePlan(ctx, appplan.CreatePlanCommand{
+		Principal: seller, PlanID: "plan-adv-guard", BUID: "bu-alpha", Title: "Advance Guard",
+	})
+	if err != nil {
+		t.Fatalf("CreatePlan: %v", err)
+	}
+
+	var rv *ddd.RuleViolation
+	if _, err := svc.AdvancePlanLayer(ctx, appplan.AdvancePlanLayerCommand{
+		Principal: seller, BUID: "bu-alpha", PlanID: p.ID, ExpectedVersion: p.Version,
+	}); !errors.As(err, &rv) || rv.Code != "REQUIRED_QUESTIONS_PENDING" {
+		t.Fatalf("advance with pending required err=%v, want REQUIRED_QUESTIONS_PENDING", err)
+	}
+	if _, err := svc.AdvancePlanLayer(ctx, appplan.AdvancePlanLayerCommand{
+		Principal: auditor, BUID: "bu-alpha", PlanID: p.ID, ExpectedVersion: p.Version,
+	}); errorsx.CodeOf(err) != errorsx.CodeForbidden {
+		t.Fatalf("auditor AdvancePlanLayer err=%v, want Forbidden", err)
+	}
+	if _, err := svc.AdvancePlanLayer(ctx, appplan.AdvancePlanLayerCommand{
+		Principal: seller, BUID: "bu-alpha", PlanID: p.ID, ExpectedVersion: p.Version + 99,
+	}); !errors.As(err, new(*planstore.VersionConflictError)) {
+		t.Fatalf("stale AdvancePlanLayer err=%v, want VersionConflictError", err)
+	}
+
+	// Complete plan to ready, then verify AdvancePlanLayer rejects non-clarifying.
+	for _, qid := range []string{"plan-adv-guard-q-biz-1", "plan-adv-guard-q-prod-1", "plan-adv-guard-q-tech-1"} {
+		p, err = svc.AnswerQuestion(ctx, appplan.AnswerQuestionCommand{
+			Principal: seller, BUID: "bu-alpha", PlanID: p.ID, QuestionID: qid, OtherText: "ok", ExpectedVersion: p.Version,
+		})
+		if err != nil {
+			t.Fatalf("AnswerQuestion(%s): %v", qid, err)
+		}
+	}
+	if _, err := svc.AdvancePlanLayer(ctx, appplan.AdvancePlanLayerCommand{
+		Principal: seller, BUID: "bu-alpha", PlanID: p.ID, ExpectedVersion: p.Version,
+	}); !errors.As(err, &rv) || rv.Code != "INVALID_LAYER_TRANSITION" {
+		t.Fatalf("advance on ready plan err=%v, want INVALID_LAYER_TRANSITION", err)
+	}
+
+	// Reopen AI returning cross-BU draft fails closed without persisting reopened answer.
+	triggerCrossReopen := false
+	svcCrossReopen, repoCrossReopen, _, _ := buildTestEnv(t, stubConsultantFunc(func(ctx context.Context, req planai.GenerateRequest) (planai.GenerateResult, error) {
+		if triggerCrossReopen && req.FinalizeOnly {
+			return planai.GenerateResult{
+				NodeDrafts: []domain.NodeDraft{{
+					ID: "bad-cross", Title: "Cross BU", NodeType: decision.NodePromise,
+					Summary: "Cross BU ref", Operation: domain.OperationUpsert, TargetNodeID: "node-beta-secret",
+				}},
+			}, nil
+		}
+		return adapterai.NewMockConsultant("").Generate(ctx, req)
+	}))
+	pr, err := svcCrossReopen.CreatePlan(ctx, appplan.CreatePlanCommand{Principal: seller, PlanID: "plan-reopen-cross", BUID: "bu-alpha", Title: "Cross Reopen"})
+	if err != nil {
+		t.Fatalf("CreatePlan cross reopen: %v", err)
+	}
+	for _, qid := range []string{"plan-reopen-cross-q-biz-1", "plan-reopen-cross-q-prod-1", "plan-reopen-cross-q-tech-1"} {
+		pr, err = svcCrossReopen.AnswerQuestion(ctx, appplan.AnswerQuestionCommand{Principal: seller, BUID: "bu-alpha", PlanID: pr.ID, QuestionID: qid, OtherText: "ok"})
+		if err != nil {
+			t.Fatalf("AnswerQuestion(%s): %v", qid, err)
+		}
+	}
+	triggerCrossReopen = true
+	if _, err := svcCrossReopen.AnswerQuestion(ctx, appplan.AnswerQuestionCommand{
+		Principal: seller, BUID: "bu-alpha", PlanID: pr.ID, QuestionID: "plan-reopen-cross-q-biz-1", OtherText: "reopen", ExpectedVersion: pr.Version,
+	}); errorsx.CodeOf(err) != errorsx.CodeForbidden {
+		t.Fatalf("reopen with cross-BU AI draft err=%v, want Forbidden", err)
+	}
+	if checkP, err := repoCrossReopen.GetByID(ctx, "bu-alpha", pr.ID); err != nil || checkP.Status != domain.StatusReady || checkP.Version != pr.Version {
+		t.Fatalf("failed reopen mutated plan: status=%s ver=%d/%d err=%v", checkP.Status, checkP.Version, pr.Version, err)
+	}
+}
+
+func TestService_AnswerQuestion_ReopenEmptyDraftsFailClosed(t *testing.T) {
+	ctx := context.Background()
+	seller := identity.Principal{UserID: "usr-seller", Roles: []identity.Role{identity.RoleSeller}, BUIDs: []string{"bu-alpha"}, Groups: []string{"grp-alpha-core"}}
+
+	returnEmptyDraftsOnReopen := false
+	svc, repo, _, _ := buildTestEnv(t, stubConsultantFunc(func(ctx context.Context, req planai.GenerateRequest) (planai.GenerateResult, error) {
+		if returnEmptyDraftsOnReopen && req.FinalizeOnly {
+			return planai.GenerateResult{
+				Questions: []domain.Question{{
+					ID: req.PlanID + "-q-followup", Layer: req.Layer, Prompt: "Follow-up?",
+					AllowOther: true, TargetRole: "seller", Required: true, Status: domain.QuestionPending,
+				}},
+				NodeDrafts: []domain.NodeDraft{},
+			}, nil
+		}
+		return adapterai.NewMockConsultant("").Generate(ctx, req)
+	}))
+
+	p, err := svc.CreatePlan(ctx, appplan.CreatePlanCommand{
+		Principal: seller, PlanID: "plan-reopen-empty", BUID: "bu-alpha", Title: "Reopen Empty Drafts",
+	})
+	if err != nil {
+		t.Fatalf("CreatePlan: %v", err)
+	}
+	for _, qid := range []string{"plan-reopen-empty-q-biz-1", "plan-reopen-empty-q-prod-1", "plan-reopen-empty-q-tech-1"} {
+		p, err = svc.AnswerQuestion(ctx, appplan.AnswerQuestionCommand{
+			Principal: seller, BUID: "bu-alpha", PlanID: p.ID, QuestionID: qid, OtherText: "initial", ExpectedVersion: p.Version,
+		})
+		if err != nil {
+			t.Fatalf("AnswerQuestion(%s): %v", qid, err)
+		}
+	}
+	if p.Status != domain.StatusReady {
+		t.Fatalf("expected StatusReady, got %s", p.Status)
+	}
+
+	assertRepoUnchanged := func(label string, before *domain.Plan) {
+		t.Helper()
+		got, getErr := repo.GetByID(ctx, "bu-alpha", before.ID)
+		if getErr != nil {
+			t.Fatalf("%s GetByID: %v", label, getErr)
+		}
+		if got.Status != before.Status || got.Layer != before.Layer || got.Version != before.Version ||
+			!reflect.DeepEqual(got.Answers, before.Answers) || !reflect.DeepEqual(got.NodeDrafts, before.NodeDrafts) {
+			t.Fatalf("%s mutated repo state:\ngot:  status=%s layer=%s ver=%d answers=%+v drafts=%+v\nwant: status=%s layer=%s ver=%d answers=%+v drafts=%+v",
+				label, got.Status, got.Layer, got.Version, got.Answers, got.NodeDrafts,
+				before.Status, before.Layer, before.Version, before.Answers, before.NodeDrafts)
+		}
+	}
+
+	// 1. Reopen from StatusReady when AI returns Questions + empty NodeDrafts -> CodeUnavailable, repo unchanged.
+	beforeReady, err := repo.GetByID(ctx, "bu-alpha", p.ID)
+	if err != nil {
+		t.Fatalf("GetByID before ready reopen: %v", err)
+	}
+	returnEmptyDraftsOnReopen = true
+	if _, err := svc.AnswerQuestion(ctx, appplan.AnswerQuestionCommand{
+		Principal: seller, BUID: "bu-alpha", PlanID: p.ID, QuestionID: "plan-reopen-empty-q-biz-1",
+		SelectedOptions: []string{"ent"}, OtherText: "reopen ready", ExpectedVersion: beforeReady.Version,
+	}); errorsx.CodeOf(err) != errorsx.CodeUnavailable {
+		t.Fatalf("ready reopen with empty NodeDrafts err=%v, want CodeUnavailable", err)
+	}
+	assertRepoUnchanged("ready reopen empty drafts", beforeReady)
+
+	// 2. Reopen from StatusApplied when AI returns Questions + empty NodeDrafts -> CodeUnavailable, repo unchanged.
+	applied := domain.RehydratePlan(domain.RehydratePlanParams{
+		ID: beforeReady.ID, BUID: beforeReady.BUID, Title: beforeReady.Title, Goal: beforeReady.Goal, DomainPack: beforeReady.DomainPack,
+		Status: domain.StatusApplied, Layer: domain.LayerTechnical, VisibilityGroup: beforeReady.VisibilityGroup,
+		SourceGroups: beforeReady.SourceGroups, Version: beforeReady.Version, CreatedBy: beforeReady.CreatedBy, UpdatedBy: beforeReady.UpdatedBy,
+		Questions: beforeReady.Questions, Answers: beforeReady.Answers, NodeDrafts: beforeReady.NodeDrafts,
+		CreatedAt: beforeReady.CreatedAt, UpdatedAt: beforeReady.UpdatedAt,
+	})
+	if err := repo.UpdateWithVersion(ctx, applied, beforeReady.Version); err != nil {
+		t.Fatalf("seed applied plan: %v", err)
+	}
+	beforeApplied, err := repo.GetByID(ctx, "bu-alpha", p.ID)
+	if err != nil {
+		t.Fatalf("GetByID before applied reopen: %v", err)
+	}
+	if _, err := svc.AnswerQuestion(ctx, appplan.AnswerQuestionCommand{
+		Principal: seller, BUID: "bu-alpha", PlanID: p.ID, QuestionID: "plan-reopen-empty-q-tech-1",
+		SelectedOptions: []string{"api"}, OtherText: "reopen applied", ExpectedVersion: beforeApplied.Version,
+	}); errorsx.CodeOf(err) != errorsx.CodeUnavailable {
+		t.Fatalf("applied reopen with empty NodeDrafts err=%v, want CodeUnavailable", err)
+	}
+	assertRepoUnchanged("applied reopen empty drafts", beforeApplied)
 }

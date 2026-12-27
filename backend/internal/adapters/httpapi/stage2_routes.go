@@ -89,6 +89,8 @@ func (h *Stage2Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/business-units/{bu_id}/plans", h.handleCreatePlan)
 	mux.HandleFunc("GET /api/v1/business-units/{bu_id}/plans/{plan_id}", h.handleGetPlan)
 	mux.HandleFunc("POST /api/v1/business-units/{bu_id}/plans/{plan_id}/answers", h.handleAnswerQuestion)
+	mux.HandleFunc("POST /api/v1/business-units/{bu_id}/plans/{plan_id}/questions/{question_id}/skip", h.handleSkipQuestion)
+	mux.HandleFunc("POST /api/v1/business-units/{bu_id}/plans/{plan_id}/advance-layer", h.handleAdvancePlanLayer)
 	mux.HandleFunc("GET /api/v1/business-units/{bu_id}/plans/{plan_id}/impact-preview", h.handleImpactPreview)
 	mux.HandleFunc("POST /api/v1/business-units/{bu_id}/plans/{plan_id}/apply", h.handleApplyPlan)
 	mux.HandleFunc("GET /api/v1/business-units/{bu_id}/ops/feedback", h.handleListOpsFeedback)

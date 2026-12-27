@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/txkit"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/decision"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/gate"
+	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/identity"
 	domainops "github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/opsfeedback"
 	domainplan "github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/plan"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/auditstore"
@@ -283,12 +285,15 @@ func (h *Stage2Handler) handleWorkspaceOverview(w http.ResponseWriter, r *http.R
 		case domainplan.StatusApplied:
 			applied++
 		}
-		pPending, pAnswered := 0, 0
+		pPending, pAnswered, pSkipped := 0, 0, 0
 		for _, q := range p.Questions {
-			if q.Status == domainplan.QuestionAnswered {
-				pAnswered++
-			} else {
+			switch q.Status {
+			case domainplan.QuestionPending:
 				pPending++
+			case domainplan.QuestionAnswered:
+				pAnswered++
+			case domainplan.QuestionSkipped:
+				pSkipped++
 			}
 		}
 		planGateIDs := pendingGatesByPlan[p.ID]
@@ -298,7 +303,7 @@ func (h *Stage2Handler) handleWorkspaceOverview(w http.ResponseWriter, r *http.R
 		planItems = append(planItems, map[string]any{
 			"plan_id": p.ID, "title": p.Title, "status": string(p.Status), "layer": string(p.Layer),
 			"visibility_group": p.VisibilityGroup, "version": p.Version, "etag": fmt.Sprintf("\"%d\"", p.Version),
-			"pending_questions": pPending, "answered_questions": pAnswered, "total_questions": len(p.Questions),
+			"pending_questions": pPending, "answered_questions": pAnswered, "skipped_questions": pSkipped, "total_questions": len(p.Questions),
 			"draft_count": len(p.NodeDrafts), "source_feedback_id": p.SourceFeedbackID,
 			"pending_gate_count": len(planGateIDs), "pending_gate_ids": planGateIDs,
 		})
@@ -428,6 +433,64 @@ func (h *Stage2Handler) handleCreatePlan(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *Stage2Handler) handleAnswerQuestion(w http.ResponseWriter, r *http.Request) {
+	h.servePlanMutation(w, r, "stage2_answer_plan:"+strings.TrimSpace(r.PathValue("plan_id")), func(principal identity.Principal, buID, planID string, rawBody []byte, expectedVer int64) (func(context.Context) (*domainplan.Plan, error), string, error) {
+		var req answerQuestionRequest
+		fp, err := decodeStrictJSON(rawBody, &req)
+		if err != nil {
+			return nil, "", err
+		}
+		cmd := appplan.AnswerQuestionCommand{
+			Principal: principal, BUID: buID, PlanID: planID, QuestionID: req.QuestionID,
+			SelectedOptions: req.SelectedOptions, OtherText: req.OtherText,
+			AnsweredRole: req.AnsweredRole, ExpectedVersion: int(expectedVer),
+		}
+		return func(txCtx context.Context) (*domainplan.Plan, error) {
+			return h.planSvc.AnswerQuestion(txCtx, cmd)
+		}, fp, nil
+	})
+}
+
+func (h *Stage2Handler) handleSkipQuestion(w http.ResponseWriter, r *http.Request) {
+	planID := strings.TrimSpace(r.PathValue("plan_id"))
+	questionID := strings.TrimSpace(r.PathValue("question_id"))
+	h.servePlanMutation(w, r, "stage2_skip_question:"+planID+":"+questionID, func(principal identity.Principal, buID, planID string, rawBody []byte, expectedVer int64) (func(context.Context) (*domainplan.Plan, error), string, error) {
+		fp, err := parseOptionalEmptyJSONObject(rawBody)
+		if err != nil {
+			return nil, "", err
+		}
+		cmd := appplan.SkipQuestionCommand{
+			Principal: principal, BUID: buID, PlanID: planID, QuestionID: questionID,
+			ExpectedVersion: int(expectedVer),
+		}
+		return func(txCtx context.Context) (*domainplan.Plan, error) {
+			return h.planSvc.SkipQuestion(txCtx, cmd)
+		}, fp, nil
+	})
+}
+
+func (h *Stage2Handler) handleAdvancePlanLayer(w http.ResponseWriter, r *http.Request) {
+	planID := strings.TrimSpace(r.PathValue("plan_id"))
+	h.servePlanMutation(w, r, "stage2_advance_plan_layer:"+planID, func(principal identity.Principal, buID, planID string, rawBody []byte, expectedVer int64) (func(context.Context) (*domainplan.Plan, error), string, error) {
+		fp, err := parseOptionalEmptyJSONObject(rawBody)
+		if err != nil {
+			return nil, "", err
+		}
+		cmd := appplan.AdvancePlanLayerCommand{
+			Principal: principal, BUID: buID, PlanID: planID,
+			ExpectedVersion: int(expectedVer),
+		}
+		return func(txCtx context.Context) (*domainplan.Plan, error) {
+			return h.planSvc.AdvancePlanLayer(txCtx, cmd)
+		}, fp, nil
+	})
+}
+
+func (h *Stage2Handler) servePlanMutation(
+	w http.ResponseWriter,
+	r *http.Request,
+	operation string,
+	prepare func(principal identity.Principal, buID, planID string, rawBody []byte, expectedVer int64) (func(context.Context) (*domainplan.Plan, error), string, error),
+) {
 	buID := r.PathValue("bu_id")
 	planID := strings.TrimSpace(r.PathValue("plan_id"))
 	principal, err := h.authorizeStage2Write(r, buID, "plan:write", "plan")
@@ -442,7 +505,7 @@ func (h *Stage2Handler) handleAnswerQuestion(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	serveIdempotentWrite(w, r, principal, buID, "stage2_answer_plan:"+planID, h.idem, h.idemExec.ExecuteIdempotent, func(rawBody []byte, expectedVer int64) (preparedWriteFunc, string, error) {
+	serveIdempotentWrite(w, r, principal, buID, operation, h.idem, h.idemExec.ExecuteIdempotent, func(rawBody []byte, expectedVer int64) (preparedWriteFunc, string, error) {
 		if expectedVer <= 0 {
 			return nil, "", &planstore.VersionConflictError{
 				PlanID:          planID,
@@ -450,24 +513,26 @@ func (h *Stage2Handler) handleAnswerQuestion(w http.ResponseWriter, r *http.Requ
 				CurrentVersion:  currentPlan.Version,
 			}
 		}
-		var req answerQuestionRequest
-		fp, err := decodeStrictJSON(rawBody, &req)
+		execPlan, fp, err := prepare(principal, buID, planID, rawBody, expectedVer)
 		if err != nil {
 			return nil, "", err
 		}
-		cmd := appplan.AnswerQuestionCommand{
-			Principal: principal, BUID: buID, PlanID: planID, QuestionID: req.QuestionID,
-			SelectedOptions: req.SelectedOptions, OtherText: req.OtherText,
-			AnsweredRole: req.AnsweredRole, ExpectedVersion: int(expectedVer),
-		}
 		return func(txCtx context.Context) (int, any, string, int64, error) {
-			p, err := h.planSvc.AnswerQuestion(txCtx, cmd)
+			p, err := execPlan(txCtx)
 			if err != nil {
 				return 0, nil, "", 0, err
 			}
 			return http.StatusOK, toPlanResponse(p), p.ID, int64(p.Version), nil
 		}, fp, nil
 	})
+}
+
+func parseOptionalEmptyJSONObject(rawBody []byte) (string, error) {
+	if len(bytes.TrimSpace(rawBody)) == 0 {
+		return hashRequestBody([]byte("{}")), nil
+	}
+	var req struct{}
+	return decodeStrictJSON(rawBody, &req)
 }
 
 func (h *Stage2Handler) handleImpactPreview(w http.ResponseWriter, r *http.Request) {
