@@ -93,6 +93,13 @@ export function WorkspaceShell({
   currentUserIdRef.current = user.user_id;
   const currentSessionEpochRef = useRef(sessionEpoch);
   currentSessionEpochRef.current = sessionEpoch;
+  const prevViewRef = useRef<WorkspaceViewKey>(activeView);
+  const refreshCallbacksRef = useRef({
+    loadStage2Data: async () => {},
+    loadAllBuOverviews: async () => {},
+    onRefreshBuResources,
+  });
+  refreshCallbacksRef.current.onRefreshBuResources = onRefreshBuResources;
   const activeKeyRef = useRef(`${user.user_id}:${activeBuId}:${sessionEpoch}`);
   activeKeyRef.current = `${user.user_id}:${activeBuId}:${sessionEpoch}`;
   const buIdsKey = businessUnits.map((b) => b.bu_id).join(',');
@@ -175,6 +182,8 @@ export function WorkspaceShell({
     }
   }, [buIdsKey, businessUnits, isPlatformAdmin, sessionEpoch, user.user_id]);
 
+  refreshCallbacksRef.current.loadAllBuOverviews = loadAllBuOverviews;
+
   useEffect(() => {
     setBuOverviews({});
     setBuOverviewErrors({});
@@ -240,6 +249,34 @@ export function WorkspaceShell({
       }
     }
   }, [activeBuId, isPlatformAdmin, sessionEpoch, user.user_id]);
+
+  refreshCallbacksRef.current.loadStage2Data = loadStage2Data;
+
+  const refreshForView = useCallback((targetView: WorkspaceViewKey) => {
+    if (targetView === 'board') {
+      void refreshCallbacksRef.current.loadStage2Data();
+      void refreshCallbacksRef.current.loadAllBuOverviews();
+    } else if (targetView === 'plans' || targetView === 'to-answer') {
+      void refreshCallbacksRef.current.loadStage2Data();
+    } else if (targetView === 'stage1-board' || targetView === 'gates') {
+      void refreshCallbacksRef.current.onRefreshBuResources();
+      void refreshCallbacksRef.current.loadStage2Data();
+    }
+  }, []);
+
+  useEffect(() => {
+    if (prevViewRef.current === activeView) return;
+    prevViewRef.current = activeView;
+    refreshForView(activeView);
+  }, [activeView, refreshForView]);
+
+  function handleSelectView(targetView: WorkspaceViewKey) {
+    if (targetView === activeView) {
+      refreshForView(targetView);
+      return;
+    }
+    onSelectView(targetView);
+  }
 
   useEffect(() => {
     setOverview(null);
@@ -352,7 +389,7 @@ export function WorkspaceShell({
             type="button"
             className={`s2-nav-btn ${activeView === 'board' ? 'active' : ''}`}
             data-testid="s2-nav-projects"
-            onClick={() => onSelectView('board')}
+            onClick={() => handleSelectView('board')}
           >
             <span>Projects</span>
           </button>
@@ -360,7 +397,7 @@ export function WorkspaceShell({
             type="button"
             className={`s2-nav-btn ${activeView === 'to-answer' ? 'active' : ''}`}
             data-testid="s2-nav-to-answer"
-            onClick={() => onSelectView('to-answer')}
+            onClick={() => handleSelectView('to-answer')}
           >
             <span>To Answer</span>
             {pendingToAnswerCount > 0 ? (
@@ -371,7 +408,7 @@ export function WorkspaceShell({
             type="button"
             className={`s2-nav-btn ${activeView === 'quick-chat' ? 'active' : ''}`}
             data-testid="s2-nav-quick-chat"
-            onClick={() => onSelectView('quick-chat')}
+            onClick={() => handleSelectView('quick-chat')}
           >
             <span>Quick Chat</span>
           </button>
@@ -379,7 +416,7 @@ export function WorkspaceShell({
             type="button"
             className={`s2-nav-btn ${activeView === 'plans' ? 'active' : ''}`}
             data-testid="s2-nav-plans"
-            onClick={() => onSelectView('plans')}
+            onClick={() => handleSelectView('plans')}
           >
             <span>Plans</span>
             {plans.length > 0 ? <span className="s2-count-pill">{plans.length}</span> : null}
@@ -459,7 +496,7 @@ export function WorkspaceShell({
                   type="button"
                   className={`s2-nav-btn ${activeView === 'stage1-board' ? 'active' : ''}`}
                   data-testid="nav-board"
-                  onClick={() => onSelectView('stage1-board')}
+                  onClick={() => handleSelectView('stage1-board')}
                 >
                   決策圖譜與承諾
                 </button>
@@ -467,7 +504,7 @@ export function WorkspaceShell({
                   type="button"
                   className={`s2-nav-btn ${activeView === 'gates' ? 'active' : ''}`}
                   data-testid="nav-gates"
-                  onClick={() => onSelectView('gates')}
+                  onClick={() => handleSelectView('gates')}
                 >
                   關卡簽核箱
                 </button>

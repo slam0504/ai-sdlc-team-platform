@@ -6,6 +6,7 @@ import {
   GATE_IDS,
 } from '../constants/domain';
 import { useAbortableAction } from '../hooks/useAbortableAction';
+import { humanizeRoles } from '../stage2/humanize';
 import type { DecisionNode, GateDecision, UserInfo } from '../types/api';
 import { ProblemAlert } from './ProblemAlert';
 
@@ -59,11 +60,29 @@ export function GateInboxView({ buId, user, nodes, gates, loading, onRefresh }: 
   const [successMsg, setSuccessMsg] = useState('');
   const action = useAbortableAction();
 
+  const isReadOnlyUser =
+    user.roles.includes('auditor') ||
+    user.roles.includes('platform_admin') ||
+    Boolean(user.is_agent);
+
   const selectedNode = nodes.find((n) => n.node_id === targetNodeId) || nodes[0];
+
+  function getGateAuthzBlockReason(g: GateDecision): string | null {
+    if (isReadOnlyUser) {
+      return `目前為唯讀檢視模式（${humanizeRoles(user.roles)}），無權簽核或拒絕關卡。`;
+    }
+    if (g.forbid_author_approval && g.author_user_id === user.user_id) {
+      return `依職責分離（SoD）規範，提案作者不可自行核准或拒絕自己開立的關卡（需由 ${humanizeRoles(g.required_roles)} 其他成員簽核）。`;
+    }
+    if (!g.required_roles.some((r) => user.roles.includes(r))) {
+      return `角色權限不足：此關卡需由 ${humanizeRoles(g.required_roles)} 簽核，您目前角色為 ${humanizeRoles(user.roles)}。`;
+    }
+    return null;
+  }
 
   async function handleOpenGate(e: FormEvent) {
     e.preventDefault();
-    if (!buId || !selectedNode) return;
+    if (isReadOnlyUser || !buId || !selectedNode) return;
 
     const parsedBindings = parseBindingsJSON(bindingsText);
     if (typeof parsedBindings === 'string') {
@@ -93,6 +112,7 @@ export function GateInboxView({ buId, user, nodes, gates, loading, onRefresh }: 
   }
 
   async function handleDecide(g: GateDecision, decision: 'approve' | 'reject') {
+    if (getGateAuthzBlockReason(g)) return;
     setSuccessMsg('');
     const eligible = g.required_roles.find((r) => user.roles.includes(r)) || user.roles[0] || '';
     const chosenRole = roleByGate[g.gate_decision_id] || eligible;
@@ -125,74 +145,80 @@ export function GateInboxView({ buId, user, nodes, gates, loading, onRefresh }: 
           <div className="panel-header">
             <h2 className="panel-title">開立高風險關卡（Gate）</h2>
           </div>
-          <form className="form-stack" onSubmit={handleOpenGate}>
-            <div className="field">
-              <label className="field-label" htmlFor="gate-id-select">
-                關卡類型
-              </label>
-              <select
-                id="gate-id-select"
-                data-testid="gate-id-select"
-                className="select"
-                value={gateId}
-                onChange={(e) => {
-                  setGateId(e.target.value);
-                  setBindingsText('');
-                  action.setError(null);
-                }}
+          {isReadOnlyUser ? (
+            <div className="alert alert-warn" data-testid="gate-readonly-notice">
+              目前為唯讀檢視模式（{humanizeRoles(user.roles)}），不可開立高風險關卡或執行簽核。
+            </div>
+          ) : (
+            <form className="form-stack" onSubmit={handleOpenGate}>
+              <div className="field">
+                <label className="field-label" htmlFor="gate-id-select">
+                  關卡類型
+                </label>
+                <select
+                  id="gate-id-select"
+                  data-testid="gate-id-select"
+                  className="select"
+                  value={gateId}
+                  onChange={(e) => {
+                    setGateId(e.target.value);
+                    setBindingsText('');
+                    action.setError(null);
+                  }}
+                >
+                  {GATE_IDS.map((g) => (
+                    <option key={g} value={g}>
+                      {g}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="field">
+                <label className="field-label" htmlFor="gate-target-node-select">
+                  目標決策節點
+                </label>
+                <select
+                  id="gate-target-node-select"
+                  data-testid="gate-target-node-select"
+                  className="select"
+                  value={selectedNode?.node_id || ''}
+                  onChange={(e) => setTargetNodeId(e.target.value)}
+                >
+                  {nodes.length === 0 ? <option value="">無可用節點</option> : null}
+                  {nodes.map((n) => (
+                    <option key={n.node_id} value={n.node_id}>
+                      {n.title} ({n.node_id} · v{n.aggregate_version})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="field">
+                <label className="field-label" htmlFor="gate-bindings-input">
+                  不可變資源綁定 Bindings（JSON）
+                </label>
+                <textarea
+                  id="gate-bindings-input"
+                  data-testid="gate-bindings-input"
+                  className="textarea mono"
+                  rows={6}
+                  placeholder={bindingsPlaceholderForGate(gateId)}
+                  value={bindingsText}
+                  onChange={(e) => setBindingsText(e.target.value)}
+                />
+              </div>
+
+              <button
+                type="submit"
+                className="btn btn-primary"
+                data-testid="open-gate-btn"
+                disabled={action.loading || !selectedNode}
               >
-                {GATE_IDS.map((g) => (
-                  <option key={g} value={g}>
-                    {g}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="field">
-              <label className="field-label" htmlFor="gate-target-node-select">
-                目標決策節點
-              </label>
-              <select
-                id="gate-target-node-select"
-                data-testid="gate-target-node-select"
-                className="select"
-                value={selectedNode?.node_id || ''}
-                onChange={(e) => setTargetNodeId(e.target.value)}
-              >
-                {nodes.length === 0 ? <option value="">無可用節點</option> : null}
-                {nodes.map((n) => (
-                  <option key={n.node_id} value={n.node_id}>
-                    {n.title} ({n.node_id} · v{n.aggregate_version})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="field">
-              <label className="field-label" htmlFor="gate-bindings-input">
-                不可變資源綁定 Bindings（JSON）
-              </label>
-              <textarea
-                id="gate-bindings-input"
-                data-testid="gate-bindings-input"
-                className="textarea mono"
-                rows={6}
-                placeholder={bindingsPlaceholderForGate(gateId)}
-                value={bindingsText}
-                onChange={(e) => setBindingsText(e.target.value)}
-              />
-            </div>
-
-            <button
-              type="submit"
-              className="btn btn-primary"
-              data-testid="open-gate-btn"
-              disabled={action.loading || !selectedNode}
-            >
-              開立關卡
-            </button>
-          </form>
+                開立關卡
+              </button>
+            </form>
+          )}
         </section>
 
         <section className="panel">
@@ -247,52 +273,74 @@ export function GateInboxView({ buId, user, nodes, gates, loading, onRefresh }: 
                         無資源綁定資料
                       </div>
                     )}
-                    {g.state === 'pending' ? (
-                      <div className="row-actions">
-                        <select
-                          aria-label="簽核角色"
-                          className="select"
-                          style={{ width: 'auto' }}
-                          value={activeRole}
-                          onChange={(e) =>
-                            setRoleByGate((prev) => ({ ...prev, [g.gate_decision_id]: e.target.value }))
-                          }
-                        >
-                          {(eligibleRoles.length > 0 ? eligibleRoles : user.roles).map((r) => (
-                            <option key={r} value={r}>
-                              {r}
-                            </option>
-                          ))}
-                        </select>
-                        <input
-                          className="input"
-                          style={{ flex: '1 1 160px' }}
-                          placeholder="簽核備註"
-                          value={noteByGate[g.gate_decision_id] || ''}
-                          onChange={(e) =>
-                            setNoteByGate((prev) => ({ ...prev, [g.gate_decision_id]: e.target.value }))
-                          }
-                        />
-                        <button
-                          type="button"
-                          className="btn btn-ok btn-sm"
-                          data-testid={`approve-gate-${g.gate_decision_id}`}
-                          disabled={action.loading}
-                          onClick={() => void handleDecide(g, 'approve')}
-                        >
-                          核准
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-danger btn-sm"
-                          data-testid={`reject-gate-${g.gate_decision_id}`}
-                          disabled={action.loading}
-                          onClick={() => void handleDecide(g, 'reject')}
-                        >
-                          拒絕
-                        </button>
-                      </div>
-                    ) : null}
+                    {g.state === 'pending' ? (() => {
+                      const blockReason = getGateAuthzBlockReason(g);
+                      const isBlocked = blockReason !== null;
+                      return (
+                        <div className="form-stack">
+                          {blockReason ? (
+                            <div
+                              className="alert alert-warn"
+                              data-testid={`gate-authz-notice-${g.gate_decision_id}`}
+                            >
+                              {blockReason}
+                            </div>
+                          ) : null}
+                          <div className="row-actions">
+                            <select
+                              aria-label="簽核角色"
+                              className="select"
+                              style={{ width: 'auto' }}
+                              disabled={action.loading || isBlocked}
+                              value={activeRole}
+                              onChange={(e) =>
+                                setRoleByGate((prev) => ({
+                                  ...prev,
+                                  [g.gate_decision_id]: e.target.value,
+                                }))
+                              }
+                            >
+                              {(eligibleRoles.length > 0 ? eligibleRoles : user.roles).map((r) => (
+                                <option key={r} value={r}>
+                                  {r}
+                                </option>
+                              ))}
+                            </select>
+                            <input
+                              className="input"
+                              style={{ flex: '1 1 160px' }}
+                              placeholder="簽核備註"
+                              disabled={action.loading || isBlocked}
+                              value={noteByGate[g.gate_decision_id] || ''}
+                              onChange={(e) =>
+                                setNoteByGate((prev) => ({
+                                  ...prev,
+                                  [g.gate_decision_id]: e.target.value,
+                                }))
+                              }
+                            />
+                            <button
+                              type="button"
+                              className="btn btn-ok btn-sm"
+                              data-testid={`approve-gate-${g.gate_decision_id}`}
+                              disabled={action.loading || isBlocked}
+                              onClick={() => void handleDecide(g, 'approve')}
+                            >
+                              核准
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-danger btn-sm"
+                              data-testid={`reject-gate-${g.gate_decision_id}`}
+                              disabled={action.loading || isBlocked}
+                              onClick={() => void handleDecide(g, 'reject')}
+                            >
+                              拒絕
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })() : null}
                   </article>
                 );
               })

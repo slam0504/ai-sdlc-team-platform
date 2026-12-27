@@ -29,7 +29,11 @@ export function DecisionBoardView({
   const [successMsg, setSuccessMsg] = useState('');
   const action = useAbortableAction();
 
-  const isSeller = user.roles.includes('seller');
+  const isReadOnlyUser =
+    user.roles.includes('auditor') ||
+    user.roles.includes('platform_admin') ||
+    Boolean(user.is_agent);
+  const isSeller = !isReadOnlyUser && user.roles.includes('seller');
 
   async function handleCreateNode(payload: CreateNodePayload, onResetForm: () => void) {
     if (!buId) return;
@@ -81,13 +85,26 @@ export function DecisionBoardView({
 
       <div className="grid-2">
         <div className="form-stack">
-          <CreateNodeForm buId={buId} submitting={action.loading} onCreateNode={handleCreateNode} />
-          <CreateEdgeForm
-            buId={buId}
-            nodes={nodes}
-            submitting={action.loading}
-            onCreateEdge={handleCreateEdge}
-          />
+          {isReadOnlyUser ? (
+            <section className="panel" data-testid="board-readonly-notice">
+              <div className="panel-header">
+                <h2 className="panel-title">唯讀檢視模式</h2>
+              </div>
+              <div className="alert alert-warn">
+                目前登入角色（{user.roles.join(', ')}）僅具唯讀權限，不可建立決策節點、建立關聯邊或變更節點狀態。
+              </div>
+            </section>
+          ) : (
+            <>
+              <CreateNodeForm buId={buId} submitting={action.loading} onCreateNode={handleCreateNode} />
+              <CreateEdgeForm
+                buId={buId}
+                nodes={nodes}
+                submitting={action.loading}
+                onCreateEdge={handleCreateEdge}
+              />
+            </>
+          )}
         </div>
 
         <div className="form-stack">
