@@ -501,3 +501,217 @@ func TestPlanRepository_LookupUniqueDropPlanIDByTargetNode(t *testing.T) {
 		t.Fatalf("expected empty on ambiguous applied drop plans, got (%q, %v)", got, err)
 	}
 }
+
+func TestPlanRepository_SkippedQuestions_And_ReopenClarifyingLayer(t *testing.T) {
+	pool := testutil.NewTestDB(t)
+	ctx := context.Background()
+	seedPlanTestBUs(t, ctx, pool)
+
+	repo := postgres.NewPlanRepository(pool)
+	now := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
+
+	// 1. Clarifying plan with skipped optional question: persisted/reloaded and excluded from ListPendingQuestions.
+	pClarifying, err := plan.NewPlan(plan.NewPlanParams{
+		ID:              "plan-skip-1",
+		BUID:            "bu-alpha",
+		Title:           "Optional Skip Persistence Plan",
+		VisibilityGroup: "grp-alpha-core",
+		CallerGroups:    []string{"grp-alpha-core"},
+		SourceGroups:    []string{"grp-alpha-core"},
+		CreatedBy:       "usr-seller-1",
+		Questions: []plan.Question{
+			{
+				ID: "q-biz-req", Layer: plan.LayerBusiness, Prompt: "Required business question",
+				AllowOther: true, TargetRole: "seller", Required: true, Status: plan.QuestionPending,
+			},
+			{
+				ID: "q-biz-opt", Layer: plan.LayerBusiness, Prompt: "Optional business question",
+				AllowOther: true, TargetRole: "seller", Required: false, Status: plan.QuestionPending,
+			},
+			{
+				ID: "q-prod-pending", Layer: plan.LayerProduct, Prompt: "Pending product question",
+				AllowOther: true, TargetRole: "bu_owner", Required: false, Status: plan.QuestionPending,
+			},
+		},
+		Now: now,
+	})
+	if err != nil {
+		t.Fatalf("NewPlan clarifying: %v", err)
+	}
+	if err := repo.Create(ctx, pClarifying); err != nil {
+		t.Fatalf("repo.Create clarifying: %v", err)
+	}
+
+	if err := pClarifying.SkipQuestion(plan.SkipQuestionParams{
+		QuestionID: "q-biz-opt",
+		SkippedBy:  "usr-seller-1",
+		SkippedAt:  now.Add(time.Minute),
+	}); err != nil {
+		t.Fatalf("SkipQuestion: %v", err)
+	}
+	if err := repo.UpdateWithVersion(ctx, pClarifying, 1); err != nil {
+		t.Fatalf("UpdateWithVersion after skip: %v", err)
+	}
+
+	reloadedSkip, err := repo.GetByID(ctx, "bu-alpha", "plan-skip-1")
+	if err != nil {
+		t.Fatalf("GetByID plan-skip-1: %v", err)
+	}
+	if reloadedSkip.Status != plan.StatusClarifying || reloadedSkip.Layer != plan.LayerBusiness || reloadedSkip.Version != 2 {
+		t.Fatalf("reloadedSkip state = (%s, %s, v%d), want (clarifying, business, v2)", reloadedSkip.Status, reloadedSkip.Layer, reloadedSkip.Version)
+	}
+	statusByID := make(map[string]plan.QuestionStatus, len(reloadedSkip.Questions))
+	for _, q := range reloadedSkip.Questions {
+		statusByID[q.ID] = q.Status
+	}
+	if statusByID["q-biz-opt"] != plan.QuestionSkipped || statusByID["q-biz-req"] != plan.QuestionPending || statusByID["q-prod-pending"] != plan.QuestionPending {
+		t.Fatalf("reloaded question statuses mismatch: %+v", statusByID)
+	}
+
+	listedByBU, err := repo.ListByBU(ctx, "bu-alpha")
+	if err != nil || len(listedByBU) != 1 || listedByBU[0].Questions[1].Status != plan.QuestionSkipped {
+		t.Fatalf("ListByBU skipped reload mismatch: len=%d err=%v", len(listedByBU), err)
+	}
+
+	pendingItems, err := repo.ListPendingQuestions(ctx, "bu-alpha")
+	if err != nil {
+		t.Fatalf("ListPendingQuestions: %v", err)
+	}
+	pendingIDs := make([]string, 0, len(pendingItems))
+	for _, it := range pendingItems {
+		pendingIDs = append(pendingIDs, it.Question.ID)
+	}
+	if !slices.Equal(pendingIDs, []string{"q-biz-req", "q-prod-pending"}) {
+		t.Fatalf("ListPendingQuestions IDs = %v, want [q-biz-req q-prod-pending] (skipped excluded)", pendingIDs)
+	}
+
+	// 2. Ready plan reopened by answering a Product-layer question -> status=clarifying, layer=product, optimistic lock persisted.
+	readyPlan := plan.RehydratePlan(plan.RehydratePlanParams{
+		ID:              "plan-reopen-ready",
+		BUID:            "bu-alpha",
+		Title:           "Ready Reopen Plan",
+		Status:          plan.StatusReady,
+		Layer:           plan.LayerTechnical,
+		VisibilityGroup: "grp-alpha-core",
+		SourceGroups:    []string{"grp-alpha-core"},
+		Version:         4,
+		CreatedBy:       "usr-owner",
+		UpdatedBy:       "usr-owner",
+		Questions: []plan.Question{
+			{
+				ID: "q-ready-biz-skipped", Layer: plan.LayerBusiness, Prompt: "Already skipped",
+				AllowOther: true, TargetRole: "seller", Required: false, Status: plan.QuestionSkipped,
+			},
+			{
+				ID: "q-ready-prod-opt", Layer: plan.LayerProduct, Prompt: "Late product clarification",
+				AllowOther: true, TargetRole: "bu_owner", Required: false, Status: plan.QuestionPending,
+			},
+			{
+				ID: "q-ready-tech-opt", Layer: plan.LayerTechnical, Prompt: "Remaining pending tech optional",
+				AllowOther: true, TargetRole: "builder", Required: false, Status: plan.QuestionPending,
+			},
+		},
+		CreatedAt: now,
+		UpdatedAt: now,
+	})
+	if err := repo.Create(ctx, readyPlan); err != nil {
+		t.Fatalf("Create readyPlan: %v", err)
+	}
+
+	if err := readyPlan.RecordAnswer(plan.RecordAnswerParams{
+		QuestionID:   "q-ready-prod-opt",
+		OtherText:    "Include audit trail export",
+		AnsweredBy:   "usr-owner",
+		AnsweredRole: "bu_owner",
+		AnsweredAt:   now.Add(2 * time.Minute),
+	}); err != nil {
+		t.Fatalf("RecordAnswer readyPlan: %v", err)
+	}
+	if err := repo.UpdateWithVersion(ctx, readyPlan, 4); err != nil {
+		t.Fatalf("UpdateWithVersion readyPlan: %v", err)
+	}
+
+	reloadedReady, err := repo.GetByID(ctx, "bu-alpha", "plan-reopen-ready")
+	if err != nil {
+		t.Fatalf("GetByID plan-reopen-ready: %v", err)
+	}
+	if reloadedReady.Status != plan.StatusClarifying || reloadedReady.Layer != plan.LayerProduct || reloadedReady.Version != 5 {
+		t.Fatalf("reloadedReady = (%s, %s, v%d), want (clarifying, product, v5)", reloadedReady.Status, reloadedReady.Layer, reloadedReady.Version)
+	}
+	if len(reloadedReady.Answers) != 1 || reloadedReady.Answers[0].QuestionID != "q-ready-prod-opt" {
+		t.Fatalf("reloadedReady answers mismatch: %+v", reloadedReady.Answers)
+	}
+
+	// Stale version fails with VersionConflictError.
+	err = repo.UpdateWithVersion(ctx, reloadedReady, 4)
+	var vConflict *planstore.VersionConflictError
+	if !errors.As(err, &vConflict) || vConflict.ExpectedVersion != 4 || vConflict.CurrentVersion != 5 {
+		t.Fatalf("expected VersionConflictError(4->5), got %v", err)
+	}
+
+	// ListPendingQuestions now includes q-ready-tech-opt (reopened clarifying plan) while excluding skipped & answered.
+	pendingAfterReopen, err := repo.ListPendingQuestions(ctx, "bu-alpha")
+	if err != nil {
+		t.Fatalf("ListPendingQuestions after reopen: %v", err)
+	}
+	reopenPending := make([]string, 0)
+	for _, it := range pendingAfterReopen {
+		if it.PlanID == "plan-reopen-ready" {
+			reopenPending = append(reopenPending, it.Question.ID)
+		}
+	}
+	if !slices.Equal(reopenPending, []string{"q-ready-tech-opt"}) {
+		t.Fatalf("reopened plan pending questions = %v, want [q-ready-tech-opt]", reopenPending)
+	}
+
+	// 3. Applied plan reopened by answering a Business-layer question -> status=clarifying, layer=business, optimistic lock persisted.
+	appliedPlan := plan.RehydratePlan(plan.RehydratePlanParams{
+		ID:              "plan-reopen-applied",
+		BUID:            "bu-alpha",
+		Title:           "Applied Reopen Plan",
+		Status:          plan.StatusApplied,
+		Layer:           plan.LayerTechnical,
+		VisibilityGroup: "grp-alpha-core",
+		SourceGroups:    []string{"grp-alpha-core"},
+		Version:         7,
+		CreatedBy:       "usr-owner",
+		UpdatedBy:       "usr-owner",
+		Questions: []plan.Question{
+			{
+				ID: "q-applied-biz-opt", Layer: plan.LayerBusiness, Prompt: "Late business detail",
+				AllowOther: true, TargetRole: "seller", Required: false, Status: plan.QuestionPending,
+			},
+		},
+		CreatedAt: now,
+		UpdatedAt: now,
+	})
+	if err := repo.Create(ctx, appliedPlan); err != nil {
+		t.Fatalf("Create appliedPlan: %v", err)
+	}
+	if err := appliedPlan.RecordAnswer(plan.RecordAnswerParams{
+		QuestionID:   "q-applied-biz-opt",
+		OtherText:    "Add APAC rollout scope",
+		AnsweredBy:   "usr-seller-1",
+		AnsweredRole: "seller",
+		AnsweredAt:   now.Add(3 * time.Minute),
+	}); err != nil {
+		t.Fatalf("RecordAnswer appliedPlan: %v", err)
+	}
+	if err := repo.UpdateWithVersion(ctx, appliedPlan, 7); err != nil {
+		t.Fatalf("UpdateWithVersion appliedPlan: %v", err)
+	}
+
+	reloadedApplied, err := repo.GetByID(ctx, "bu-alpha", "plan-reopen-applied")
+	if err != nil {
+		t.Fatalf("GetByID plan-reopen-applied: %v", err)
+	}
+	if reloadedApplied.Status != plan.StatusClarifying || reloadedApplied.Layer != plan.LayerBusiness || reloadedApplied.Version != 8 {
+		t.Fatalf("reloadedApplied = (%s, %s, v%d), want (clarifying, business, v8)", reloadedApplied.Status, reloadedApplied.Layer, reloadedApplied.Version)
+	}
+
+	err = repo.UpdateWithVersion(ctx, reloadedApplied, 7)
+	vConflict = nil
+	if !errors.As(err, &vConflict) || vConflict.ExpectedVersion != 7 || vConflict.CurrentVersion != 8 {
+		t.Fatalf("expected VersionConflictError(7->8), got %v", err)
+	}
+}
