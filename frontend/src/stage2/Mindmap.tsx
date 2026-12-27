@@ -1,6 +1,7 @@
 import { useState, type KeyboardEvent } from 'react';
 import type { ImpactPreviewEdge, ImpactPreviewNode, ImpactPreviewResponse } from './api';
 import { humanizeEdgeType, humanizeNodeType } from './humanize';
+import { truncateByVisualWidth } from './svgText';
 
 interface MindmapProps {
   preview: ImpactPreviewResponse | null;
@@ -87,7 +88,7 @@ function layoutNodes(nodes: ImpactPreviewNode[]) {
     colOrder,
     colWidth,
     positions,
-    width: Math.max(600, colOrder.length * colWidth + 16),
+    width: Math.max(600, colOrder.length * colWidth + 24),
     height: Math.max(200, maxRows * rowHeight + 48),
   };
 }
@@ -195,9 +196,17 @@ export function Mindmap({ preview, loading, onSelectNode }: MindmapProps) {
             role="img"
             aria-label="規格與影響關聯圖"
           >
+            <defs>
+              <clipPath id="s2-mindmap-card-clip">
+                <rect x="0" y="0" width={162} height={56} rx={6} />
+              </clipPath>
+            </defs>
+
             {layout.colOrder.map((colKey, colIdx) => (
               <text
                 key={colKey}
+                className="s2-mindmap-col-heading"
+                data-testid={`s2-impact-col-heading-${colKey}`}
                 x={14 + colIdx * layout.colWidth}
                 y={18}
                 fill="#949BB0"
@@ -246,7 +255,11 @@ export function Mindmap({ preview, loading, onSelectNode }: MindmapProps) {
 
             {Array.from(layout.positions.values()).map(({ x, y, node }) => {
               const meta = getClassificationMeta(node.classification);
-              const label = node.title.length > 20 ? `${node.title.slice(0, 19)}…` : node.title;
+              const label = truncateByVisualWidth(node.title, 21);
+              const subLabel = truncateByVisualWidth(
+                `${shortTypeLabel(node.node_type)} · ${meta.label}`,
+                24,
+              );
               return (
                 <g
                   key={node.node_id}
@@ -260,6 +273,7 @@ export function Mindmap({ preview, loading, onSelectNode }: MindmapProps) {
                   onClick={() => onSelectNode?.(node.node_id, node)}
                   onKeyDown={(e) => handleNodeKeyDown(e, node)}
                 >
+                  <title>{node.title}</title>
                   <rect
                     width={172}
                     height={56}
@@ -268,11 +282,24 @@ export function Mindmap({ preview, loading, onSelectNode }: MindmapProps) {
                     stroke={meta.stroke}
                     strokeWidth={1.4}
                   />
-                  <text x={10} y={20} fill="#EEF0F6" fontSize={11.5} fontWeight={600}>
+                  <text
+                    x={10}
+                    y={20}
+                    fill="#EEF0F6"
+                    fontSize={11.5}
+                    fontWeight={600}
+                    clipPath="url(#s2-mindmap-card-clip)"
+                  >
                     {label}
                   </text>
-                  <text x={10} y={38} fill="#949BB0" fontSize={10.5}>
-                    {shortTypeLabel(node.node_type)} · {meta.label}
+                  <text
+                    x={10}
+                    y={38}
+                    fill="#949BB0"
+                    fontSize={10.5}
+                    clipPath="url(#s2-mindmap-card-clip)"
+                  >
+                    {subLabel}
                   </text>
                 </g>
               );
