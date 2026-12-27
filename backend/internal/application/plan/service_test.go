@@ -1213,6 +1213,42 @@ func TestService_AnswerQuestion_PreGeneratedFutureQuestionsAutoAdvance_Vs_Reopen
 		}
 	}
 
+	// 1b. Pre-answering a future-layer question while on business must not advance early,
+	// and subsequently completing the pending required business question MUST still auto-advance to product.
+	pOutOfOrder, err := svc.CreatePlan(ctx, appplan.CreatePlanCommand{
+		Principal: seller, PlanID: "plan-pregen-2", BUID: "bu-alpha", Title: "Pre-gen Out-of-Order Plan", Goal: "Verify early future-layer answer does not block auto-advance",
+	})
+	if err != nil {
+		t.Fatalf("CreatePlan out-of-order: %v", err)
+	}
+	capturedReqs = nil
+	pOutOfOrder, err = svc.AnswerQuestion(ctx, appplan.AnswerQuestionCommand{
+		Principal: seller, BUID: "bu-alpha", PlanID: pOutOfOrder.ID, QuestionID: pOutOfOrder.ID + "-q-prod-req",
+		OtherText: "pre-answered product required before business", ExpectedVersion: pOutOfOrder.Version,
+	})
+	if err != nil {
+		t.Fatalf("AnswerQuestion(pre-answer prod): %v", err)
+	}
+	if pOutOfOrder.Status != domain.StatusClarifying || pOutOfOrder.Layer != domain.LayerBusiness {
+		t.Fatalf("pre-answering future layer must keep clarifying/business, got %s/%s", pOutOfOrder.Status, pOutOfOrder.Layer)
+	}
+	if len(capturedReqs) != 0 {
+		t.Fatalf("pre-answering future layer must not invoke AI advance, got %+v", capturedReqs)
+	}
+	pOutOfOrder, err = svc.AnswerQuestion(ctx, appplan.AnswerQuestionCommand{
+		Principal: seller, BUID: "bu-alpha", PlanID: pOutOfOrder.ID, QuestionID: pOutOfOrder.ID + "-q-biz-req",
+		OtherText: "answered business required after future-layer answer", ExpectedVersion: pOutOfOrder.Version,
+	})
+	if err != nil {
+		t.Fatalf("AnswerQuestion(biz after pre-answer prod): %v", err)
+	}
+	if pOutOfOrder.Status != domain.StatusClarifying || pOutOfOrder.Layer != domain.LayerProduct {
+		t.Fatalf("answering pending business required must auto-advance to product even when future-layer question was already answered, got %s/%s", pOutOfOrder.Status, pOutOfOrder.Layer)
+	}
+	if len(capturedReqs) != 1 || !capturedReqs[0].FinalizeOnly || capturedReqs[0].Layer != domain.LayerProduct {
+		t.Fatalf("expected 1 AI call with FinalizeOnly=true layer=product, got %+v", capturedReqs)
+	}
+
 	// 2. Contrast: answer optional business question on Ready plan -> reopens to clarifying/business without auto-advancing.
 	capturedReqs = nil
 	p, err = svc.AnswerQuestion(ctx, appplan.AnswerQuestionCommand{

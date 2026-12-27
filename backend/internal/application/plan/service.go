@@ -742,19 +742,10 @@ func findQuestionByID(questions []domain.Question, rawQuestionID string) (domain
 }
 
 func shouldAutoAdvanceOnAnswer(p *domain.Plan, prevTargetQ domain.Question, hasTargetQ bool) bool {
-	if !hasTargetQ || !prevTargetQ.Required || prevTargetQ.Status != domain.QuestionPending || !checkLayerAdvanceReady(p, prevTargetQ.ID) {
-		return false
-	}
-	return !hasAnsweredQuestionAfterLayer(p, p.Layer)
-}
-
-func hasAnsweredQuestionAfterLayer(p *domain.Plan, layer domain.Layer) bool {
-	for _, q := range p.Questions {
-		if q.Layer.Order() > layer.Order() && q.Status == domain.QuestionAnswered {
-			return true
-		}
-	}
-	return false
+	return hasTargetQ &&
+		prevTargetQ.Required &&
+		prevTargetQ.Status == domain.QuestionPending &&
+		checkLayerAdvanceReady(p, prevTargetQ.ID)
 }
 
 func checkLayerAdvanceReady(p *domain.Plan, questionID string) bool {
