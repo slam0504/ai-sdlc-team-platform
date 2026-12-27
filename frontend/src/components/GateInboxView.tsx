@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { apiClient } from '../api/client';
 import {
   DEFAULT_GATE_BINDINGS_PLACEHOLDER,
@@ -6,6 +6,7 @@ import {
   GATE_IDS,
 } from '../constants/domain';
 import { useAbortableAction } from '../hooks/useAbortableAction';
+import { stage2Api, type NodeAttachment } from '../stage2/api';
 import { humanizeRoles } from '../stage2/humanize';
 import type { DecisionNode, GateDecision, UserInfo } from '../types/api';
 import { ProblemAlert } from './ProblemAlert';
@@ -236,6 +237,26 @@ function mergeStructuredFieldIntoDraft(
   return { structuredValues: nextStructured, bindingsText: nextText };
 }
 
+function stripAutoBoundSpecManifestFromDraft(
+  prev: BindingsDraftState,
+  gateId: string,
+): BindingsDraftState {
+  const isInvalid =
+    prev.bindingsText.trim().length > 0 && typeof parseBindingsJSON(prev.bindingsText) === 'string';
+  if (isInvalid) {
+    if (!('spec_manifest' in prev.structuredValues)) {
+      return prev;
+    }
+    const nextStructured = { ...prev.structuredValues };
+    delete nextStructured.spec_manifest;
+    return {
+      structuredValues: nextStructured,
+      bindingsText: prev.bindingsText,
+    };
+  }
+  return mergeStructuredFieldIntoDraft(prev, gateId, 'spec_manifest', '');
+}
+
 interface GateInboxViewProps {
   buId: string;
   user: UserInfo;
@@ -255,6 +276,14 @@ export function GateInboxView({ buId, user, nodes, gates, loading, onRefresh }: 
   const [noteByGate, setNoteByGate] = useState<Record<string, string>>({});
   const [roleByGate, setRoleByGate] = useState<Record<string, string>>({});
   const [successMsg, setSuccessMsg] = useState('');
+  const [nodeAttachments, setNodeAttachments] = useState<NodeAttachment[]>([]);
+  const [attachmentsForNodeId, setAttachmentsForNodeId] = useState('');
+  const [attachmentsLoading, setAttachmentsLoading] = useState(false);
+  const [selectedAttachmentDigest, setSelectedAttachmentDigest] = useState('');
+  const autoBoundAttachmentNodeIdRef = useRef('');
+  const autoBoundAttachmentDigestRef = useRef('');
+  const staleAutoBoundDigestRef = useRef('');
+  const attachmentRequestSeqRef = useRef(0);
   const action = useAbortableAction();
 
   const { structuredValues, bindingsText } = bindingsDraft;
@@ -269,12 +298,74 @@ export function GateInboxView({ buId, user, nodes, gates, loading, onRefresh }: 
   const selectedNode = nodes.find((n) => n.node_id === targetNodeId) || nodes[0];
   const requiredFields = GATE_STRUCTURED_FIELDS[gateId] ?? [];
 
+  function clearAutoBoundSpecManifestFromDraft(prevDigest: string) {
+    const isCurrentlyInvalid =
+      bindingsDraft.bindingsText.trim().length > 0 &&
+      typeof parseBindingsJSON(bindingsDraft.bindingsText) === 'string';
+    if (isCurrentlyInvalid && prevDigest) {
+      staleAutoBoundDigestRef.current = prevDigest;
+    } else {
+      staleAutoBoundDigestRef.current = '';
+    }
+    setBindingsDraft((prev) => stripAutoBoundSpecManifestFromDraft(prev, gateId));
+  }
+
+  useEffect(() => {
+    const currentNodeId = selectedNode?.node_id || '';
+    const reqSeq = ++attachmentRequestSeqRef.current;
+
+    setNodeAttachments([]);
+    setAttachmentsForNodeId('');
+    setSelectedAttachmentDigest('');
+
+    if (
+      autoBoundAttachmentNodeIdRef.current &&
+      (gateId !== 'Gate1' || autoBoundAttachmentNodeIdRef.current !== currentNodeId)
+    ) {
+      const prevAutoBoundDigest = autoBoundAttachmentDigestRef.current;
+      autoBoundAttachmentNodeIdRef.current = '';
+      autoBoundAttachmentDigestRef.current = '';
+      clearAutoBoundSpecManifestFromDraft(prevAutoBoundDigest);
+    }
+
+    if (isReadOnlyUser || gateId !== 'Gate1' || !buId || !currentNodeId) {
+      setAttachmentsLoading(false);
+      return;
+    }
+
+    setAttachmentsLoading(true);
+    const controller = new AbortController();
+    void stage2Api
+      .listNodeAttachments(buId, currentNodeId, controller.signal)
+      .then((res) => {
+        if (!controller.signal.aborted && attachmentRequestSeqRef.current === reqSeq) {
+          setNodeAttachments(res.items || []);
+          setAttachmentsForNodeId(currentNodeId);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted && attachmentRequestSeqRef.current === reqSeq) {
+          setNodeAttachments([]);
+          setAttachmentsForNodeId(currentNodeId);
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted && attachmentRequestSeqRef.current === reqSeq) {
+          setAttachmentsLoading(false);
+        }
+      });
+    return () => {
+      controller.abort();
+    };
+  }, [buId, gateId, isReadOnlyUser, selectedNode?.node_id]);
+
   function handleStructuredFieldChange(key: string, nextValue: string) {
     if (isBindingsJsonInvalid) return;
     setBindingsDraft((prev) => mergeStructuredFieldIntoDraft(prev, gateId, key, nextValue));
   }
 
   function handleResetInvalidBindingsJson() {
+    staleAutoBoundDigestRef.current = '';
     setBindingsDraft((prev) => {
       const obj = buildBindingsObjectFromStructured(gateId, prev.structuredValues);
       const nextText = Object.keys(obj).length === 0 ? '' : JSON.stringify(obj, null, 2);
@@ -284,21 +375,57 @@ export function GateInboxView({ buId, user, nodes, gates, loading, onRefresh }: 
   }
 
   function handleBindingsTextChange(nextText: string) {
-    setBindingsDraft((prev) => {
-      if (nextText.trim() === '') {
-        return { structuredValues: {}, bindingsText: nextText };
+    const trimmed = nextText.trim();
+    if (trimmed === '') {
+      autoBoundAttachmentNodeIdRef.current = '';
+      autoBoundAttachmentDigestRef.current = '';
+      staleAutoBoundDigestRef.current = '';
+      setSelectedAttachmentDigest('');
+      setBindingsDraft({ structuredValues: {}, bindingsText: nextText });
+      return;
+    }
+    const parsed = tryParseBindingsObject(nextText);
+    if (!parsed) {
+      setBindingsDraft((prev) => ({ ...prev, bindingsText: nextText }));
+      return;
+    }
+
+    let effectiveParsed = parsed;
+    let effectiveText = nextText;
+    const staleDigest = staleAutoBoundDigestRef.current;
+    if (staleDigest !== '') {
+      if (String(parsed.spec_manifest || '') === staleDigest) {
+        const cleaned: Record<string, unknown> = { ...parsed };
+        delete cleaned.spec_manifest;
+        effectiveParsed = cleaned;
+        effectiveText = Object.keys(cleaned).length === 0 ? '' : JSON.stringify(cleaned, null, 2);
       }
-      const parsed = tryParseBindingsObject(nextText);
-      if (!parsed) {
-        return { ...prev, bindingsText: nextText };
-      }
-      const synced: Record<string, string> = {};
-      for (const [k, v] of Object.entries(parsed)) {
-        if (v === undefined || v === null) continue;
-        synced[k] = formatBindingValue(v);
-      }
-      return { structuredValues: synced, bindingsText: nextText };
-    });
+      staleAutoBoundDigestRef.current = '';
+    }
+
+    const nextSpecManifest =
+      effectiveParsed.spec_manifest !== undefined && effectiveParsed.spec_manifest !== null
+        ? formatBindingValue(effectiveParsed.spec_manifest)
+        : '';
+    if (
+      gateId !== 'Gate1' ||
+      !selectedNode?.node_id ||
+      autoBoundAttachmentNodeIdRef.current !== selectedNode.node_id ||
+      !autoBoundAttachmentDigestRef.current ||
+      nextSpecManifest !== autoBoundAttachmentDigestRef.current
+    ) {
+      autoBoundAttachmentNodeIdRef.current = '';
+      autoBoundAttachmentDigestRef.current = '';
+    }
+    if (selectedAttachmentDigest && nextSpecManifest !== selectedAttachmentDigest) {
+      setSelectedAttachmentDigest('');
+    }
+    const synced: Record<string, string> = {};
+    for (const [k, v] of Object.entries(effectiveParsed)) {
+      if (v === undefined || v === null) continue;
+      synced[k] = formatBindingValue(v);
+    }
+    setBindingsDraft({ structuredValues: synced, bindingsText: effectiveText });
   }
 
   function getGateAuthzBlockReason(g: GateDecision): string | null {
@@ -325,6 +452,17 @@ export function GateInboxView({ buId, user, nodes, gates, loading, onRefresh }: 
       return;
     }
 
+    if (
+      staleAutoBoundDigestRef.current !== '' &&
+      String(parsedBindings.spec_manifest || '') === staleAutoBoundDigestRef.current
+    ) {
+      setSuccessMsg('');
+      action.setError(
+        new Error('偵測到已切離節點的舊附件 spec_manifest，請先清除或更換為目前節點圖說後再送出。'),
+      );
+      return;
+    }
+
     setSuccessMsg('');
     await action.run(async ({ signal, isCurrent }) => {
       const created = await apiClient.openGate(
@@ -340,6 +478,10 @@ export function GateInboxView({ buId, user, nodes, gates, loading, onRefresh }: 
       );
       if (!isCurrent()) throw new DOMException('Aborted', 'AbortError');
       setBindingsDraft({ structuredValues: {}, bindingsText: '' });
+      setSelectedAttachmentDigest('');
+      autoBoundAttachmentNodeIdRef.current = '';
+      autoBoundAttachmentDigestRef.current = '';
+      staleAutoBoundDigestRef.current = '';
       setSuccessMsg(`已開立關卡 ${created.gate_decision_id}（${created.gate_id}）`);
       await onRefresh();
     });
@@ -397,6 +539,10 @@ export function GateInboxView({ buId, user, nodes, gates, loading, onRefresh }: 
                   onChange={(e) => {
                     setGateId(e.target.value);
                     setBindingsDraft({ structuredValues: {}, bindingsText: '' });
+                    setSelectedAttachmentDigest('');
+                    autoBoundAttachmentNodeIdRef.current = '';
+                    autoBoundAttachmentDigestRef.current = '';
+                    staleAutoBoundDigestRef.current = '';
                     action.setError(null);
                   }}
                 >
@@ -449,6 +595,51 @@ export function GateInboxView({ buId, user, nodes, gates, loading, onRefresh }: 
               {requiredFields.length > 0 ? (
                 <div className="s2-card-elevated form-stack" style={{ padding: 12 }}>
                   <div className="field-label">關卡必要綁定欄位（免手寫 JSON）</div>
+                  {gateId === 'Gate1' &&
+                  !attachmentsLoading &&
+                  attachmentsForNodeId === selectedNode?.node_id &&
+                  nodeAttachments.length > 0 ? (
+                    <div className="field">
+                      <label className="field-label" htmlFor="gate1-attachment-select">
+                        從節點已登記圖說帶入 spec_manifest
+                      </label>
+                      <select
+                        id="gate1-attachment-select"
+                        data-testid="gate1-attachment-select"
+                        className="select"
+                        disabled={
+                          isBindingsJsonInvalid ||
+                          attachmentsLoading ||
+                          attachmentsForNodeId !== selectedNode?.node_id
+                        }
+                        value={selectedAttachmentDigest}
+                        onChange={(e) => {
+                          const digest = e.target.value;
+                          setSelectedAttachmentDigest(digest);
+                          if (digest && selectedNode?.node_id) {
+                            autoBoundAttachmentNodeIdRef.current = selectedNode.node_id;
+                            autoBoundAttachmentDigestRef.current = digest;
+                            staleAutoBoundDigestRef.current = '';
+                            handleStructuredFieldChange('spec_manifest', digest);
+                          } else {
+                            const prevDigest = autoBoundAttachmentDigestRef.current;
+                            if (prevDigest) {
+                              clearAutoBoundSpecManifestFromDraft(prevDigest);
+                            }
+                            autoBoundAttachmentNodeIdRef.current = '';
+                            autoBoundAttachmentDigestRef.current = '';
+                          }
+                        }}
+                      >
+                        <option value="">-- 選擇已登記圖說／BIM 附件 --</option>
+                        {nodeAttachments.map((att) => (
+                          <option key={att.attachment_id} value={att.sha256_digest}>
+                            {att.file_name} ({att.doc_revision}) · {att.sha256_digest}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  ) : null}
                   {requiredFields.map((spec) => (
                     <div key={spec.key} className="field">
                       <label className="field-label" htmlFor={`gate-field-${spec.key}`}>
@@ -461,7 +652,16 @@ export function GateInboxView({ buId, user, nodes, gates, loading, onRefresh }: 
                         placeholder={spec.placeholder}
                         disabled={isBindingsJsonInvalid}
                         value={structuredValues[spec.key] || ''}
-                        onChange={(e) => handleStructuredFieldChange(spec.key, e.target.value)}
+                        onChange={(e) => {
+                          if (spec.key === 'spec_manifest') {
+                            autoBoundAttachmentNodeIdRef.current = '';
+                            autoBoundAttachmentDigestRef.current = '';
+                            if (selectedAttachmentDigest && e.target.value !== selectedAttachmentDigest) {
+                              setSelectedAttachmentDigest('');
+                            }
+                          }
+                          handleStructuredFieldChange(spec.key, e.target.value);
+                        }}
                       />
                     </div>
                   ))}

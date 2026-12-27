@@ -29,6 +29,7 @@ import (
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/policy"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/postgres"
 	appagent "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/agentbridge"
+	appattachment "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/attachment"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/authsvc"
 	appcollab "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/collab"
 	appdecision "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/decision"
@@ -161,6 +162,9 @@ func BuildServerHandler(ctx context.Context, pool *pgxpool.Pool, cfg ServerConfi
 	opsSvc := appops.NewService(opsRepo, appops.NewPlanServiceCreator(planSvc))
 	discussionRepo := postgres.NewDiscussionRepository(pool)
 	discussionSvc := appdiscussion.NewService(discussionRepo, decRepo, platform.NewULIDGenerator())
+	agentSvc.WithDiscussionStore(discussionRepo)
+	attachmentRepo := postgres.NewAttachmentRepository(pool)
+	attachmentSvc := appattachment.NewService(attachmentRepo, decRepo, platform.NewULIDGenerator())
 	meetingRepo := postgres.NewMeetingRepository(pool)
 	meetingSvc := appmeeting.NewService(meetingRepo, collabSvc, decRepo, platform.NewULIDGenerator())
 	stage2Handler := httpapi.NewStage2Handler(httpapi.Stage2HandlerConfig{
@@ -170,6 +174,7 @@ func BuildServerHandler(ctx context.Context, pool *pgxpool.Pool, cfg ServerConfi
 		OpsSvc:        opsSvc,
 		GateSvc:       gateSvc,
 		DiscussionSvc: discussionSvc,
+		AttachmentSvc: attachmentSvc,
 		MeetingSvc:    meetingSvc,
 		Snapshots:     planRepo,
 		IdemStore:     idem,

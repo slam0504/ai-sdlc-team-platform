@@ -34,6 +34,7 @@ func (h *DecisionHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/business-units/{bu_id}/decision-nodes", h.handleCreateNode)
 	mux.HandleFunc("GET /api/v1/business-units/{bu_id}/decision-nodes", h.handleListNodes)
 	mux.HandleFunc("GET /api/v1/business-units/{bu_id}/decision-nodes/{node_id}", h.handleGetNode)
+	mux.HandleFunc("GET /api/v1/business-units/{bu_id}/decision-nodes/{node_id}/revisions", h.handleListNodeRevisions)
 	mux.HandleFunc("PATCH /api/v1/business-units/{bu_id}/decision-nodes/{node_id}", h.handleReviseNode)
 	mux.HandleFunc("POST /api/v1/business-units/{bu_id}/decision-nodes/{node_id}/confirm", h.handleConfirmLowRisk)
 	mux.HandleFunc("POST /api/v1/business-units/{bu_id}/decision-nodes/{node_id}/low-risk-transitions", h.handleTransitionLowRisk)

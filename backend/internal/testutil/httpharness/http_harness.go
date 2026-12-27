@@ -290,7 +290,7 @@ func SetupServer(t *testing.T, opts ...Option) *ServerEnv {
 			gateSvc,
 			ulidGen,
 			srv.URL+"/mcp",
-		)
+		).WithDiscussionStore(postgres.NewDiscussionRepository(pool))
 		env.AgentSvc = agentSvc
 		httpapi.NewAgentHandler(agentSvc, httpapi.ContextPrincipalResolver{}).RegisterProtectedRoutes(mux, authHandler.AuthMiddleware)
 		mux.Handle("/mcp", mcpadapter.NewHTTPHandler(authSvc, agentSvc))

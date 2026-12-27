@@ -11,6 +11,7 @@ import (
 	appgate "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/gate"
 	portsagent "github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/agentbridge"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/auditstore"
+	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/discussionstore"
 )
 
 // Service orchestrates personal AI Agent profiles, handoff packages, and the 6 MCP tool use cases.
@@ -21,6 +22,7 @@ type Service struct {
 	idem        auditstore.IdempotencyStore
 	decisions   auditstore.DecisionRepository
 	gates       auditstore.GateRepository
+	discussions discussionstore.Store
 	decisionSvc *appdecision.Service
 	gateSvc     *appgate.Service
 	taskRuns    portsagent.TaskRunStore
@@ -74,6 +76,14 @@ func (s *Service) WithNow(fn func() time.Time) *Service {
 func (s *Service) WithTaskRunStore(store portsagent.TaskRunStore) *Service {
 	if store != nil {
 		s.taskRuns = store
+	}
+	return s
+}
+
+// WithDiscussionStore injects an optional discussion store for appending authorized discussion notes to /goal handoffs.
+func (s *Service) WithDiscussionStore(store discussionstore.Store) *Service {
+	if store != nil {
+		s.discussions = store
 	}
 	return s
 }
