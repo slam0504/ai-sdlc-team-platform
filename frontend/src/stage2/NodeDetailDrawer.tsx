@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ApiProblemError, isAbortError } from '../api/client';
 import { useAbortableAction } from '../hooks/useAbortableAction';
 import type { DecisionNode, UserInfo } from '../types/api';
-import { stage2Api, type InlineGateItem, type NodeComment } from './api';
+import { stage2Api, type InlineGateItem, type NodeComment, type NodePresenceItem } from './api';
 import {
   humanizeError,
   humanizeGateId,
@@ -87,6 +87,7 @@ export function NodeDetailDrawer({
   const [node, setNode] = useState<DecisionNode | null>(null);
   const [comments, setComments] = useState<NodeComment[]>([]);
   const [gates, setGates] = useState<InlineGateItem[]>([]);
+  const [presenceList, setPresenceList] = useState<NodePresenceItem[]>([]);
 
   const [isEditing, setIsEditing] = useState(false);
   const [editTitle, setEditTitle] = useState('');
@@ -132,6 +133,19 @@ export function NodeDetailDrawer({
     setEditCornerCasesText((target.corner_cases || []).join('\n'));
   }, []);
 
+  const sendPresenceHeartbeat = useCallback(
+    async (mode: 'viewing' | 'editing') => {
+      if (!buId || !nodeId || isReadOnlyUser) return;
+      try {
+        const res = await stage2Api.upsertNodePresence(buId, nodeId, mode);
+        setPresenceList(res.items || []);
+      } catch {
+        // Presence heartbeat is best-effort
+      }
+    },
+    [buId, nodeId, isReadOnlyUser],
+  );
+
   const enterEditing = useCallback(
     (target: DecisionNode) => {
       // Abort and invalidate any in-flight poll before switching to edit mode so v2 cannot advance v1 aggregate_version
@@ -142,31 +156,51 @@ export function NodeDetailDrawer({
       setConflictLatestNode(null);
       reviseAction.setError(null);
       conflictLoadAction.setError(null);
+      void sendPresenceHeartbeat('editing');
     },
-    [invalidateInFlightPoll, hydrateEditForm, reviseAction.setError, conflictLoadAction.setError],
+    [
+      invalidateInFlightPoll,
+      hydrateEditForm,
+      reviseAction.setError,
+      conflictLoadAction.setError,
+      sendPresenceHeartbeat,
+    ],
   );
 
-  const exitEditing = useCallback(() => {
-    isEditingRef.current = false;
-    setIsEditing(false);
-  }, []);
+  const exitEditing = useCallback(
+    (notifyPresence = false) => {
+      isEditingRef.current = false;
+      setIsEditing(false);
+      if (notifyPresence) {
+        void sendPresenceHeartbeat('viewing');
+      }
+    },
+    [sendPresenceHeartbeat],
+  );
 
   const loadDetails = useCallback(async () => {
     if (!buId || !nodeId) return;
     invalidateInFlightPoll();
     const res = await loadAction.run(async ({ signal }) => {
-      const [fetchedNode, commentsRes, gatesRes] = await Promise.all([
+      const [fetchedNode, commentsRes, gatesRes, presenceRes] = await Promise.all([
         stage2Api.getDecisionNode(buId, nodeId, signal),
         stage2Api.listNodeComments(buId, nodeId, signal),
         stage2Api.listInlineGates(buId, undefined, 'pending', signal),
+        stage2Api.listNodePresence(buId, nodeId, signal).catch(() => ({ items: [] as NodePresenceItem[] })),
       ]);
       const matchingGates = (gatesRes.items || []).filter(
         (g) => g.target_aggregate_id === nodeId,
       );
-      return { fetchedNode, comments: commentsRes.items || [], gates: matchingGates };
+      return {
+        fetchedNode,
+        comments: commentsRes.items || [],
+        gates: matchingGates,
+        presence: presenceRes.items || [],
+      };
     });
     if (res.ok) {
       setComments(res.data.comments);
+      setPresenceList(res.data.presence);
       if (!isEditingRef.current) {
         setNode(res.data.fetchedNode);
         setGates(res.data.gates);
@@ -187,17 +221,27 @@ export function NodeDetailDrawer({
     try {
       if (isEditingRef.current) {
         // Keep node aggregate_version and edit* drafts untouched while user is editing
-        const commentsRes = await stage2Api.listNodeComments(buId, nodeId, controller.signal);
-        if (!isCurrent()) return;
-        setComments(commentsRes.items || []);
-      } else {
-        const [commentsRes, fetchedNode, gatesRes] = await Promise.all([
+        const [commentsRes, presenceRes] = await Promise.all([
           stage2Api.listNodeComments(buId, nodeId, controller.signal),
-          stage2Api.getDecisionNode(buId, nodeId, controller.signal),
-          stage2Api.listInlineGates(buId, undefined, 'pending', controller.signal),
+          !isReadOnlyUser
+            ? stage2Api.upsertNodePresence(buId, nodeId, 'editing', controller.signal)
+            : stage2Api.listNodePresence(buId, nodeId, controller.signal),
         ]);
         if (!isCurrent()) return;
         setComments(commentsRes.items || []);
+        setPresenceList(presenceRes.items || []);
+      } else {
+        const [commentsRes, fetchedNode, gatesRes, presenceRes] = await Promise.all([
+          stage2Api.listNodeComments(buId, nodeId, controller.signal),
+          stage2Api.getDecisionNode(buId, nodeId, controller.signal),
+          stage2Api.listInlineGates(buId, undefined, 'pending', controller.signal),
+          !isReadOnlyUser
+            ? stage2Api.upsertNodePresence(buId, nodeId, 'viewing', controller.signal)
+            : stage2Api.listNodePresence(buId, nodeId, controller.signal),
+        ]);
+        if (!isCurrent()) return;
+        setComments(commentsRes.items || []);
+        setPresenceList(presenceRes.items || []);
         // Re-check editing state and epoch before updating node/gates to prevent stale-draft 409 bypass
         if (isEditingRef.current || pollEpochRef.current !== epoch) {
           return;
@@ -213,13 +257,14 @@ export function NodeDetailDrawer({
         pollAbortRef.current = null;
       }
     }
-  }, [buId, nodeId]);
+  }, [buId, nodeId, isReadOnlyUser]);
 
   useEffect(() => {
     if (!nodeId || !buId) {
       setNode(null);
       setComments([]);
       setGates([]);
+      setPresenceList([]);
       exitEditing();
       setReviseStatus('');
       setConflictLatestNode(null);
@@ -233,7 +278,15 @@ export function NodeDetailDrawer({
     conflictLoadAction.setError(null);
     setCommentBody('');
     void loadDetails();
-  }, [buId, nodeId, exitEditing, loadDetails, conflictLoadAction.setError]);
+    if (!isReadOnlyUser) {
+      void sendPresenceHeartbeat('viewing');
+    }
+    return () => {
+      if (!isReadOnlyUser) {
+        void stage2Api.deleteNodePresence(buId, nodeId).catch(() => {});
+      }
+    };
+  }, [buId, nodeId, isReadOnlyUser, exitEditing, loadDetails, sendPresenceHeartbeat, conflictLoadAction.setError]);
 
   useEffect(() => {
     if (!nodeId || !buId) return;
@@ -305,7 +358,7 @@ export function NodeDetailDrawer({
       setConflictLatestNode(null);
       reviseAction.setError(null);
       conflictLoadAction.setError(null);
-      exitEditing();
+      exitEditing(true);
       setReviseStatus(`已儲存修訂內容（目前為第 ${res.data.aggregate_version} 版）。`);
       await onNodeUpdated?.(res.data);
       await loadDetails();
@@ -413,6 +466,31 @@ export function NodeDetailDrawer({
         </header>
 
         <div className="s2-drawer-body">
+          <div
+            className="s2-card-elevated"
+            style={{ padding: '8px 12px', display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}
+            data-testid="s2-drawer-presence-bar"
+          >
+            <span className="s2-muted" style={{ fontSize: 12 }}>
+              目前在線共視：
+            </span>
+            {presenceList.length === 0 ? (
+              <span className="s2-muted" style={{ fontSize: 12 }}>
+                暫無其他檢視／編輯成員
+              </span>
+            ) : (
+              presenceList.map((p) => (
+                <span
+                  key={p.user_id}
+                  className={`badge ${p.mode === 'editing' ? 's2-badge-stale' : 's2-badge-new'}`}
+                >
+                  {p.display_name}（{humanizeRole(p.role)}）·{' '}
+                  {p.mode === 'editing' ? '編輯中' : '檢視中'}
+                </span>
+              ))
+            )}
+          </div>
+
           <HumanErrorBanner error={loadAction.error} />
 
           {loadAction.loading && !node ? (
@@ -443,7 +521,7 @@ export function NodeDetailDrawer({
                       if (!isEditing) {
                         enterEditing(node);
                       } else {
-                        exitEditing();
+                        exitEditing(true);
                         setConflictLatestNode(null);
                         reviseAction.setError(null);
                         conflictLoadAction.setError(null);
@@ -622,7 +700,7 @@ export function NodeDetailDrawer({
                         disabled={reviseAction.loading}
                         onClick={() => {
                           hydrateEditForm(node);
-                          exitEditing();
+                          exitEditing(true);
                           setConflictLatestNode(null);
                           reviseAction.setError(null);
                           conflictLoadAction.setError(null);

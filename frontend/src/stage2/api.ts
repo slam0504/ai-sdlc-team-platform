@@ -155,6 +155,7 @@ export interface PlanDetail {
   bu_id: string;
   title: string;
   goal: string;
+  domain_pack?: 'software_saas' | 'construction_epc' | string;
   status: string;
   layer: string;
   visibility_group: string;
@@ -274,6 +275,44 @@ export interface ReviseDecisionNodePayload {
   active_paying_customers?: number;
   rules?: string[];
   corner_cases?: string[];
+}
+
+export interface MeetingChatMessage {
+  message_id: string;
+  bu_id: string;
+  visibility_group: string;
+  author_user_id: string;
+  author_display_name: string;
+  author_role: string;
+  question: string;
+  answer: string;
+  provider: string;
+  created_at: string;
+}
+
+export interface PostMeetingChatResponse extends MeetingChatMessage {
+  acl_scope_applied: {
+    user_id: string;
+    permitted_bu_ids: string[];
+    permitted_groups: string[];
+    requested_bu_ids: string[];
+  };
+  citations: Array<{
+    node_id: string;
+    bu_id: string;
+    node_type: string;
+    title: string;
+  }>;
+}
+
+export interface NodePresenceItem {
+  bu_id: string;
+  node_id: string;
+  user_id: string;
+  display_name: string;
+  role: string;
+  mode: 'viewing' | 'editing' | string;
+  updated_at: string;
 }
 
 function formatIfMatchHeader(etagOrVersion: string | number): string {
@@ -396,6 +435,7 @@ export const stage2Api = {
     payload: {
       title: string;
       goal: string;
+      domain_pack?: string;
       visibility_group?: string;
       source_groups?: string[];
       source_feedback_id?: string;
@@ -573,6 +613,61 @@ export const stage2Api = {
         method: 'POST',
         idempotent: true,
         body: JSON.stringify({ body }),
+        signal,
+      },
+    );
+  },
+
+  listMeetingChat(buId: string, signal?: AbortSignal): Promise<{ items: MeetingChatMessage[] }> {
+    return requestStage2<{ items: MeetingChatMessage[] }>(buUrl(buId, '/meeting-chat'), {
+      signal,
+    });
+  },
+
+  postMeetingChat(
+    buId: string,
+    question: string,
+    signal?: AbortSignal,
+  ): Promise<PostMeetingChatResponse> {
+    return requestStage2<PostMeetingChatResponse>(buUrl(buId, '/meeting-chat'), {
+      method: 'POST',
+      body: JSON.stringify({ question }),
+      signal,
+    });
+  },
+
+  listNodePresence(
+    buId: string,
+    nodeId: string,
+    signal?: AbortSignal,
+  ): Promise<{ items: NodePresenceItem[] }> {
+    return requestStage2<{ items: NodePresenceItem[] }>(
+      buUrl(buId, `/decision-nodes/${encodeURIComponent(nodeId)}/presence`),
+      { signal },
+    );
+  },
+
+  upsertNodePresence(
+    buId: string,
+    nodeId: string,
+    mode: 'viewing' | 'editing',
+    signal?: AbortSignal,
+  ): Promise<{ items: NodePresenceItem[] }> {
+    return requestStage2<{ items: NodePresenceItem[] }>(
+      buUrl(buId, `/decision-nodes/${encodeURIComponent(nodeId)}/presence`),
+      {
+        method: 'PUT',
+        body: JSON.stringify({ mode }),
+        signal,
+      },
+    );
+  },
+
+  deleteNodePresence(buId: string, nodeId: string, signal?: AbortSignal): Promise<void> {
+    return requestStage2<void>(
+      buUrl(buId, `/decision-nodes/${encodeURIComponent(nodeId)}/presence`),
+      {
+        method: 'DELETE',
         signal,
       },
     );

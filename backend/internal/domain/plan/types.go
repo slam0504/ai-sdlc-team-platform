@@ -26,6 +26,32 @@ var (
 // Status enumerates the lifecycle statuses of a Plan aggregate.
 type Status string
 
+// DomainPack identifies the industry/domain template for Plan clarification and drafting.
+type DomainPack string
+
+const (
+	DomainPackSoftwareSaaS    DomainPack = "software_saas"
+	DomainPackConstructionEPC DomainPack = "construction_epc"
+)
+
+// IsValid reports whether dp is a supported DomainPack value.
+func (dp DomainPack) IsValid() bool {
+	return dp == DomainPackSoftwareSaaS || dp == DomainPackConstructionEPC
+}
+
+// ParseDomainPack validates and returns a canonical DomainPack, defaulting empty to software_saas.
+func ParseDomainPack(raw string) (DomainPack, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return DomainPackSoftwareSaaS, nil
+	}
+	dp := DomainPack(trimmed)
+	if !dp.IsValid() {
+		return "", ddd.NewRuleViolation("INVALID_DOMAIN_PACK", "unsupported domain_pack: "+raw)
+	}
+	return dp, nil
+}
+
 const (
 	StatusClarifying Status = "clarifying"
 	StatusReady      Status = "ready"

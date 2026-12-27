@@ -23,6 +23,7 @@ import (
 type createPlanRequest struct {
 	Title            string   `json:"title"`
 	Goal             string   `json:"goal"`
+	DomainPack       string   `json:"domain_pack"`
 	VisibilityGroup  string   `json:"visibility_group"`
 	SourceGroups     []string `json:"source_groups"`
 	SourceFeedbackID string   `json:"source_feedback_id"`
@@ -91,6 +92,7 @@ type planResponse struct {
 	BUID             string             `json:"bu_id"`
 	Title            string             `json:"title"`
 	Goal             string             `json:"goal"`
+	DomainPack       string             `json:"domain_pack"`
 	Status           string             `json:"status"`
 	Layer            string             `json:"layer"`
 	VisibilityGroup  string             `json:"visibility_group"`
@@ -140,7 +142,7 @@ func toPlanResponse(p *domainplan.Plan) planResponse {
 		})
 	}
 	return planResponse{
-		PlanID: p.ID, BUID: p.BUID, Title: p.Title, Goal: p.Goal, Status: string(p.Status), Layer: string(p.Layer),
+		PlanID: p.ID, BUID: p.BUID, Title: p.Title, Goal: p.Goal, DomainPack: string(p.DomainPack), Status: string(p.Status), Layer: string(p.Layer),
 		VisibilityGroup: p.VisibilityGroup, SourceGroups: nonNilStrings(p.SourceGroups), SourceFeedbackID: p.SourceFeedbackID,
 		Version: p.Version, ETag: fmt.Sprintf("\"%d\"", p.Version), CreatedBy: p.CreatedBy, UpdatedBy: p.UpdatedBy,
 		Questions: qs, Answers: ans, NodeDrafts: drafts, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt,
@@ -409,7 +411,7 @@ func (h *Stage2Handler) handleCreatePlan(w http.ResponseWriter, r *http.Request)
 			return nil, "", err
 		}
 		cmd := appplan.CreatePlanCommand{
-			Principal: principal, BUID: buID, Title: req.Title, Goal: req.Goal,
+			Principal: principal, BUID: buID, Title: req.Title, Goal: req.Goal, DomainPack: req.DomainPack,
 			VisibilityGroup: req.VisibilityGroup, SourceGroups: req.SourceGroups, SourceFeedbackID: req.SourceFeedbackID,
 		}
 		return func(txCtx context.Context) (int, any, string, int64, error) {

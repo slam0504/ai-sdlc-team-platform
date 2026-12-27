@@ -15,6 +15,7 @@ import (
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/authz"
 	appdiscussion "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/discussion"
 	appgate "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/gate"
+	appmeeting "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/meeting"
 	appops "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/ops"
 	appplan "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/plan"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/txkit"
@@ -32,6 +33,7 @@ type Stage2HandlerConfig struct {
 	OpsSvc        *appops.Service
 	GateSvc       *appgate.Service
 	DiscussionSvc *appdiscussion.Service
+	MeetingSvc    *appmeeting.Service
 	Snapshots     planstore.DecisionSnapshotReader
 	IdemStore     auditstore.IdempotencyStore
 	Authorizer    auth.Authorizer
@@ -47,6 +49,7 @@ type Stage2Handler struct {
 	opsSvc        *appops.Service
 	gateSvc       *appgate.Service
 	discussionSvc *appdiscussion.Service
+	meetingSvc    *appmeeting.Service
 	snapshots     planstore.DecisionSnapshotReader
 	idem          auditstore.IdempotencyStore
 	authorizer    auth.Authorizer
@@ -67,6 +70,7 @@ func NewStage2Handler(cfg Stage2HandlerConfig) *Stage2Handler {
 		opsSvc:        cfg.OpsSvc,
 		gateSvc:       cfg.GateSvc,
 		discussionSvc: cfg.DiscussionSvc,
+		meetingSvc:    cfg.MeetingSvc,
 		snapshots:     cfg.Snapshots,
 		idem:          cfg.IdemStore,
 		authorizer:    cfg.Authorizer,
@@ -88,6 +92,11 @@ func (h *Stage2Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/business-units/{bu_id}/gates/inline", h.handleListInlineGates)
 	mux.HandleFunc("GET /api/v1/business-units/{bu_id}/decision-nodes/{node_id}/comments", h.handleListNodeComments)
 	mux.HandleFunc("POST /api/v1/business-units/{bu_id}/decision-nodes/{node_id}/comments", h.handlePostNodeComment)
+	mux.HandleFunc("GET /api/v1/business-units/{bu_id}/meeting-chat", h.handleListMeetingChat)
+	mux.HandleFunc("POST /api/v1/business-units/{bu_id}/meeting-chat", h.handlePostMeetingChat)
+	mux.HandleFunc("GET /api/v1/business-units/{bu_id}/decision-nodes/{node_id}/presence", h.handleListNodePresence)
+	mux.HandleFunc("PUT /api/v1/business-units/{bu_id}/decision-nodes/{node_id}/presence", h.handleUpsertNodePresence)
+	mux.HandleFunc("DELETE /api/v1/business-units/{bu_id}/decision-nodes/{node_id}/presence", h.handleDeleteNodePresence)
 }
 
 func (h *Stage2Handler) authorizeAction(ctx context.Context, p identity.Principal, action, resourceType, buID string, extra map[string]any) error {

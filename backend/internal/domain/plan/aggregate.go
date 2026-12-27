@@ -17,6 +17,7 @@ type NewPlanParams struct {
 	BUID             string
 	Title            string
 	Goal             string
+	DomainPack       DomainPack
 	VisibilityGroup  string
 	CallerGroups     []string
 	SourceGroups     []string
@@ -32,6 +33,7 @@ type RehydratePlanParams struct {
 	BUID             string
 	Title            string
 	Goal             string
+	DomainPack       DomainPack
 	Status           Status
 	Layer            Layer
 	VisibilityGroup  string
@@ -63,6 +65,7 @@ type Plan struct {
 	BUID             string
 	Title            string
 	Goal             string
+	DomainPack       DomainPack
 	Status           Status
 	Layer            Layer
 	VisibilityGroup  string
@@ -90,6 +93,10 @@ func NewPlan(params NewPlanParams) (*Plan, error) {
 	title := strings.TrimSpace(params.Title)
 	if title == "" {
 		return nil, ddd.NewRuleViolation("PLAN_TITLE_REQUIRED", "plan title is required")
+	}
+	domainPack, err := ParseDomainPack(string(params.DomainPack))
+	if err != nil {
+		return nil, err
 	}
 	createdBy := strings.TrimSpace(params.CreatedBy)
 	if createdBy == "" {
@@ -138,6 +145,7 @@ func NewPlan(params NewPlanParams) (*Plan, error) {
 		BUID:             params.BUID,
 		Title:            title,
 		Goal:             strings.TrimSpace(params.Goal),
+		DomainPack:       domainPack,
 		Status:           StatusClarifying,
 		Layer:            LayerBusiness,
 		VisibilityGroup:  visGroup,
@@ -160,6 +168,10 @@ func RehydratePlan(params RehydratePlanParams) *Plan {
 	if sourceGroups == nil {
 		sourceGroups = []string{}
 	}
+	domainPack := params.DomainPack
+	if domainPack == "" {
+		domainPack = DomainPackSoftwareSaaS
+	}
 	questions := cloneQuestions(params.Questions)
 	answers := cloneAnswers(params.Answers)
 	drafts := cloneNodeDrafts(params.NodeDrafts)
@@ -168,6 +180,7 @@ func RehydratePlan(params RehydratePlanParams) *Plan {
 		BUID:             params.BUID,
 		Title:            params.Title,
 		Goal:             params.Goal,
+		DomainPack:       domainPack,
 		Status:           params.Status,
 		Layer:            params.Layer,
 		VisibilityGroup:  params.VisibilityGroup,

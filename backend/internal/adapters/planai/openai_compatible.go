@@ -84,6 +84,11 @@ func (c *OpenAICompatibleConsultant) Generate(ctx context.Context, req planai.Ge
 	if !req.Layer.IsValid() {
 		return planai.GenerateResult{}, fmt.Errorf("planai: invalid interview layer %q", req.Layer)
 	}
+	domainPack, err := plan.ParseDomainPack(string(req.DomainPack))
+	if err != nil {
+		return planai.GenerateResult{}, fmt.Errorf("planai: %w", err)
+	}
+	req.DomainPack = domainPack
 
 	payload := openAIChatRequest{
 		Model: c.model,
@@ -371,11 +376,22 @@ func buildConsultantUserPrompt(req planai.GenerateRequest) string {
 		})
 	}
 
+	domainPack, err := plan.ParseDomainPack(string(req.DomainPack))
+	if err != nil {
+		domainPack = plan.DomainPackSoftwareSaaS
+	}
+	var domainGuidance string
+	if domainPack == plan.DomainPackConstructionEPC {
+		domainGuidance = "Construction / EPC domain pack (營造工程統包): generate three-tier interview questions tailored to construction/EPC delivery across business (統包 EPC / 公共工程標案 / 聯合承攬、合約總價與 12% 毛利紅線控管), product (建照審查與連續壁開挖、主體鋼構與機電管線、綠建築標章與使照驗收、分包計價與工地抽驗), and technical (BIM 3D 結構機電碰撞檢討、耐震結構計算與監測、變更設計 VO 與分包界面) layers. Map all node_drafts strictly to the existing 17 canonical NodeTypes (e.g., goal, promise, mechanism, spec) without inventing new node types."
+	}
+
 	b, _ := json.Marshal(struct {
 		PlanID            string                 `json:"plan_id"`
 		BUID              string                 `json:"bu_id"`
 		Title             string                 `json:"title"`
 		Goal              string                 `json:"goal"`
+		DomainPack        string                 `json:"domain_pack"`
+		DomainGuidance    string                 `json:"domain_guidance,omitempty"`
 		Layer             string                 `json:"layer"`
 		FinalizeOnly      bool                   `json:"finalize_only,omitempty"`
 		SourceFeedbackID  string                 `json:"source_feedback_id,omitempty"`
@@ -385,6 +401,7 @@ func buildConsultantUserPrompt(req planai.GenerateRequest) string {
 		ApprovedContext   []aiPromptContextChunk `json:"approved_context"`
 	}{
 		PlanID: req.PlanID, BUID: req.BUID, Title: req.Title, Goal: req.Goal,
+		DomainPack: string(domainPack), DomainGuidance: domainGuidance,
 		Layer: string(req.Layer), FinalizeOnly: req.FinalizeOnly, SourceFeedbackID: req.SourceFeedbackID,
 		ExistingQuestions: questions, ExistingAnswers: answers, ExistingDrafts: drafts, ApprovedContext: chunks,
 	})

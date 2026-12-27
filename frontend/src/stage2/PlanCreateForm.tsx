@@ -26,6 +26,24 @@ const QUICK_PROMPT_SUGGESTIONS: Array<{ label: string; prompt: string }> = [
   },
 ];
 
+const CONSTRUCTION_QUICK_SUGGESTIONS: Array<{ label: string; prompt: string }> = [
+  {
+    label: '商辦大樓統包建照與連續壁',
+    prompt:
+      '推動信義區商辦大樓統包工程（EPC），需對齊業主工期與毛利承諾、完成建照審查與地下連續壁開挖施工計畫，並檢討 BIM 結構機電碰撞介面。',
+  },
+  {
+    label: '廠辦鋼構機電與綠建築驗收',
+    prompt:
+      '規劃高科技廠辦主體鋼構吊裝、機電管線協調及綠建築標章使照驗收時程，控管分包進度與工地品質查驗。',
+  },
+  {
+    label: '公共工程變更設計 VO 評估',
+    prompt:
+      '針對公共工程標案之地下管線遷移與變更設計（VO）追加減帳進行成本、毛利底線與工期展延影響評估。',
+  },
+];
+
 /**
  * Derives a concise plan title (first sentence, up to 72 characters) and full
  * goal payload from a conversational prompt or pasted customer call notes.
@@ -59,21 +77,29 @@ export function derivePlanTitleAndGoal(rawPrompt: string): DerivedPlanFields {
 interface PlanCreateFormProps {
   buId: string;
   prompt: string;
+  domainPack: string;
   loading: boolean;
   error: unknown;
   onPromptChange: (value: string) => void;
+  onDomainPackChange: (value: string) => void;
   onSubmit: (e: FormEvent) => void;
 }
 
 export function PlanCreateForm({
   buId,
   prompt,
+  domainPack,
   loading,
   error,
   onPromptChange,
+  onDomainPackChange,
   onSubmit,
 }: PlanCreateFormProps) {
   const derived = derivePlanTitleAndGoal(prompt);
+  const suggestions =
+    domainPack === 'construction_epc'
+      ? CONSTRUCTION_QUICK_SUGGESTIONS
+      : QUICK_PROMPT_SUGGESTIONS;
 
   return (
     <section className="s2-card form-stack" data-testid="s2-plan-workbench">
@@ -90,6 +116,23 @@ export function PlanCreateForm({
       <HumanizedErrorBanner error={error} />
 
       <form className="form-stack" onSubmit={onSubmit} style={{ maxWidth: 720 }}>
+        <div className="field">
+          <label className="field-label" htmlFor="s2-domain-pack-select">
+            產業範本（Domain Pack）
+          </label>
+          <select
+            id="s2-domain-pack-select"
+            data-testid="s2-domain-pack-select"
+            className="select"
+            value={domainPack}
+            disabled={loading}
+            onChange={(e) => onDomainPackChange(e.target.value)}
+          >
+            <option value="software_saas">軟體研發（預設）</option>
+            <option value="construction_epc">營造工程（Construction / EPC）</option>
+          </select>
+        </div>
+
         <div className="field">
           <label className="field-label" htmlFor="s2-plan-prompt-input">
             想規劃什麼想法或解決什麼問題？
@@ -115,7 +158,7 @@ export function PlanCreateForm({
 
         <div className="row-actions" style={{ flexWrap: 'wrap', gap: 8 }}>
           <span className="s2-muted">快速範例：</span>
-          {QUICK_PROMPT_SUGGESTIONS.map((item) => (
+          {suggestions.map((item) => (
             <button
               key={item.label}
               type="button"
