@@ -9,6 +9,7 @@ import {
   type WorkspaceOverviewResponse,
 } from './api';
 import { BuOverviewCards } from './BuOverviewCards';
+import { NodeDetailDrawer } from './NodeDetailDrawer';
 import { OpsFeedbackPanel } from './OpsFeedbackPanel';
 import { PlansListView } from './PlansListView';
 import { PlanWorkbench } from './PlanWorkbench';
@@ -23,6 +24,7 @@ export type WorkspaceViewKey =
   | 'plans'
   | 'to-answer'
   | 'quick-chat'
+  | 'stage1-board'
   | 'gates'
   | 'collab'
   | 'agent'
@@ -41,6 +43,19 @@ interface WorkspaceShellProps {
   stage1BoardSlot: ReactNode;
   stage1TabSlot: ReactNode;
 }
+
+const VIEW_TITLES: Record<WorkspaceViewKey, string> = {
+  board: 'Projects 空間架構',
+  'new-plan': 'Plan 對話工作台',
+  plans: '所有計畫總覽',
+  'to-answer': '待回答與審查',
+  'quick-chat': '快速提問',
+  'stage1-board': '進階治理 · 決策節點控制面板',
+  gates: '進階治理 · 關卡簽核箱',
+  collab: '進階治理 · 共用 AI 協作',
+  agent: '進階治理 · Agent 銜接',
+  audit: '進階治理 · 稽核雜湊鏈',
+};
 
 export function WorkspaceShell({
   user,
@@ -62,6 +77,8 @@ export function WorkspaceShell({
   const [plans, setPlans] = useState<PlanDetail[]>([]);
   const [reports, setReports] = useState<OpsWeeklyReport[]>([]);
   const [activePlan, setActivePlan] = useState<PlanDetail | null>(null);
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [governanceOpen, setGovernanceOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
@@ -82,6 +99,18 @@ export function WorkspaceShell({
 
   const isPlatformAdmin = user.roles.includes('platform_admin');
   const canWrite = !isPlatformAdmin && !user.roles.includes('auditor');
+  const isGovernanceView =
+    activeView === 'stage1-board' ||
+    activeView === 'gates' ||
+    activeView === 'collab' ||
+    activeView === 'agent' ||
+    activeView === 'audit';
+
+  useEffect(() => {
+    if (isGovernanceView) {
+      setGovernanceOpen(true);
+    }
+  }, [isGovernanceView]);
 
   const loadAllBuOverviews = useCallback(async () => {
     buCardsAbortRef.current?.abort();
@@ -217,6 +246,7 @@ export function WorkspaceShell({
     setPlans([]);
     setReports([]);
     setActivePlan(null);
+    setSelectedNodeId(null);
     setError(null);
     void loadStage2Data();
     return () => {
@@ -275,6 +305,22 @@ export function WorkspaceShell({
     await Promise.all([loadStage2Data(), loadAllBuOverviews(), onRefreshBuResources()]);
   }
 
+  const activeBu = businessUnits.find((b) => b.bu_id === activeBuId);
+  const summaryByPlanId = new Map(
+    (overview?.plans_summary.items ?? []).map((item) => [item.plan_id, item]),
+  );
+
+  const activePlans = plans
+    .filter((p) => {
+      const pendingGates = summaryByPlanId.get(p.plan_id)?.pending_gate_count ?? 0;
+      return p.status !== 'applied' || pendingGates > 0;
+    })
+    .sort((a, b) => {
+      const rank = (p: PlanDetail) =>
+        p.status === 'clarifying' ? 0 : p.status === 'ready' ? 1 : 2;
+      return rank(a) - rank(b);
+    });
+
   const pendingToAnswerCount =
     (overview?.to_answer.pending_questions.length ?? 0) +
     (overview?.to_answer.pending_gates.length ?? 0);
@@ -285,8 +331,8 @@ export function WorkspaceShell({
         <div className="s2-brand">
           <div className="s2-brand-mark">AW</div>
           <div>
-            <div className="s2-brand-name">AllWill Workspace</div>
-            <div className="s2-brand-sub">AI-SDLC Decision Control</div>
+            <div className="s2-brand-name">AllWill</div>
+            <div className="s2-brand-sub">決策協作工作台</div>
           </div>
         </div>
 
@@ -300,7 +346,7 @@ export function WorkspaceShell({
               onSelectView('new-plan');
             }}
           >
-            <span>New Plan</span>
+            <span>+ New Plan</span>
           </button>
           <button
             type="button"
@@ -342,61 +388,146 @@ export function WorkspaceShell({
 
         <div className="s2-divider" />
 
-        <nav className="s2-nav-group" aria-label="主要功能導覽">
-          <div className="s2-nav-group-label">Control Plane</div>
+        {/* Live Active Plans List */}
+        <section className="s2-sidebar-plans" aria-label="進行中計畫">
+          <div className="s2-nav-group-label">進行中 Plans</div>
+          <div className="s2-sidebar-plan-list" data-testid="s2-sidebar-active-plans">
+            {isPlatformAdmin ? (
+              <div className="s2-sidebar-empty">管理員帳號請使用下方進階治理工具</div>
+            ) : loading && plans.length === 0 ? (
+              <div className="s2-sidebar-empty">同步進行中計畫...</div>
+            ) : activePlans.length === 0 ? (
+              <div className="s2-sidebar-empty">目前沒有進行中的計畫</div>
+            ) : (
+              activePlans.map((p) => {
+                const answered = p.questions.filter((q) => q.status === 'answered').length;
+                const total = p.questions.length;
+                const pendingGates = summaryByPlanId.get(p.plan_id)?.pending_gate_count ?? 0;
+                const isSelected = activeView === 'new-plan' && activePlan?.plan_id === p.plan_id;
+                const dotCls =
+                  p.status === 'ready'
+                    ? 'active'
+                    : pendingGates > 0
+                      ? 'warn'
+                      : 'ready';
+                const statusLabel =
+                  p.status === 'ready'
+                    ? '可發佈'
+                    : pendingGates > 0
+                      ? `待簽 ${pendingGates}`
+                      : total > 0
+                        ? `${answered}/${total}`
+                        : '進行中';
+
+                return (
+                  <button
+                    key={p.plan_id}
+                    type="button"
+                    className={`s2-sidebar-plan-item ${isSelected ? 'active' : ''}`}
+                    data-testid={`s2-sidebar-plan-${p.plan_id}`}
+                    onClick={() => void handleOpenPlanById(p.plan_id)}
+                  >
+                    <span className={`s2-status-dot ${dotCls}`} aria-hidden="true" />
+                    <span className="s2-sidebar-plan-title">{p.title}</span>
+                    <span className="s2-sidebar-plan-meta">{statusLabel}</span>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </section>
+
+        {/* Bottom-left Collapsible Governance Section */}
+        <div className="s2-governance-dock">
           <button
             type="button"
-            className={`s2-nav-btn ${activeView === 'board' ? 'active' : ''}`}
-            data-testid="nav-board"
-            onClick={() => onSelectView('board')}
+            className={`s2-governance-toggle ${governanceOpen ? 'open' : ''}`}
+            data-testid="s2-nav-governance-toggle"
+            aria-expanded={governanceOpen}
+            onClick={() => setGovernanceOpen((prev) => !prev)}
           >
-            決策圖譜與承諾
+            <span>進階管理 (Governance)</span>
+            <span className="s2-governance-chevron" aria-hidden="true">
+              {governanceOpen ? '▾' : '▸'}
+            </span>
           </button>
-          <button
-            type="button"
-            className={`s2-nav-btn ${activeView === 'gates' ? 'active' : ''}`}
-            data-testid="nav-gates"
-            onClick={() => onSelectView('gates')}
-          >
-            關卡簽核箱
-          </button>
-          <button
-            type="button"
-            className={`s2-nav-btn ${activeView === 'collab' ? 'active' : ''}`}
-            data-testid="nav-collab"
-            onClick={() => onSelectView('collab')}
-          >
-            共用 AI 協作
-          </button>
-          <button
-            type="button"
-            className={`s2-nav-btn ${activeView === 'agent' ? 'active' : ''}`}
-            data-testid="nav-agent"
-            onClick={() => onSelectView('agent')}
-          >
-            個人 Agent 銜接
-          </button>
-          <button
-            type="button"
-            className={`s2-nav-btn ${activeView === 'audit' ? 'active' : ''}`}
-            data-testid="nav-audit"
-            onClick={() => onSelectView('audit')}
-          >
-            稽核與雜湊鏈
-          </button>
-        </nav>
+
+          {governanceOpen ? (
+            <div className="s2-governance-panel">
+              <nav className="s2-nav-group" aria-label="進階治理與合規控制">
+                <button
+                  type="button"
+                  className={`s2-nav-btn ${activeView === 'stage1-board' ? 'active' : ''}`}
+                  data-testid="nav-board"
+                  onClick={() => onSelectView('stage1-board')}
+                >
+                  決策圖譜與承諾
+                </button>
+                <button
+                  type="button"
+                  className={`s2-nav-btn ${activeView === 'gates' ? 'active' : ''}`}
+                  data-testid="nav-gates"
+                  onClick={() => onSelectView('gates')}
+                >
+                  關卡簽核箱
+                </button>
+                <button
+                  type="button"
+                  className={`s2-nav-btn ${activeView === 'collab' ? 'active' : ''}`}
+                  data-testid="nav-collab"
+                  onClick={() => onSelectView('collab')}
+                >
+                  共用 AI 協作
+                </button>
+                <button
+                  type="button"
+                  className={`s2-nav-btn ${activeView === 'agent' ? 'active' : ''}`}
+                  data-testid="nav-agent"
+                  onClick={() => onSelectView('agent')}
+                >
+                  個人 Agent 銜接
+                </button>
+                <button
+                  type="button"
+                  className={`s2-nav-btn ${activeView === 'audit' ? 'active' : ''}`}
+                  data-testid="nav-audit"
+                  onClick={() => onSelectView('audit')}
+                >
+                  稽核與雜湊鏈
+                </button>
+              </nav>
+
+              <div className="s2-governance-user-card" data-testid="current-user-info">
+                <div className="s2-governance-user-title">{user.display_name}</div>
+                <div className="mono s2-governance-user-meta">{user.user_id}</div>
+                <div className="s2-governance-user-tags">
+                  <span className="badge">{user.roles.join(', ')}</span>
+                  <span className="mono">BU: {user.bu_ids.join(', ') || 'none'}</span>
+                </div>
+              </div>
+            </div>
+          ) : null}
+        </div>
       </aside>
 
       <div className="s2-content-col">
         <header className="s2-topbar">
-          <div className="user-pill" data-testid="current-user-info">
-            <strong>{user.display_name}</strong>
-            <span className="mono">{user.user_id}</span>
-            <span className="badge">{user.roles.join(', ')}</span>
-            <span className="mono">BU: {user.bu_ids.join(', ') || 'none'}</span>
+          <div className="s2-topbar-identity">
+            <strong className="s2-topbar-title">
+              {activeBu ? activeBu.name : 'AllWill 工作區'}
+            </strong>
+            <span className="s2-topbar-sep" aria-hidden="true">
+              /
+            </span>
+            <span className="s2-topbar-view">{VIEW_TITLES[activeView]}</span>
           </div>
 
           <div className="topbar-controls">
+            <span className="s2-topbar-user" title={user.display_name}>
+              <span className="s2-status-dot active" aria-hidden="true" />
+              <span>{user.display_name}</span>
+            </span>
+
             <select
               aria-label="切換事業部"
               data-testid="bu-selector"
@@ -406,11 +537,11 @@ export function WorkspaceShell({
               onChange={(e) => onSelectBu(e.target.value)}
             >
               {businessUnits.length === 0 ? (
-                <option value="">無授權 BU</option>
+                <option value="">無授權事業部</option>
               ) : (
                 businessUnits.map((item) => (
                   <option key={item.bu_id} value={item.bu_id}>
-                    {item.bu_id} — {item.name}
+                    {item.name}
                   </option>
                 ))
               )}
@@ -420,7 +551,10 @@ export function WorkspaceShell({
               type="button"
               className="btn btn-sm"
               data-testid="logout-btn"
-              onClick={onLogout}
+              onClick={() => {
+                setSelectedNodeId(null);
+                onLogout();
+              }}
             >
               登出
             </button>
@@ -431,51 +565,84 @@ export function WorkspaceShell({
           <ProblemAlert error={error} />
 
           {activeView === 'board' ? (
-            <>
-              {!isPlatformAdmin ? (
-                <>
-                  <BuOverviewCards
-                    key={`bu-cards:${user.user_id}:${sessionEpoch}`}
-                    businessUnits={businessUnits}
-                    activeBuId={activeBuId}
-                    overviewsByBu={buOverviews}
-                    errorsByBu={buOverviewErrors}
-                    loading={buCardsLoading}
-                    onSelectBu={onSelectBu}
-                    onRetry={() => void loadAllBuOverviews()}
-                  />
-                  <WorkspaceMap
-                    key={`ws-map:${activeBuId}:${sessionEpoch}`}
-                    overview={overview}
-                    loading={loading}
-                    onStartNewPlan={() => {
-                      setActivePlan(null);
-                      onSelectView('new-plan');
+            isPlatformAdmin ? (
+              <section className="s2-card">
+                <div className="s2-section-header" style={{ marginBottom: 6 }}>
+                  <div>
+                    <h2 className="s2-section-title">系統平台治理帳號</h2>
+                    <div className="s2-muted">
+                      基於資料隔離規範，平台管理員不直接存取各事業部業務規劃內容；請從左側「進階管理 (Governance)」或點擊下方按鈕前往合規與稽核面板。
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => {
+                      setGovernanceOpen(true);
+                      onSelectView('audit');
                     }}
-                  />
-                  <OpsFeedbackPanel
-                    key={`ops-panel:${activeBuId}:${sessionEpoch}`}
-                    buId={activeBuId}
-                    reports={reports}
-                    loading={loading}
-                    canWrite={canWrite}
-                    onPlanStarted={(created) => {
-                      if (
-                        created.bu_id !== currentBuIdRef.current ||
-                        activeBuId !== currentBuIdRef.current ||
-                        sessionEpoch !== currentSessionEpochRef.current
-                      ) {
-                        return;
-                      }
-                      setActivePlan(created);
-                      onSelectView('new-plan');
-                      void loadStage2Data();
-                    }}
-                  />
-                </>
-              ) : null}
+                  >
+                    前往稽核與雜湊鏈
+                  </button>
+                </div>
+              </section>
+            ) : (
+              <>
+                <BuOverviewCards
+                  key={`bu-cards:${user.user_id}:${sessionEpoch}`}
+                  businessUnits={businessUnits}
+                  activeBuId={activeBuId}
+                  overviewsByBu={buOverviews}
+                  errorsByBu={buOverviewErrors}
+                  loading={buCardsLoading}
+                  onSelectBu={onSelectBu}
+                  onRetry={() => void loadAllBuOverviews()}
+                />
+                <WorkspaceMap
+                  key={`ws-map:${activeBuId}:${sessionEpoch}`}
+                  overview={overview}
+                  buName={activeBu?.name}
+                  loading={loading}
+                  onStartNewPlan={() => {
+                    setActivePlan(null);
+                    onSelectView('new-plan');
+                  }}
+                  onSelectNode={(nodeId) => setSelectedNodeId(nodeId)}
+                />
+                <OpsFeedbackPanel
+                  key={`ops-panel:${activeBuId}:${sessionEpoch}`}
+                  buId={activeBuId}
+                  buName={activeBu?.name}
+                  reports={reports}
+                  loading={loading}
+                  canWrite={canWrite}
+                  onPlanStarted={(created) => {
+                    if (
+                      created.bu_id !== currentBuIdRef.current ||
+                      activeBuId !== currentBuIdRef.current ||
+                      sessionEpoch !== currentSessionEpochRef.current
+                    ) {
+                      return;
+                    }
+                    setActivePlan(created);
+                    onSelectView('new-plan');
+                    void loadStage2Data();
+                  }}
+                />
+              </>
+            )
+          ) : null}
+
+          {activeView === 'stage1-board' ? (
+            <div className="form-stack">
+              <div className="s2-governance-banner">
+                <strong>進階治理 · Stage 1 Control Plane</strong>
+                <span className="s2-muted">
+                  供合規檢視與工程管理使用之低階決策節點／關聯邊維護介面
+                </span>
+              </div>
               {stage1BoardSlot}
-            </>
+            </div>
           ) : null}
 
           {activeView === 'new-plan' ? (
@@ -501,6 +668,7 @@ export function WorkspaceShell({
             <PlansListView
               key={`plans-list:${activeBuId}:${sessionEpoch}`}
               buId={activeBuId}
+              buName={activeBu?.name}
               plans={plans}
               planSummaries={overview?.plans_summary.items ?? []}
               loading={loading}
@@ -540,6 +708,18 @@ export function WorkspaceShell({
           {stage1TabSlot}
         </main>
       </div>
+
+      {!isPlatformAdmin ? (
+        <NodeDetailDrawer
+          key={`${user.user_id}:${activeBuId}:${sessionEpoch}:${selectedNodeId || 'none'}`}
+          buId={activeBuId}
+          nodeId={selectedNodeId}
+          user={user}
+          onClose={() => setSelectedNodeId(null)}
+          onNodeUpdated={handleWorkspaceChanged}
+          onGateDecided={handleWorkspaceChanged}
+        />
+      ) : null}
     </div>
   );
 }

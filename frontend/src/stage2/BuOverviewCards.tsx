@@ -28,12 +28,12 @@ export function BuOverviewCards({
     <section className="s2-card" data-testid="workspace-bu-cards">
       <div className="s2-section-header">
         <div>
-          <h2 className="s2-section-title">Authorized Business Units ({businessUnits.length})</h2>
+          <h2 className="s2-section-title">事業部空間總覽 ({businessUnits.length})</h2>
           <div className="s2-muted">
-            Select a business unit card to inspect its decision map, plans, and operations pulse
+            切換事業部卡片以檢視商業承諾、建置規格與最新營運週報脈動
           </div>
         </div>
-        {loading ? <span className="s2-muted">Refreshing BU summaries...</span> : null}
+        {loading ? <span className="s2-muted">正在同步各事業部狀態...</span> : null}
       </div>
 
       <div className="s2-bu-cards-grid">
@@ -44,6 +44,8 @@ export function BuOverviewCards({
           const seller = ov?.blocks.seller;
           const builder = ov?.blocks.builder;
           const ops = ov?.blocks.operations;
+          const pendingTotal =
+            (seller?.pending_gates ?? 0) + (builder?.pending_gates ?? 0);
 
           return (
             <div
@@ -62,53 +64,70 @@ export function BuOverviewCards({
               }}
             >
               <div className="s2-bu-card-header">
-                <div>
-                  <div className="s2-bu-card-title">{bu.name}</div>
-                  <div className="s2-muted mono">{bu.bu_id}</div>
+                <div className="s2-bu-card-heading">
+                  <span
+                    className={`s2-status-dot ${isActive ? 'active' : 'muted'}`}
+                    aria-hidden="true"
+                  />
+                  <div>
+                    <div className="s2-bu-card-title">{bu.name}</div>
+                    {ov?.plans_summary ? (
+                      <div className="s2-muted">
+                        進行中計畫 {ov.plans_summary.clarifying + ov.plans_summary.ready} 項
+                        {pendingTotal > 0 ? ` · ${pendingTotal} 項待審查` : ''}
+                      </div>
+                    ) : null}
+                  </div>
                 </div>
-                {isActive ? <span className="badge s2-badge-new">Active</span> : null}
+                {isActive ? <span className="badge s2-badge-new">目前工作區</span> : null}
               </div>
 
               {ov ? (
                 <div className="s2-bu-card-metrics">
                   <div className="s2-bu-card-row" data-testid={`bu-card-seller-${bu.bu_id}`}>
-                    <span className="s2-bu-card-label">Seller</span>
+                    <span className="s2-bu-card-label">Seller 商業承諾</span>
                     <span>
                       {seller
-                        ? `${seller.node_count} nodes · ${seller.active_count} active · ${seller.pending_gates} gates`
+                        ? `${seller.node_count} 項 · ${seller.active_count} 已生效 · ${seller.pending_gates} 待審`
                         : '—'}
                     </span>
                   </div>
                   <div className="s2-bu-card-row" data-testid={`bu-card-builder-${bu.bu_id}`}>
-                    <span className="s2-bu-card-label">Builder</span>
+                    <span className="s2-bu-card-label">Builder 建置規格</span>
                     <span>
                       {builder
-                        ? `${builder.node_count} nodes · ${builder.active_count} active · ${builder.pending_gates} gates`
+                        ? `${builder.node_count} 項 · ${builder.active_count} 已生效 · ${builder.pending_gates} 待審`
                         : '—'}
                     </span>
                   </div>
                   <div className="s2-bu-card-row" data-testid={`bu-card-operations-${bu.bu_id}`}>
-                    <span className="s2-bu-card-label">Operations</span>
+                    <span className="s2-bu-card-label">Operations 營運</span>
                     <span>
                       {ops
-                        ? `${ops.report_count} reports · ${ops.open_feedback_count} open · ${ops.planned_feedback_count} planned`
+                        ? `${ops.report_count} 份週報 · ${ops.open_feedback_count} 待處理 · ${ops.planned_feedback_count} 已規劃`
                         : '—'}
                     </span>
                   </div>
+                  {ops?.latest_report_title ? (
+                    <div className="s2-bu-card-pulse" title={ops.latest_report_title}>
+                      <span className="s2-status-dot warn" aria-hidden="true" />
+                      <span className="s2-truncate">{ops.latest_report_title}</span>
+                    </div>
+                  ) : null}
                 </div>
               ) : loading && !errMsg ? (
                 <div className="s2-bu-card-metrics">
                   <div className="s2-bu-card-row" data-testid={`bu-card-seller-${bu.bu_id}`}>
-                    <span className="s2-bu-card-label">Seller</span>
-                    <span>Loading...</span>
+                    <span className="s2-bu-card-label">Seller 商業承諾</span>
+                    <span>載入中...</span>
                   </div>
                   <div className="s2-bu-card-row" data-testid={`bu-card-builder-${bu.bu_id}`}>
-                    <span className="s2-bu-card-label">Builder</span>
-                    <span>Loading...</span>
+                    <span className="s2-bu-card-label">Builder 建置規格</span>
+                    <span>載入中...</span>
                   </div>
                   <div className="s2-bu-card-row" data-testid={`bu-card-operations-${bu.bu_id}`}>
-                    <span className="s2-bu-card-label">Operations</span>
-                    <span>Loading...</span>
+                    <span className="s2-bu-card-label">Operations 營運</span>
+                    <span>載入中...</span>
                   </div>
                 </div>
               ) : null}
@@ -120,10 +139,10 @@ export function BuOverviewCards({
                 >
                   <div className="s2-muted" style={{ color: 'var(--err)' }}>
                     {ov
-                      ? `Refresh failed: ${errMsg}`
+                      ? `重新整理失敗：${errMsg}`
                       : errMsg
-                        ? `Failed to load: ${errMsg}`
-                        : 'Failed to load'}
+                        ? `載入失敗：${errMsg}`
+                        : '載入失敗'}
                   </div>
                   {onRetry ? (
                     <div>
@@ -136,7 +155,7 @@ export function BuOverviewCards({
                           onRetry();
                         }}
                       >
-                        Retry
+                        重試
                       </button>
                     </div>
                   ) : null}

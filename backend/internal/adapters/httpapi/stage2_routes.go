@@ -13,6 +13,7 @@ import (
 	"github.com/slam0504/go-ddd-core/ports/database"
 
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/authz"
+	appdiscussion "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/discussion"
 	appgate "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/gate"
 	appops "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/ops"
 	appplan "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/plan"
@@ -25,29 +26,31 @@ import (
 
 // Stage2HandlerConfig bundles dependencies for Stage 2 AllWill workspace HTTP routes.
 type Stage2HandlerConfig struct {
-	TxManager  database.TxManager
-	PlanSvc    *appplan.Service
-	ApplySvc   *appplan.ApplyService
-	OpsSvc     *appops.Service
-	GateSvc    *appgate.Service
-	Snapshots  planstore.DecisionSnapshotReader
-	IdemStore  auditstore.IdempotencyStore
-	Authorizer auth.Authorizer
-	Resolver   PrincipalResolver
+	TxManager     database.TxManager
+	PlanSvc       *appplan.Service
+	ApplySvc      *appplan.ApplyService
+	OpsSvc        *appops.Service
+	GateSvc       *appgate.Service
+	DiscussionSvc *appdiscussion.Service
+	Snapshots     planstore.DecisionSnapshotReader
+	IdemStore     auditstore.IdempotencyStore
+	Authorizer    auth.Authorizer
+	Resolver      PrincipalResolver
 }
 
-// Stage2Handler serves Stage 2 Workspace Overview, Plan/Clarify, Impact Preview, Ops Feedback, and Inline Gate endpoints.
+// Stage2Handler serves Stage 2 Workspace Overview, Plan/Clarify, Impact Preview, Ops Feedback, Inline Gate, and Node Discussion endpoints.
 type Stage2Handler struct {
-	txMgr      database.TxManager
-	idemExec   txkit.IdempotentExecutor
-	planSvc    *appplan.Service
-	applySvc   *appplan.ApplyService
-	opsSvc     *appops.Service
-	gateSvc    *appgate.Service
-	snapshots  planstore.DecisionSnapshotReader
-	idem       auditstore.IdempotencyStore
-	authorizer auth.Authorizer
-	resolver   PrincipalResolver
+	txMgr         database.TxManager
+	idemExec      txkit.IdempotentExecutor
+	planSvc       *appplan.Service
+	applySvc      *appplan.ApplyService
+	opsSvc        *appops.Service
+	gateSvc       *appgate.Service
+	discussionSvc *appdiscussion.Service
+	snapshots     planstore.DecisionSnapshotReader
+	idem          auditstore.IdempotencyStore
+	authorizer    auth.Authorizer
+	resolver      PrincipalResolver
 }
 
 // NewStage2Handler constructs a Stage2Handler.
@@ -57,16 +60,17 @@ func NewStage2Handler(cfg Stage2HandlerConfig) *Stage2Handler {
 		resolver = ContextPrincipalResolver{}
 	}
 	return &Stage2Handler{
-		txMgr:      cfg.TxManager,
-		idemExec:   txkit.NewIdempotentExecutor(cfg.TxManager),
-		planSvc:    cfg.PlanSvc,
-		applySvc:   cfg.ApplySvc,
-		opsSvc:     cfg.OpsSvc,
-		gateSvc:    cfg.GateSvc,
-		snapshots:  cfg.Snapshots,
-		idem:       cfg.IdemStore,
-		authorizer: cfg.Authorizer,
-		resolver:   resolver,
+		txMgr:         cfg.TxManager,
+		idemExec:      txkit.NewIdempotentExecutor(cfg.TxManager),
+		planSvc:       cfg.PlanSvc,
+		applySvc:      cfg.ApplySvc,
+		opsSvc:        cfg.OpsSvc,
+		gateSvc:       cfg.GateSvc,
+		discussionSvc: cfg.DiscussionSvc,
+		snapshots:     cfg.Snapshots,
+		idem:          cfg.IdemStore,
+		authorizer:    cfg.Authorizer,
+		resolver:      resolver,
 	}
 }
 
@@ -82,6 +86,8 @@ func (h *Stage2Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/business-units/{bu_id}/ops/feedback", h.handleListOpsFeedback)
 	mux.HandleFunc("POST /api/v1/business-units/{bu_id}/ops/feedback/{feedback_id}/start-plan", h.handleStartPlanFromFeedback)
 	mux.HandleFunc("GET /api/v1/business-units/{bu_id}/gates/inline", h.handleListInlineGates)
+	mux.HandleFunc("GET /api/v1/business-units/{bu_id}/decision-nodes/{node_id}/comments", h.handleListNodeComments)
+	mux.HandleFunc("POST /api/v1/business-units/{bu_id}/decision-nodes/{node_id}/comments", h.handlePostNodeComment)
 }
 
 func (h *Stage2Handler) authorizeAction(ctx context.Context, p identity.Principal, action, resourceType, buID string, extra map[string]any) error {

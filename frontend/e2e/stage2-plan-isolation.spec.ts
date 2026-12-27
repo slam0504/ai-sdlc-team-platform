@@ -151,6 +151,34 @@ test('S2_B2_TwoPlansPendingGateCountAndReopenIsolation', async ({ page }) => {
     await expect(page.getByTestId(`inline-gate-card-${gid}`)).toHaveCount(0);
   }
 
+  // Start a conversation-first Plan C via New Plan prompt and verify neither Plan A nor Plan B gates leak into it
+  await page.getByTestId('s2-nav-new-plan').click();
+  await expect(page.getByTestId('s2-plan-prompt-input')).toBeVisible({ timeout: 10_000 });
+  await page
+    .getByTestId('s2-plan-prompt-input')
+    .fill('Plan C Conversational Isolation Check.\nVerify fresh plan has isolated inline gates and live sidebar state.');
+  await expect(page.getByTestId('s2-derived-title-preview')).toContainText(
+    'Plan C Conversational Isolation Check',
+  );
+  await page.getByTestId('s2-create-plan-btn').click();
+  await expect(page.getByTestId('s2-plan-layers')).toContainText('Business', { timeout: 10_000 });
+  await expect(page.getByTestId('s2-sidebar-active-plans')).toContainText(
+    'Plan C Conversational Isolation Check',
+    { timeout: 10_000 },
+  );
+  for (const gid of [...planA.gateIds, ...planB.gateIds]) {
+    await expect(page.getByTestId(`inline-gate-card-${gid}`)).toHaveCount(0);
+  }
+
+  // Return to Plans list and confirm Plan A & Plan B pending gate counts remain intact
+  await page.getByTestId('s2-nav-plans').click();
+  await expect(page.getByTestId(`plan-pending-gates-${planA.planId}`)).toContainText(
+    `Pending gates: ${planA.gateIds.length}`,
+  );
+  await expect(page.getByTestId(`plan-pending-gates-${planB.planId}`)).toContainText(
+    `Pending gates: ${planB.gateIds.length}`,
+  );
+
   expect(consoleErrors).toEqual([]);
   expect(pageErrors).toEqual([]);
 });

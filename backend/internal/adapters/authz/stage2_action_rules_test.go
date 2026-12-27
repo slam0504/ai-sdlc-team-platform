@@ -16,8 +16,8 @@ func TestStage2ActionRules_RoleMatrixAndSoD(t *testing.T) {
 	authorizer := authz.NewAuthorizer(testPolicyMatrix())
 
 	stage2Rules := authz.Stage2ActionRules()
-	if len(stage2Rules) != 4 {
-		t.Fatalf("expected 4 Stage 2 action rules, got %d", len(stage2Rules))
+	if len(stage2Rules) != 6 {
+		t.Fatalf("expected 6 Stage 2 action rules, got %d", len(stage2Rules))
 	}
 
 	allRoles := []identity.Role{
@@ -83,6 +83,30 @@ func TestStage2ActionRules_RoleMatrixAndSoD(t *testing.T) {
 				}
 			},
 		},
+		{
+			action:   "node:comment_read",
+			resource: auth.Resource{Type: "business_unit", ID: "bu-alpha"},
+			expect: func(role identity.Role) error {
+				switch role {
+				case identity.RoleSeller, identity.RoleBuilder, identity.RoleOperations, identity.RoleBUOwner, identity.RoleAuditor:
+					return nil
+				default:
+					return auth.ErrForbidden
+				}
+			},
+		},
+		{
+			action:   "node:comment_write",
+			resource: auth.Resource{Type: "business_unit", ID: "bu-alpha"},
+			expect: func(role identity.Role) error {
+				switch role {
+				case identity.RoleSeller, identity.RoleBuilder, identity.RoleOperations, identity.RoleBUOwner:
+					return nil
+				default:
+					return auth.ErrForbidden
+				}
+			},
+		},
 	}
 
 	for _, tc := range cases {
@@ -139,6 +163,24 @@ func TestStage2ActionRules_RoleMatrixAndSoD(t *testing.T) {
 			action: "ops:feedback_read",
 			roles:  []string{"seller"},
 			claims: map[string]any{"bu_ids": []string{"bu-beta"}},
+		},
+		{
+			name:   "platform_admin + seller denied node:comment_read",
+			action: "node:comment_read",
+			roles:  []string{"platform_admin", "seller"},
+			claims: map[string]any{"bu_ids": []string{"bu-alpha"}},
+		},
+		{
+			name:   "auditor + builder denied node:comment_write",
+			action: "node:comment_write",
+			roles:  []string{"auditor", "builder"},
+			claims: map[string]any{"bu_ids": []string{"bu-alpha"}},
+		},
+		{
+			name:   "agent with seller role denied node:comment_read",
+			action: "node:comment_read",
+			roles:  []string{"seller", "agent"},
+			claims: map[string]any{"bu_ids": []string{"bu-alpha"}, "is_agent": true},
 		},
 	}
 

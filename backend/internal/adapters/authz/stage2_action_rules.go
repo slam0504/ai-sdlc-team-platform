@@ -29,6 +29,19 @@ var stage2ActionRules = []ActionRule{
 		ForbidPlatformAdmin: true,
 		AllowedRoles:        businessWriteRoles,
 	},
+	{
+		Action:              "node:comment_read",
+		AllowAgent:          false,
+		ForbidPlatformAdmin: true,
+		AllowedRoles:        businessPlaintextRoles,
+	},
+	{
+		Action:              "node:comment_write",
+		AllowAgent:          false,
+		ForbiddenRoles:      []identity.Role{identity.RoleAuditor},
+		ForbidPlatformAdmin: true,
+		AllowedRoles:        businessWriteRoles,
+	},
 }
 
 func init() {

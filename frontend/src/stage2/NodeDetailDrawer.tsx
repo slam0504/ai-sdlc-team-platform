@@ -1,0 +1,613 @@
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useAbortableAction } from '../hooks/useAbortableAction';
+import type { DecisionNode, UserInfo } from '../types/api';
+import { stage2Api, type InlineGateItem, type NodeComment } from './api';
+import {
+  humanizeError,
+  humanizeGateId,
+  humanizeGateState,
+  humanizeLifecycleState,
+  humanizeNodeType,
+  humanizeRiskTier,
+  humanizeRole,
+  humanizeRoles,
+  humanizeSodNotice,
+} from './humanize';
+import './node-drawer.css';
+
+export interface NodeDetailDrawerProps {
+  buId: string;
+  nodeId: string | null;
+  user: UserInfo;
+  onClose: () => void;
+  onNodeUpdated?: (node: DecisionNode) => Promise<void> | void;
+  onGateDecided?: () => Promise<void> | void;
+}
+
+function splitLines(text: string): string[] {
+  return text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+}
+
+function lifecycleBadgeClass(state: string): string {
+  if (state === 'Active') return 'badge s2-badge-new';
+  if (state === 'Stale' || state === 'LikelyOverturned') return 'badge s2-badge-stale';
+  if (state === 'Dropped' || state === 'Superseded') return 'badge s2-badge-unchanged';
+  return 'badge';
+}
+
+function HumanErrorBanner({ error }: { error: unknown }) {
+  if (!error) return null;
+  const info = humanizeError(error);
+  return (
+    <div className="s2-drawer-alert-human" role="alert">
+      <strong>{info.title}</strong>
+      <div>{info.message}</div>
+      <div className="s2-muted" style={{ color: '#FECACA' }}>
+        {info.nextStep}
+      </div>
+    </div>
+  );
+}
+
+export function NodeDetailDrawer({
+  buId,
+  nodeId,
+  user,
+  onClose,
+  onNodeUpdated,
+  onGateDecided,
+}: NodeDetailDrawerProps) {
+  const [node, setNode] = useState<DecisionNode | null>(null);
+  const [comments, setComments] = useState<NodeComment[]>([]);
+  const [gates, setGates] = useState<InlineGateItem[]>([]);
+
+  const [isEditing, setIsEditing] = useState(false);
+  const [editTitle, setEditTitle] = useState('');
+  const [editSummary, setEditSummary] = useState('');
+  const [editRulesText, setEditRulesText] = useState('');
+  const [editCornerCasesText, setEditCornerCasesText] = useState('');
+  const [reviseStatus, setReviseStatus] = useState('');
+
+  const [commentBody, setCommentBody] = useState('');
+  const [gateNotes, setGateNotes] = useState<Record<string, string>>({});
+
+  const loadAction = useAbortableAction();
+  const reviseAction = useAbortableAction();
+  const commentAction = useAbortableAction();
+  const gateAction = useAbortableAction();
+
+  const isReadOnlyUser =
+    user.roles.includes('auditor') ||
+    user.roles.includes('platform_admin') ||
+    Boolean(user.is_agent);
+
+  const isTerminalNode =
+    node?.lifecycle_state === 'Superseded' || node?.lifecycle_state === 'Dropped';
+  const canEditNode = !isReadOnlyUser && !isTerminalNode;
+
+  const hydrateEditForm = useCallback((target: DecisionNode) => {
+    setEditTitle(target.title);
+    setEditSummary(target.summary);
+    setEditRulesText((target.rules || []).join('\n'));
+    setEditCornerCasesText((target.corner_cases || []).join('\n'));
+  }, []);
+
+  const loadDetails = useCallback(async () => {
+    if (!buId || !nodeId) return;
+    const res = await loadAction.run(async ({ signal }) => {
+      const [fetchedNode, commentsRes, gatesRes] = await Promise.all([
+        stage2Api.getDecisionNode(buId, nodeId, signal),
+        stage2Api.listNodeComments(buId, nodeId, signal),
+        stage2Api.listInlineGates(buId, undefined, 'pending', signal),
+      ]);
+      const matchingGates = (gatesRes.items || []).filter(
+        (g) => g.target_aggregate_id === nodeId,
+      );
+      return { fetchedNode, comments: commentsRes.items || [], gates: matchingGates };
+    });
+    if (res.ok) {
+      setNode(res.data.fetchedNode);
+      setComments(res.data.comments);
+      setGates(res.data.gates);
+      hydrateEditForm(res.data.fetchedNode);
+    }
+  }, [buId, nodeId, loadAction.run, hydrateEditForm]);
+
+  useEffect(() => {
+    if (!nodeId || !buId) {
+      setNode(null);
+      setComments([]);
+      setGates([]);
+      setIsEditing(false);
+      setReviseStatus('');
+      setCommentBody('');
+      return;
+    }
+    setIsEditing(false);
+    setReviseStatus('');
+    setCommentBody('');
+    void loadDetails();
+  }, [buId, nodeId, loadDetails]);
+
+  useEffect(() => {
+    if (!nodeId) return;
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [nodeId, onClose]);
+
+  if (!nodeId) {
+    return null;
+  }
+
+  async function handleSaveRevision(e: FormEvent) {
+    e.preventDefault();
+    if (!node || !buId || !canEditNode) return;
+    const trimmedTitle = editTitle.trim();
+    const trimmedSummary = editSummary.trim();
+    if (!trimmedTitle || !trimmedSummary) {
+      reviseAction.setError(new Error('決策標題與摘要不可為空。'));
+      return;
+    }
+    setReviseStatus('');
+    const res = await reviseAction.run(async ({ signal, isCurrent }) => {
+      const updated = await stage2Api.reviseDecisionNode(
+        buId,
+        node.node_id,
+        node.aggregate_version,
+        {
+          title: trimmedTitle,
+          summary: trimmedSummary,
+          rules: splitLines(editRulesText),
+          corner_cases: splitLines(editCornerCasesText),
+        },
+        signal,
+      );
+      if (!isCurrent()) throw new DOMException('Aborted', 'AbortError');
+      return updated;
+    });
+    if (res.ok) {
+      setNode(res.data);
+      hydrateEditForm(res.data);
+      setIsEditing(false);
+      setReviseStatus(`已儲存修訂內容（目前為第 ${res.data.aggregate_version} 版）。`);
+      await onNodeUpdated?.(res.data);
+      await loadDetails();
+    }
+  }
+
+  async function handleCreateComment(e: FormEvent) {
+    e.preventDefault();
+    if (!buId || !nodeId || isReadOnlyUser) return;
+    const trimmed = commentBody.trim();
+    if (!trimmed) return;
+    const res = await commentAction.run(async ({ signal, isCurrent }) => {
+      const created = await stage2Api.createNodeComment(buId, nodeId, trimmed, signal);
+      if (!isCurrent()) throw new DOMException('Aborted', 'AbortError');
+      const listRes = await stage2Api.listNodeComments(buId, nodeId, signal);
+      if (!isCurrent()) throw new DOMException('Aborted', 'AbortError');
+      return { created, items: listRes.items || [] };
+    });
+    if (res.ok) {
+      setComments(res.data.items.length > 0 ? res.data.items : [...comments, res.data.created]);
+      setCommentBody('');
+    }
+  }
+
+  async function handleDecideGate(gate: InlineGateItem, decision: 'approve' | 'reject') {
+    if (!buId || !gate.can_current_user_approve) return;
+    const note = (gateNotes[gate.gate_decision_id] || '').trim();
+    const res = await gateAction.run(async ({ signal, isCurrent }) => {
+      const updated = await stage2Api.decideInlineGate(buId, gate, decision, note, signal);
+      if (!isCurrent()) throw new DOMException('Aborted', 'AbortError');
+      return updated;
+    });
+    if (res.ok) {
+      setGateNotes((prev) => ({ ...prev, [gate.gate_decision_id]: '' }));
+      await onGateDecided?.();
+      await loadDetails();
+    }
+  }
+
+  return (
+    <div
+      className="s2-drawer-backdrop"
+      role="presentation"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          onClose();
+        }
+      }}
+    >
+      <aside
+        className="s2-drawer-panel"
+        data-testid="s2-node-drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-label={node ? node.title : '決策節點詳情'}
+      >
+        <header className="s2-drawer-header">
+          <div style={{ minWidth: 0 }}>
+            {node ? (
+              <div className="item-meta">
+                <span className="badge">{humanizeNodeType(node.node_type)}</span>
+                <span className={lifecycleBadgeClass(node.lifecycle_state)}>
+                  {humanizeLifecycleState(node.lifecycle_state)}
+                </span>
+                <span className="badge">{humanizeRiskTier(node.risk_tier)}</span>
+              </div>
+            ) : (
+              <div className="s2-muted">載入決策詳情中...</div>
+            )}
+            <h2 className="s2-drawer-title">{node ? node.title : '決策節點'}</h2>
+          </div>
+          <button
+            type="button"
+            className="btn btn-sm"
+            data-testid="s2-node-drawer-close"
+            onClick={onClose}
+          >
+            關閉
+          </button>
+        </header>
+
+        <div className="s2-drawer-body">
+          <HumanErrorBanner error={loadAction.error} />
+
+          {loadAction.loading && !node ? (
+            <div className="s2-drawer-section">
+              <div className="s2-muted">正在讀取最新決策內容與討論紀錄...</div>
+            </div>
+          ) : null}
+
+          {node ? (
+            <>
+              {/* Humanized Decision Details + Inline Revise */}
+              <section className="s2-drawer-section">
+                <div className="s2-drawer-section-head">
+                  <h3 className="s2-drawer-section-title">決策摘要與規範</h3>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    data-testid="s2-node-drawer-revise-btn"
+                    disabled={!canEditNode || reviseAction.loading}
+                    title={
+                      isReadOnlyUser
+                        ? '唯讀角色（如稽核員）無法修改決策內容'
+                        : isTerminalNode
+                          ? '已結案決策不可修改'
+                          : '修訂此決策內容'
+                    }
+                    onClick={() => {
+                      if (!isEditing) {
+                        hydrateEditForm(node);
+                      }
+                      setIsEditing((prev) => !prev);
+                      reviseAction.setError(null);
+                    }}
+                  >
+                    {isEditing ? '取消修訂' : '修訂內容'}
+                  </button>
+                </div>
+
+                {isReadOnlyUser ? (
+                  <div className="s2-muted">
+                    目前為唯讀檢視模式（{humanizeRoles(user.roles)}），不可修改決策內容或發表留言。
+                  </div>
+                ) : null}
+
+                {reviseStatus ? <div className="alert alert-ok">{reviseStatus}</div> : null}
+                <HumanErrorBanner error={reviseAction.error} />
+
+                {isEditing ? (
+                  <form className="form-stack" onSubmit={(e) => void handleSaveRevision(e)}>
+                    <div className="field">
+                      <label className="field-label" htmlFor="s2-drawer-edit-title">
+                        決策標題
+                      </label>
+                      <input
+                        id="s2-drawer-edit-title"
+                        className="input"
+                        value={editTitle}
+                        disabled={reviseAction.loading}
+                        onChange={(e) => setEditTitle(e.target.value)}
+                      />
+                    </div>
+                    <div className="field">
+                      <label className="field-label" htmlFor="s2-drawer-edit-summary">
+                        決策摘要說明
+                      </label>
+                      <textarea
+                        id="s2-drawer-edit-summary"
+                        className="textarea"
+                        rows={3}
+                        value={editSummary}
+                        disabled={reviseAction.loading}
+                        onChange={(e) => setEditSummary(e.target.value)}
+                      />
+                    </div>
+                    <div className="field">
+                      <label className="field-label" htmlFor="s2-drawer-edit-rules">
+                        業務規範與承諾條件（每行一項）
+                      </label>
+                      <textarea
+                        id="s2-drawer-edit-rules"
+                        className="textarea"
+                        rows={3}
+                        value={editRulesText}
+                        disabled={reviseAction.loading}
+                        onChange={(e) => setEditRulesText(e.target.value)}
+                      />
+                    </div>
+                    <div className="field">
+                      <label className="field-label" htmlFor="s2-drawer-edit-cases">
+                        邊界情境與注意事項（每行一項）
+                      </label>
+                      <textarea
+                        id="s2-drawer-edit-cases"
+                        className="textarea"
+                        rows={2}
+                        value={editCornerCasesText}
+                        disabled={reviseAction.loading}
+                        onChange={(e) => setEditCornerCasesText(e.target.value)}
+                      />
+                    </div>
+                    <div className="row-actions">
+                      <button
+                        type="submit"
+                        className="btn btn-primary btn-sm"
+                        data-testid="s2-node-drawer-save-btn"
+                        disabled={reviseAction.loading}
+                      >
+                        {reviseAction.loading ? '儲存中...' : '儲存修訂'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        disabled={reviseAction.loading}
+                        onClick={() => {
+                          hydrateEditForm(node);
+                          setIsEditing(false);
+                        }}
+                      >
+                        取消
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <>
+                    <div style={{ fontSize: '13.5px', lineHeight: 1.55 }}>{node.summary}</div>
+
+                    {node.stale_reason ? (
+                      <div className="s2-drawer-sod-handoff">
+                        <strong>需重新檢視原因</strong>
+                        <div>{node.stale_reason}</div>
+                      </div>
+                    ) : null}
+
+                    <div className="s2-drawer-kv-grid">
+                      <div className="s2-drawer-kv">
+                        <span className="s2-drawer-kv-label">負責角色</span>
+                        <span className="s2-drawer-kv-value">{humanizeRole(node.owner_role)}</span>
+                      </div>
+                      <div className="s2-drawer-kv">
+                        <span className="s2-drawer-kv-label">受影響付費客戶</span>
+                        <span className="s2-drawer-kv-value">
+                          {node.active_paying_customers} 位
+                        </span>
+                      </div>
+                      <div className="s2-drawer-kv">
+                        <span className="s2-drawer-kv-label">目前版本</span>
+                        <span className="s2-drawer-kv-value">第 {node.aggregate_version} 版</span>
+                      </div>
+                    </div>
+
+                    {node.rules && node.rules.length > 0 ? (
+                      <div>
+                        <div className="s2-drawer-kv-label" style={{ marginBottom: 4 }}>
+                          業務規範與承諾條件
+                        </div>
+                        <ul className="s2-drawer-list">
+                          {node.rules.map((rule, idx) => (
+                            <li key={`${idx}-${rule}`}>{rule}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
+
+                    {node.corner_cases && node.corner_cases.length > 0 ? (
+                      <div>
+                        <div className="s2-drawer-kv-label" style={{ marginBottom: 4 }}>
+                          邊界情境與注意事項
+                        </div>
+                        <ul className="s2-drawer-list">
+                          {node.corner_cases.map((item, idx) => (
+                            <li key={`${idx}-${item}`}>{item}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
+                  </>
+                )}
+
+                <details className="s2-drawer-advanced">
+                  <summary>進階／合規詳情</summary>
+                  <div className="s2-drawer-advanced-body">
+                    <div>
+                      節點代碼：<span className="mono">{node.node_id}</span>
+                    </div>
+                    <div>
+                      建立／負責帳號：<span className="mono">{node.owner_user_id}</span>
+                    </div>
+                    {node.visibility_group ? (
+                      <div>
+                        授權群組：<span className="mono">{node.visibility_group}</span>
+                      </div>
+                    ) : null}
+                    <div>
+                      最近更新：{new Date(node.updated_at).toLocaleString()}
+                    </div>
+                  </div>
+                </details>
+              </section>
+
+              {/* Associated Inline Gates & SoD Handoff */}
+              <section className="s2-drawer-section">
+                <div className="s2-drawer-section-head">
+                  <h3 className="s2-drawer-section-title">審查簽核狀態</h3>
+                  <span className="badge">{gates.length} 筆待處理</span>
+                </div>
+
+                <HumanErrorBanner error={gateAction.error} />
+
+                {gates.length === 0 ? (
+                  <div className="s2-muted">目前沒有待簽核的高風險審查項目。</div>
+                ) : (
+                  gates.map((gate) => {
+                    const sodNotice = humanizeSodNotice(
+                      gate.sod_blocked_reason,
+                      gate.missing_roles,
+                    );
+                    return (
+                      <div
+                        key={gate.gate_decision_id}
+                        className="s2-drawer-gate-card"
+                        data-testid={`s2-drawer-gate-${gate.gate_decision_id}`}
+                      >
+                        <div className="item-meta">
+                          <span className="badge">{humanizeGateId(gate.gate_id)}</span>
+                          <span className="badge s2-badge-stale">
+                            {humanizeGateState(gate.state)}
+                          </span>
+                          <span className="s2-muted">
+                            已核准 {gate.approvals.length}/{gate.min_approvers}
+                          </span>
+                        </div>
+
+                        {gate.missing_roles && gate.missing_roles.length > 0 ? (
+                          <div className="s2-muted">
+                            尚待審查角色：<strong>{humanizeRoles(gate.missing_roles)}</strong>
+                          </div>
+                        ) : null}
+
+                        {!gate.can_current_user_approve ? (
+                          <div
+                            className="s2-drawer-sod-handoff"
+                            data-testid={`s2-drawer-gate-sod-${gate.gate_decision_id}`}
+                          >
+                            <strong>{sodNotice.message}</strong>
+                            <div>{sodNotice.nextStep}</div>
+                          </div>
+                        ) : (
+                          <div className="row-actions">
+                            <input
+                              className="input"
+                              style={{ flex: '1 1 160px' }}
+                              placeholder="審查備註（選填）"
+                              value={gateNotes[gate.gate_decision_id] || ''}
+                              disabled={gateAction.loading}
+                              onChange={(e) =>
+                                setGateNotes((prev) => ({
+                                  ...prev,
+                                  [gate.gate_decision_id]: e.target.value,
+                                }))
+                              }
+                            />
+                            <button
+                              type="button"
+                              className="btn btn-ok btn-sm"
+                              data-testid={`s2-drawer-gate-approve-${gate.gate_decision_id}`}
+                              disabled={gateAction.loading}
+                              onClick={() => void handleDecideGate(gate, 'approve')}
+                            >
+                              核准
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-danger btn-sm"
+                              data-testid={`s2-drawer-gate-reject-${gate.gate_decision_id}`}
+                              disabled={gateAction.loading}
+                              onClick={() => void handleDecideGate(gate, 'reject')}
+                            >
+                              退回
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </section>
+
+              {/* Persistent Discussion Comments */}
+              <section className="s2-drawer-section">
+                <div className="s2-drawer-section-head">
+                  <h3 className="s2-drawer-section-title">團隊討論留言</h3>
+                  <span className="badge">{comments.length} 則</span>
+                </div>
+
+                <HumanErrorBanner error={commentAction.error} />
+
+                <div className="s2-drawer-comments" data-testid="s2-node-comment-list">
+                  {comments.length === 0 ? (
+                    <div className="s2-muted">
+                      尚無討論留言，歡迎團隊成員補充背景說明或審查意見。
+                    </div>
+                  ) : (
+                    comments.map((c) => (
+                      <article key={c.comment_id} className="s2-drawer-comment-item">
+                        <div className="s2-drawer-comment-meta">
+                          <span>
+                            <strong>{humanizeRole(c.author_role)}</strong>{' '}
+                            <span className="mono">({c.author_user_id})</span>
+                          </span>
+                          <span>{new Date(c.created_at).toLocaleString()}</span>
+                        </div>
+                        <div className="s2-drawer-comment-body">{c.body}</div>
+                      </article>
+                    ))
+                  )}
+                </div>
+
+                <form className="form-stack" onSubmit={(e) => void handleCreateComment(e)}>
+                  <textarea
+                    className="textarea"
+                    rows={2}
+                    data-testid="s2-node-comment-input"
+                    placeholder={
+                      isReadOnlyUser
+                        ? '唯讀角色無法發表留言'
+                        : '輸入對此決策的想法、疑問或補充說明...'
+                    }
+                    value={commentBody}
+                    disabled={isReadOnlyUser || commentAction.loading}
+                    onChange={(e) => setCommentBody(e.target.value)}
+                  />
+                  <div className="row-actions">
+                    <button
+                      type="submit"
+                      className="btn btn-primary btn-sm"
+                      data-testid="s2-node-comment-submit"
+                      disabled={isReadOnlyUser || commentAction.loading || !commentBody.trim()}
+                    >
+                      {commentAction.loading ? '送出中...' : '送出留言'}
+                    </button>
+                  </div>
+                </form>
+              </section>
+            </>
+          ) : null}
+        </div>
+      </aside>
+    </div>
+  );
+}

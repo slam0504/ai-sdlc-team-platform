@@ -1,5 +1,22 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { startTestEnvironment, type TestEnvironment } from './helpers/test-server';
+
+async function openGovernancePanel(page: Page, expectedUserId: string) {
+  await expect(page.getByTestId('s2-workspace-shell')).toBeVisible({ timeout: 10_000 });
+  const toggle = page.getByTestId('s2-nav-governance-toggle');
+  await expect(toggle).toBeVisible({ timeout: 10_000 });
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') {
+    await toggle.click();
+  }
+  await expect(page.getByTestId('current-user-info')).toContainText(expectedUserId, {
+    timeout: 10_000,
+  });
+}
+
+async function openStage1Board(page: Page, expectedUserId: string) {
+  await openGovernancePanel(page, expectedUserId);
+  await page.getByTestId('nav-board').click();
+}
 
 let env: TestEnvironment | null = null;
 let baseUrl = '';
@@ -78,7 +95,7 @@ test('P5_B5_CrossAccountDelayedResponseRaceDoesNotLeakBetaSecret', async ({ page
   await page.getByTestId('login-email-input').fill('uria.buowner@example.com');
   await page.getByTestId('login-submit-btn').click();
 
-  await expect(page.getByTestId('current-user-info')).toContainText('usr-uria-owner', { timeout: 10_000 });
+  await openStage1Board(page, 'usr-uria-owner');
   await expect(page.getByTestId('bu-selector')).toHaveValue('bu-alpha', { timeout: 10_000 });
   await expect(page.getByTestId('node-list')).toContainText('ALPHA-RACE-SEED-101', { timeout: 10_000 });
 
@@ -92,7 +109,7 @@ test('P5_B5_CrossAccountDelayedResponseRaceDoesNotLeakBetaSecret', async ({ page
   await page.getByTestId('login-email-input').fill('dev.builder@example.com');
   await page.getByTestId('login-submit-btn').click();
 
-  await expect(page.getByTestId('current-user-info')).toContainText('usr-alpha-builder', { timeout: 10_000 });
+  await openStage1Board(page, 'usr-alpha-builder');
   await expect(page.getByTestId('bu-selector')).toHaveValue('bu-alpha', { timeout: 10_000 });
   await expect(page.getByTestId('node-list')).toContainText('ALPHA-RACE-SEED-101', { timeout: 10_000 });
 
@@ -149,7 +166,7 @@ test('P5_B5_CrossBUDelayedResponseRaceDoesNotOverwriteSelectedAlpha', async ({ p
   await page.getByTestId('login-email-input').fill('uria.buowner@example.com');
   await page.getByTestId('login-submit-btn').click();
 
-  await expect(page.getByTestId('current-user-info')).toContainText('usr-uria-owner', { timeout: 10_000 });
+  await openStage1Board(page, 'usr-uria-owner');
   await expect(page.getByTestId('bu-selector')).toHaveValue('bu-alpha', { timeout: 10_000 });
   await expect(page.getByTestId('node-list')).toContainText('ALPHA-RACE-SEED-101', { timeout: 10_000 });
 
@@ -209,9 +226,7 @@ test('B6: expired session token recovers to interactive login without reload', a
   await page.getByTestId('login-email-input').fill('dev.builder@example.com');
   await page.getByTestId('login-submit-btn').click();
 
-  await expect(page.getByTestId('current-user-info')).toContainText('usr-alpha-builder', {
-    timeout: 10_000,
-  });
+  await openStage1Board(page, 'usr-alpha-builder');
   await expect(page.getByTestId('current-user-info')).toContainText('bu-alpha');
   await expect(page.getByTestId('node-list')).toContainText('ALPHA-RACE-SEED-101', {
     timeout: 10_000,
@@ -263,9 +278,7 @@ test('B7: switching BU during delayed handoff clears busy state and prevents sta
   await page.getByTestId('login-email-input').fill('uria.buowner@example.com');
   await page.getByTestId('login-submit-btn').click();
 
-  await expect(page.getByTestId('current-user-info')).toContainText('usr-uria-owner', {
-    timeout: 10_000,
-  });
+  await openStage1Board(page, 'usr-uria-owner');
   await expect(page.getByTestId('bu-selector')).toHaveValue('bu-alpha', { timeout: 10_000 });
   await expect(page.getByTestId('node-list')).toContainText('ALPHA-RACE-SEED-101', {
     timeout: 10_000,
@@ -359,9 +372,7 @@ test('B8: Agent profile load failure blocks save and token 500 preserves custom_
   await expect(page.getByTestId('login-email-input')).toBeVisible({ timeout: 8000 });
   await page.getByTestId('login-email-input').fill('dev.builder@example.com');
   await page.getByTestId('login-submit-btn').click();
-  await expect(page.getByTestId('current-user-info')).toContainText('usr-alpha-builder', {
-    timeout: 10_000,
-  });
+  await openGovernancePanel(page, 'usr-alpha-builder');
 
   // Scenario A: GET /api/v1/me/agent-profile returns 500
   await page.route('**/api/v1/me/agent-profile', async (route) => {
@@ -492,9 +503,7 @@ test('B9: delayed initial PAT list response does not overwrite newly issued PAT'
   await expect(page.getByTestId('login-email-input')).toBeVisible({ timeout: 8000 });
   await page.getByTestId('login-email-input').fill('dev.builder@example.com');
   await page.getByTestId('login-submit-btn').click();
-  await expect(page.getByTestId('current-user-info')).toContainText('usr-alpha-builder', {
-    timeout: 10_000,
-  });
+  await openGovernancePanel(page, 'usr-alpha-builder');
 
   // 2. Intercept first GET /api/v1/me/tokens (hold empty list response), let 2nd+ pass through
   let interceptedFirstGet = false;
@@ -598,9 +607,7 @@ test('R2: create node clears form immediately after POST and preserves draft dur
   await expect(page.getByTestId('login-email-input')).toBeVisible({ timeout: 8000 });
   await page.getByTestId('login-email-input').fill('dev.builder@example.com');
   await page.getByTestId('login-submit-btn').click();
-  await expect(page.getByTestId('current-user-info')).toContainText('usr-alpha-builder', {
-    timeout: 10_000,
-  });
+  await openStage1Board(page, 'usr-alpha-builder');
   await expect(page.getByTestId('node-list')).toContainText('ALPHA-RACE-SEED-101', {
     timeout: 10_000,
   });

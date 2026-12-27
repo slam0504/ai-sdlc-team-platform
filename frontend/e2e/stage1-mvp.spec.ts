@@ -70,11 +70,15 @@ test('S1MVP_S07_1_WebControlPlaneE2E', async ({ page }) => {
   await page.getByTestId('login-email-input').fill('dev.builder@example.com');
   await page.getByTestId('login-submit-btn').click();
 
+  await expect(page.getByTestId('s2-workspace-shell')).toBeVisible({ timeout: 10_000 });
+  await page.getByTestId('s2-nav-governance-toggle').click();
   await expect(page.getByTestId('current-user-info')).toBeVisible({ timeout: 10_000 });
   await expect(page.getByTestId('current-user-info')).toContainText('usr-alpha-builder');
   await expect(page.getByTestId('current-user-info')).toContainText('bu-alpha');
 
-  // 2. Create a new promise node on Decision Board
+  // 2. Open Stage 1 Decision Board via Governance dock and create a new promise node
+  await page.getByTestId('nav-board').click();
+  await expect(page.getByTestId('node-list')).toContainText('ALPHA-E2E-SEED-101', { timeout: 10_000 });
   await page.getByTestId('node-type-select').selectOption('promise');
   await page.getByTestId('node-title-input').fill('E2E Alpha SLA Commitment');
   await page.getByTestId('node-summary-input').fill('99.95% uptime promise');
