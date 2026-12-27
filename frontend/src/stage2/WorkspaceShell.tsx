@@ -739,7 +739,11 @@ export function WorkspaceShell({
           ) : null}
 
           {activeView === 'quick-chat' ? (
-            <QuickChatView key={`quick-chat:${activeBuId}:${sessionEpoch}`} buId={activeBuId} />
+            <QuickChatView
+              key={`quick-chat:${activeBuId}:${sessionEpoch}`}
+              buId={activeBuId}
+              user={user}
+            />
           ) : null}
 
           {stage1TabSlot}

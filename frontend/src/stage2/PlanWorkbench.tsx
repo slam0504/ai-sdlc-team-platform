@@ -69,6 +69,7 @@ export function PlanWorkbench({
 }: PlanWorkbenchProps) {
   const [plan, setPlan] = useState<PlanDetail | null>(initialPlan);
   const [prompt, setPrompt] = useState('');
+  const [domainPack, setDomainPack] = useState('software_saas');
   const [selectedByQ, setSelectedByQ] = useState<Record<string, string[]>>({});
   const [otherByQ, setOtherByQ] = useState<Record<string, string>>({});
   const [preview, setPreview] = useState<ImpactPreviewResponse | null>(null);
@@ -182,7 +183,11 @@ export function PlanWorkbench({
     if (!buId || !title || !goal) return;
     setStatusMessage('');
     const res = await writeAction.run(async ({ signal, isCurrent }) => {
-      const created = await stage2Api.createPlan(buId, { title, goal }, signal);
+      const created = await stage2Api.createPlan(
+        buId,
+        { title, goal, domain_pack: domainPack },
+        signal,
+      );
       if (!isCurrent()) throw new DOMException('Aborted', 'AbortError');
       return created;
     });
@@ -350,9 +355,11 @@ export function PlanWorkbench({
       <PlanCreateForm
         buId={buId}
         prompt={prompt}
+        domainPack={domainPack}
         loading={writeAction.loading}
         error={writeAction.error}
         onPromptChange={setPrompt}
+        onDomainPackChange={setDomainPack}
         onSubmit={handleCreatePlan}
       />
     );

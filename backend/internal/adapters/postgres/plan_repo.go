@@ -37,11 +37,11 @@ func (r *PlanRepository) Create(ctx context.Context, p *plan.Plan) error {
 		if _, err := exec.Exec(
 			ctx,
 			`INSERT INTO plans (
-				plan_id, bu_id, title, goal, status, layer,
+				plan_id, bu_id, title, goal, domain_pack, status, layer,
 				visibility_group, source_groups, version,
 				created_by, updated_by, source_feedback_id, created_at, updated_at
-			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
-			p.ID, p.BUID, p.Title, p.Goal, string(p.Status), string(p.Layer),
+			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+			p.ID, p.BUID, p.Title, p.Goal, string(p.DomainPack), string(p.Status), string(p.Layer),
 			p.VisibilityGroup, sourceGroups, p.Version,
 			p.CreatedBy, p.UpdatedBy, p.SourceFeedbackID, p.CreatedAt.UTC(), p.UpdatedAt.UTC(),
 		); err != nil {
@@ -59,7 +59,7 @@ func (r *PlanRepository) GetByID(ctx context.Context, buID, planID string) (*pla
 	err := r.withReadTx(ctx, func(exec pgxdb.PgxExecutor) error {
 		row := exec.QueryRow(
 			ctx,
-			`SELECT plan_id, bu_id, title, goal, status, layer,
+			`SELECT plan_id, bu_id, title, goal, domain_pack, status, layer,
 				visibility_group, source_groups, version,
 				created_by, updated_by, source_feedback_id, created_at, updated_at
 			FROM plans
@@ -90,7 +90,7 @@ func (r *PlanRepository) ListByBU(ctx context.Context, buID string) ([]*plan.Pla
 	err := r.withReadTx(ctx, func(exec pgxdb.PgxExecutor) error {
 		rows, err := exec.Query(
 			ctx,
-			`SELECT plan_id, bu_id, title, goal, status, layer,
+			`SELECT plan_id, bu_id, title, goal, domain_pack, status, layer,
 				visibility_group, source_groups, version,
 				created_by, updated_by, source_feedback_id, created_at, updated_at
 			FROM plans
@@ -167,11 +167,11 @@ func (r *PlanRepository) UpdateWithVersion(ctx context.Context, p *plan.Plan, ex
 		tag, err := exec.Exec(
 			ctx,
 			`UPDATE plans
-			SET title = $3, goal = $4, status = $5, layer = $6,
-				visibility_group = $7, source_groups = $8, version = $9,
-				updated_by = $10, source_feedback_id = $11, updated_at = $12
-			WHERE plan_id = $1 AND bu_id = $2 AND version = $13`,
-			p.ID, p.BUID, p.Title, p.Goal, string(p.Status), string(p.Layer),
+			SET title = $3, goal = $4, domain_pack = $5, status = $6, layer = $7,
+				visibility_group = $8, source_groups = $9, version = $10,
+				updated_by = $11, source_feedback_id = $12, updated_at = $13
+			WHERE plan_id = $1 AND bu_id = $2 AND version = $14`,
+			p.ID, p.BUID, p.Title, p.Goal, string(p.DomainPack), string(p.Status), string(p.Layer),
 			p.VisibilityGroup, sourceGroups, nextVersion,
 			p.UpdatedBy, p.SourceFeedbackID, p.UpdatedAt.UTC(), expectedVersion,
 		)
@@ -484,20 +484,22 @@ func syncPlanChildren(ctx context.Context, exec pgxdb.PgxExecutor, p *plan.Plan)
 
 func scanPlanRow(row rowScanner) (plan.RehydratePlanParams, error) {
 	var (
-		out      plan.RehydratePlanParams
-		status   string
-		layer    string
-		srcGrps  []string
-		createdT time.Time
-		updatedT time.Time
+		out        plan.RehydratePlanParams
+		domainPack string
+		status     string
+		layer      string
+		srcGrps    []string
+		createdT   time.Time
+		updatedT   time.Time
 	)
 	if err := row.Scan(
-		&out.ID, &out.BUID, &out.Title, &out.Goal, &status, &layer,
+		&out.ID, &out.BUID, &out.Title, &out.Goal, &domainPack, &status, &layer,
 		&out.VisibilityGroup, &srcGrps, &out.Version,
 		&out.CreatedBy, &out.UpdatedBy, &out.SourceFeedbackID, &createdT, &updatedT,
 	); err != nil {
 		return plan.RehydratePlanParams{}, err
 	}
+	out.DomainPack = plan.DomainPack(domainPack)
 	out.Status = plan.Status(status)
 	out.Layer = plan.Layer(layer)
 	out.SourceGroups = nonNilSlice(srcGrps)

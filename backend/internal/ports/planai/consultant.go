@@ -13,6 +13,7 @@ type GenerateRequest struct {
 	BUID              string
 	Title             string
 	Goal              string
+	DomainPack        plan.DomainPack
 	Layer             plan.Layer
 	FinalizeOnly      bool
 	ExistingQuestions []plan.Question

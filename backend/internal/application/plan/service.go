@@ -30,6 +30,7 @@ type CreatePlanCommand struct {
 	BUID             string
 	Title            string
 	Goal             string
+	DomainPack       string
 	VisibilityGroup  string
 	SourceGroups     []string
 	SourceFeedbackID string
@@ -80,6 +81,10 @@ func (s *Service) CreatePlan(ctx context.Context, cmd CreatePlanCommand) (*domai
 	if err := validateWritePrincipal(cmd.Principal, cmd.BUID); err != nil {
 		return nil, err
 	}
+	domainPack, err := domain.ParseDomainPack(cmd.DomainPack)
+	if err != nil {
+		return nil, err
+	}
 	visGroup := cmd.VisibilityGroup
 	if visGroup == "" {
 		buVisGroup, err := s.snapshots.GetBusinessUnitVisibilityGroup(ctx, cmd.BUID)
@@ -103,7 +108,7 @@ func (s *Service) CreatePlan(ctx context.Context, cmd CreatePlanCommand) (*domai
 	var drafts []domain.NodeDraft
 	if len(questions) == 0 {
 		aiRes, err := s.generateForPlan(ctx, planai.GenerateRequest{
-			PlanID: planID, BUID: cmd.BUID, Title: cmd.Title, Goal: cmd.Goal,
+			PlanID: planID, BUID: cmd.BUID, Title: cmd.Title, Goal: cmd.Goal, DomainPack: domainPack,
 			Layer: domain.LayerBusiness, ApprovedContext: chunks, SourceFeedbackID: cmd.SourceFeedbackID,
 		})
 		if err != nil {
@@ -120,7 +125,7 @@ func (s *Service) CreatePlan(ctx context.Context, cmd CreatePlanCommand) (*domai
 
 	now := s.now()
 	p, err := domain.NewPlan(domain.NewPlanParams{
-		ID: planID, BUID: cmd.BUID, Title: cmd.Title, Goal: cmd.Goal,
+		ID: planID, BUID: cmd.BUID, Title: cmd.Title, Goal: cmd.Goal, DomainPack: domainPack,
 		VisibilityGroup: visGroup, CallerGroups: cmd.Principal.Groups, SourceGroups: sourceGroups,
 		CreatedBy: cmd.Principal.UserID, SourceFeedbackID: cmd.SourceFeedbackID, Questions: questions, Now: now,
 	})
@@ -260,7 +265,7 @@ func (s *Service) advanceAndGenerate(ctx context.Context, principal identity.Pri
 
 	finalizeOnly := p.Status == domain.StatusReady
 	aiRes, err := s.generateForPlan(ctx, planai.GenerateRequest{
-		PlanID: p.ID, BUID: p.BUID, Title: p.Title, Goal: p.Goal, Layer: p.Layer, FinalizeOnly: finalizeOnly,
+		PlanID: p.ID, BUID: p.BUID, Title: p.Title, Goal: p.Goal, DomainPack: p.DomainPack, Layer: p.Layer, FinalizeOnly: finalizeOnly,
 		ExistingQuestions: p.Questions, ExistingAnswers: p.Answers, ExistingDrafts: p.NodeDrafts,
 		ApprovedContext: chunks, SourceFeedbackID: p.SourceFeedbackID,
 	})

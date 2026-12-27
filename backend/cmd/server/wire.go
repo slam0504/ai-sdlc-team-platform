@@ -34,6 +34,7 @@ import (
 	appdecision "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/decision"
 	appdiscussion "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/discussion"
 	appgate "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/gate"
+	appmeeting "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/meeting"
 	appops "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/ops"
 	appplan "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/plan"
 	portsoidc "github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/oidc"
@@ -160,6 +161,8 @@ func BuildServerHandler(ctx context.Context, pool *pgxpool.Pool, cfg ServerConfi
 	opsSvc := appops.NewService(opsRepo, appops.NewPlanServiceCreator(planSvc))
 	discussionRepo := postgres.NewDiscussionRepository(pool)
 	discussionSvc := appdiscussion.NewService(discussionRepo, decRepo, platform.NewULIDGenerator())
+	meetingRepo := postgres.NewMeetingRepository(pool)
+	meetingSvc := appmeeting.NewService(meetingRepo, collabSvc, decRepo, platform.NewULIDGenerator())
 	stage2Handler := httpapi.NewStage2Handler(httpapi.Stage2HandlerConfig{
 		TxManager:     txMgr,
 		PlanSvc:       planSvc,
@@ -167,6 +170,7 @@ func BuildServerHandler(ctx context.Context, pool *pgxpool.Pool, cfg ServerConfi
 		OpsSvc:        opsSvc,
 		GateSvc:       gateSvc,
 		DiscussionSvc: discussionSvc,
+		MeetingSvc:    meetingSvc,
 		Snapshots:     planRepo,
 		IdemStore:     idem,
 		Authorizer:    authorizer,
