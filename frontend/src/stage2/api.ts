@@ -315,6 +315,41 @@ export interface NodePresenceItem {
   updated_at: string;
 }
 
+export interface NodeRevision {
+  version: number;
+  event_type: string;
+  actor_user_id: string;
+  actor_role: string;
+  occurred_at: string;
+  title: string;
+  summary: string;
+  rules: string[];
+  corner_cases: string[];
+}
+
+export interface NodeAttachment {
+  attachment_id: string;
+  bu_id: string;
+  node_id: string;
+  visibility_group: string;
+  file_name: string;
+  doc_revision: string;
+  sha256_digest: string;
+  mime_type: string;
+  size_bytes: number;
+  uploaded_by: string;
+  uploader_role: string;
+  created_at: string;
+}
+
+export interface RegisterNodeAttachmentPayload {
+  file_name: string;
+  doc_revision: string;
+  sha256_digest: string;
+  mime_type: string;
+  size_bytes: number;
+}
+
 function formatIfMatchHeader(etagOrVersion: string | number): string {
   if (typeof etagOrVersion === 'number') {
     return `"${etagOrVersion}"`;
@@ -668,6 +703,44 @@ export const stage2Api = {
       buUrl(buId, `/decision-nodes/${encodeURIComponent(nodeId)}/presence`),
       {
         method: 'DELETE',
+        signal,
+      },
+    );
+  },
+
+  listNodeRevisions(
+    buId: string,
+    nodeId: string,
+    signal?: AbortSignal,
+  ): Promise<{ items: NodeRevision[] }> {
+    return requestStage2<{ items: NodeRevision[] }>(
+      buUrl(buId, `/decision-nodes/${encodeURIComponent(nodeId)}/revisions`),
+      { signal },
+    );
+  },
+
+  listNodeAttachments(
+    buId: string,
+    nodeId: string,
+    signal?: AbortSignal,
+  ): Promise<{ items: NodeAttachment[] }> {
+    return requestStage2<{ items: NodeAttachment[] }>(
+      buUrl(buId, `/decision-nodes/${encodeURIComponent(nodeId)}/attachments`),
+      { signal },
+    );
+  },
+
+  registerNodeAttachment(
+    buId: string,
+    nodeId: string,
+    payload: RegisterNodeAttachmentPayload,
+    signal?: AbortSignal,
+  ): Promise<NodeAttachment> {
+    return requestStage2<NodeAttachment>(
+      buUrl(buId, `/decision-nodes/${encodeURIComponent(nodeId)}/attachments`),
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
         signal,
       },
     );

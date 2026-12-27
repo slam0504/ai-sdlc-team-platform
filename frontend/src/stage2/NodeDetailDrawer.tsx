@@ -2,7 +2,14 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { ApiProblemError, isAbortError } from '../api/client';
 import { useAbortableAction } from '../hooks/useAbortableAction';
 import type { DecisionNode, UserInfo } from '../types/api';
-import { stage2Api, type InlineGateItem, type NodeComment, type NodePresenceItem } from './api';
+import {
+  stage2Api,
+  type InlineGateItem,
+  type NodeAttachment,
+  type NodeComment,
+  type NodePresenceItem,
+  type NodeRevision,
+} from './api';
 import {
   humanizeError,
   humanizeGateId,
@@ -30,6 +37,23 @@ function splitLines(text: string): string[] {
     .split('\n')
     .map((line) => line.trim())
     .filter((line) => line.length > 0);
+}
+
+async function computeSha256Digest(file: File): Promise<string> {
+  const buf = await file.arrayBuffer();
+  const hashBuf = await crypto.subtle.digest('SHA-256', buf);
+  const bytes = new Uint8Array(hashBuf);
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return `sha256:${hex}`;
+}
+
+function diffStringList(prevItems: string[], nextItems: string[]): { removed: string[]; added: string[] } {
+  const prevSet = new Set(prevItems);
+  const nextSet = new Set(nextItems);
+  return {
+    removed: prevItems.filter((item) => !nextSet.has(item)),
+    added: nextItems.filter((item) => !prevSet.has(item)),
+  };
 }
 
 function lifecycleBadgeClass(state: string): string {
@@ -88,6 +112,11 @@ export function NodeDetailDrawer({
   const [comments, setComments] = useState<NodeComment[]>([]);
   const [gates, setGates] = useState<InlineGateItem[]>([]);
   const [presenceList, setPresenceList] = useState<NodePresenceItem[]>([]);
+  const [revisions, setRevisions] = useState<NodeRevision[]>([]);
+  const [historyExpanded, setHistoryExpanded] = useState(false);
+  const [attachments, setAttachments] = useState<NodeAttachment[]>([]);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [docRevision, setDocRevision] = useState('');
 
   const [isEditing, setIsEditing] = useState(false);
   const [editTitle, setEditTitle] = useState('');
@@ -105,6 +134,9 @@ export function NodeDetailDrawer({
   const conflictLoadAction = useAbortableAction();
   const commentAction = useAbortableAction();
   const gateAction = useAbortableAction();
+  const historyAction = useAbortableAction();
+  const attachmentAction = useAbortableAction();
+  const attachmentFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const isEditingRef = useRef(isEditing);
   isEditingRef.current = isEditing;
@@ -182,11 +214,12 @@ export function NodeDetailDrawer({
     if (!buId || !nodeId) return;
     invalidateInFlightPoll();
     const res = await loadAction.run(async ({ signal }) => {
-      const [fetchedNode, commentsRes, gatesRes, presenceRes] = await Promise.all([
+      const [fetchedNode, commentsRes, gatesRes, presenceRes, attachmentsRes] = await Promise.all([
         stage2Api.getDecisionNode(buId, nodeId, signal),
         stage2Api.listNodeComments(buId, nodeId, signal),
         stage2Api.listInlineGates(buId, undefined, 'pending', signal),
         stage2Api.listNodePresence(buId, nodeId, signal).catch(() => ({ items: [] as NodePresenceItem[] })),
+        stage2Api.listNodeAttachments(buId, nodeId, signal).catch(() => ({ items: [] as NodeAttachment[] })),
       ]);
       const matchingGates = (gatesRes.items || []).filter(
         (g) => g.target_aggregate_id === nodeId,
@@ -196,11 +229,13 @@ export function NodeDetailDrawer({
         comments: commentsRes.items || [],
         gates: matchingGates,
         presence: presenceRes.items || [],
+        attachments: attachmentsRes.items || [],
       };
     });
     if (res.ok) {
       setComments(res.data.comments);
       setPresenceList(res.data.presence);
+      setAttachments(res.data.attachments);
       if (!isEditingRef.current) {
         setNode(res.data.fetchedNode);
         setGates(res.data.gates);
@@ -265,6 +300,11 @@ export function NodeDetailDrawer({
       setComments([]);
       setGates([]);
       setPresenceList([]);
+      setRevisions([]);
+      setHistoryExpanded(false);
+      setAttachments([]);
+      setSelectedFile(null);
+      setDocRevision('');
       exitEditing();
       setReviseStatus('');
       setConflictLatestNode(null);
@@ -272,6 +312,11 @@ export function NodeDetailDrawer({
       setCommentBody('');
       return;
     }
+    setRevisions([]);
+    setHistoryExpanded(false);
+    setAttachments([]);
+    setSelectedFile(null);
+    setDocRevision('');
     exitEditing();
     setReviseStatus('');
     setConflictLatestNode(null);
@@ -362,6 +407,67 @@ export function NodeDetailDrawer({
       setReviseStatus(`已儲存修訂內容（目前為第 ${res.data.aggregate_version} 版）。`);
       await onNodeUpdated?.(res.data);
       await loadDetails();
+      if (historyExpanded && buId && nodeId) {
+        const histRes = await historyAction.run(({ signal }) =>
+          stage2Api.listNodeRevisions(buId, nodeId, signal),
+        );
+        if (histRes.ok) {
+          setRevisions(histRes.data.items || []);
+        }
+      }
+    }
+  }
+
+  async function handleToggleHistory() {
+    if (!buId || !nodeId) return;
+    if (historyExpanded) {
+      setHistoryExpanded(false);
+      return;
+    }
+    setHistoryExpanded(true);
+    const res = await historyAction.run(({ signal }) =>
+      stage2Api.listNodeRevisions(buId, nodeId, signal),
+    );
+    if (res.ok) {
+      setRevisions(res.data.items || []);
+    }
+  }
+
+  async function handleRegisterAttachment(e: FormEvent) {
+    e.preventDefault();
+    if (!buId || !nodeId || isReadOnlyUser || !selectedFile) return;
+    const trimmedRev = docRevision.trim();
+    if (!trimmedRev) {
+      attachmentAction.setError(new Error('請填寫圖說版次（例如 Rev.B）。'));
+      return;
+    }
+    invalidateInFlightPoll();
+    const res = await attachmentAction.run(async ({ signal, isCurrent }) => {
+      const digest = await computeSha256Digest(selectedFile);
+      const created = await stage2Api.registerNodeAttachment(
+        buId,
+        nodeId,
+        {
+          file_name: selectedFile.name,
+          doc_revision: trimmedRev,
+          sha256_digest: digest,
+          mime_type: selectedFile.type || 'application/octet-stream',
+          size_bytes: selectedFile.size,
+        },
+        signal,
+      );
+      if (!isCurrent()) throw new DOMException('Aborted', 'AbortError');
+      const listRes = await stage2Api.listNodeAttachments(buId, nodeId, signal);
+      if (!isCurrent()) throw new DOMException('Aborted', 'AbortError');
+      return { created, items: listRes.items || [] };
+    });
+    if (res.ok) {
+      setAttachments(res.data.items.length > 0 ? res.data.items : [res.data.created, ...attachments]);
+      setSelectedFile(null);
+      setDocRevision('');
+      if (attachmentFileInputRef.current) {
+        attachmentFileInputRef.current.value = '';
+      }
     }
   }
 
@@ -734,9 +840,123 @@ export function NodeDetailDrawer({
                       </div>
                       <div className="s2-drawer-kv">
                         <span className="s2-drawer-kv-label">目前版本</span>
-                        <span className="s2-drawer-kv-value">第 {node.aggregate_version} 版</span>
+                        <span className="s2-drawer-kv-value">
+                          第 {node.aggregate_version} 版
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            style={{ marginLeft: 8 }}
+                            data-testid="s2-drawer-history-toggle"
+                            onClick={() => void handleToggleHistory()}
+                          >
+                            {historyExpanded ? '收合版本歷程' : '版本歷程與 Diff'}
+                          </button>
+                        </span>
                       </div>
                     </div>
+
+                    {historyExpanded ? (
+                      <div className="s2-drawer-history-panel" data-testid="s2-drawer-history-panel">
+                        <div className="s2-drawer-section-head">
+                          <strong style={{ fontSize: 12.5 }}>版本修訂歷程與欄位級差異</strong>
+                          <span className="badge">{revisions.length} 筆</span>
+                        </div>
+                        <HumanErrorBanner error={historyAction.error} />
+                        {historyAction.loading && revisions.length === 0 ? (
+                          <div className="s2-muted">載入版本歷程中...</div>
+                        ) : revisions.length === 0 ? (
+                          <div className="s2-muted">尚無版本修訂紀錄。</div>
+                        ) : (
+                          revisions.map((rev, idx) => {
+                            const prevRev = idx > 0 ? revisions[idx - 1] : null;
+                            const rulesDiff = prevRev
+                              ? diffStringList(prevRev.rules || [], rev.rules || [])
+                              : { removed: [], added: [] };
+                            const cornerDiff = prevRev
+                              ? diffStringList(prevRev.corner_cases || [], rev.corner_cases || [])
+                              : { removed: [], added: [] };
+                            const hasTitleDiff = prevRev !== null && prevRev.title !== rev.title;
+                            const hasSummaryDiff = prevRev !== null && prevRev.summary !== rev.summary;
+                            const hasRulesDiff =
+                              rulesDiff.removed.length > 0 || rulesDiff.added.length > 0;
+                            const hasCornerDiff =
+                              cornerDiff.removed.length > 0 || cornerDiff.added.length > 0;
+
+                            return (
+                              <article key={`${rev.version}-${rev.event_type}`} className="s2-revision-card">
+                                <div className="s2-drawer-comment-meta">
+                                  <span>
+                                    <strong>v{rev.version}</strong> · {rev.event_type} ·{' '}
+                                    {humanizeRole(rev.actor_role)}{' '}
+                                    <span className="mono">({rev.actor_user_id})</span>
+                                  </span>
+                                  <span>{new Date(rev.occurred_at).toLocaleString()}</span>
+                                </div>
+                                <div>
+                                  <strong>{rev.title}</strong>
+                                </div>
+                                <div className="s2-muted">{rev.summary}</div>
+
+                                {rev.version >= 2 && prevRev ? (
+                                  <div
+                                    className="s2-revision-diff"
+                                    data-testid={`s2-revision-diff-${rev.version}`}
+                                  >
+                                    {hasTitleDiff ? (
+                                      <div className="s2-diff-row">
+                                        <span className="s2-drawer-kv-label">標題變更</span>
+                                        <del className="s2-diff-old">{prevRev.title}</del>
+                                        <ins className="s2-diff-new">{rev.title}</ins>
+                                      </div>
+                                    ) : null}
+                                    {hasSummaryDiff ? (
+                                      <div className="s2-diff-row">
+                                        <span className="s2-drawer-kv-label">摘要變更</span>
+                                        <del className="s2-diff-old">{prevRev.summary}</del>
+                                        <ins className="s2-diff-new">{rev.summary}</ins>
+                                      </div>
+                                    ) : null}
+                                    {hasRulesDiff ? (
+                                      <div className="s2-diff-row">
+                                        <span className="s2-drawer-kv-label">業務規範變更</span>
+                                        {rulesDiff.removed.map((item, rIdx) => (
+                                          <del key={`r-old-${rIdx}`} className="s2-diff-old">
+                                            {item}
+                                          </del>
+                                        ))}
+                                        {rulesDiff.added.map((item, aIdx) => (
+                                          <ins key={`r-new-${aIdx}`} className="s2-diff-new">
+                                            {item}
+                                          </ins>
+                                        ))}
+                                      </div>
+                                    ) : null}
+                                    {hasCornerDiff ? (
+                                      <div className="s2-diff-row">
+                                        <span className="s2-drawer-kv-label">邊界情境變更</span>
+                                        {cornerDiff.removed.map((item, rIdx) => (
+                                          <del key={`c-old-${rIdx}`} className="s2-diff-old">
+                                            {item}
+                                          </del>
+                                        ))}
+                                        {cornerDiff.added.map((item, aIdx) => (
+                                          <ins key={`c-new-${aIdx}`} className="s2-diff-new">
+                                            {item}
+                                          </ins>
+                                        ))}
+                                      </div>
+                                    ) : null}
+                                    {!hasTitleDiff && !hasSummaryDiff && !hasRulesDiff && !hasCornerDiff ? (
+                                      <div className="s2-muted">此版本文字欄位與上一版相同。</div>
+                                    ) : null}
+                                  </div>
+                                ) : null}
+                              </article>
+                            );
+                          })
+                        )}
+                      </div>
+                    ) : null}
 
                     {node.rules && node.rules.length > 0 ? (
                       <div>
@@ -785,6 +1005,80 @@ export function NodeDetailDrawer({
                     </div>
                   </div>
                 </details>
+              </section>
+
+              {/* Engineering Drawings / BIM Attachments */}
+              <section className="s2-drawer-section" data-testid="s2-drawer-attachments-section">
+                <div className="s2-drawer-section-head">
+                  <h3 className="s2-drawer-section-title">工程圖說／BIM 附件（SHA-256）</h3>
+                  <span className="badge">{attachments.length} 份</span>
+                </div>
+
+                <HumanErrorBanner error={attachmentAction.error} />
+
+                <div className="s2-attachment-list">
+                  {attachments.length === 0 ? (
+                    <div className="s2-muted">尚無已登記之工程圖說或 BIM 附件。</div>
+                  ) : (
+                    attachments.map((att) => (
+                      <article key={att.attachment_id} className="s2-attachment-item">
+                        <div className="s2-drawer-comment-meta">
+                          <span>
+                            <strong>{att.file_name}</strong> ·{' '}
+                            <span className="badge">{att.doc_revision}</span>
+                          </span>
+                          <span>{new Date(att.created_at).toLocaleString()}</span>
+                        </div>
+                        <div className="mono" style={{ fontSize: 11.5, wordBreak: 'break-all' }}>
+                          {att.sha256_digest}
+                        </div>
+                        <div className="s2-muted" style={{ fontSize: 11.5 }}>
+                          登記者：{humanizeRole(att.uploader_role)}（{att.uploaded_by}）·{' '}
+                          {att.size_bytes} bytes
+                        </div>
+                      </article>
+                    ))
+                  )}
+                </div>
+
+                {!isReadOnlyUser ? (
+                  <form className="form-stack" onSubmit={(e) => void handleRegisterAttachment(e)}>
+                    <div className="field">
+                      <label className="field-label" htmlFor="s2-attachment-file-input">
+                        選擇圖說或模型檔案（於瀏覽器計算 SHA-256）
+                      </label>
+                      <input
+                        ref={attachmentFileInputRef}
+                        id="s2-attachment-file-input"
+                        data-testid="s2-attachment-file-input"
+                        type="file"
+                        className="input"
+                        accept=".pdf,.png,.jpg,.jpeg,.dxf,.dwg,.ifc,.rvt,.txt,.md"
+                        disabled={attachmentAction.loading}
+                        onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
+                      />
+                    </div>
+                    <div className="row-actions">
+                      <input
+                        className="input"
+                        style={{ flex: '1 1 160px' }}
+                        data-testid="s2-attachment-rev-input"
+                        placeholder="例如：Rev.B"
+                        value={docRevision}
+                        disabled={attachmentAction.loading}
+                        onChange={(e) => setDocRevision(e.target.value)}
+                      />
+                      <button
+                        type="submit"
+                        className="btn btn-primary btn-sm"
+                        data-testid="s2-attachment-submit-btn"
+                        disabled={attachmentAction.loading || !selectedFile || !docRevision.trim()}
+                      >
+                        {attachmentAction.loading ? '計算並登記中...' : '登記圖說雜湊'}
+                      </button>
+                    </div>
+                  </form>
+                ) : null}
               </section>
 
               {/* Associated Inline Gates & SoD Handoff */}

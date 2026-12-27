@@ -2,13 +2,17 @@ package agentbridge
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
+	ddd "github.com/slam0504/go-ddd-core/domain"
 	"github.com/slam0504/go-ddd-core/pkg/errorsx"
 
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/agent"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/decision"
+	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/discussion"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/identity"
 	portsagent "github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/agentbridge"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/auditstore"
@@ -151,7 +155,60 @@ func (s *Service) BuildHandoff(ctx context.Context, principal identity.Principal
 		})
 	}
 
-	return s.renderer.Render(prof, node, edgeSummaries, gateSummaries, s.mcpEndpoint, s.now())
+	pkg, err := s.renderer.Render(prof, node, edgeSummaries, gateSummaries, s.mcpEndpoint, s.now())
+	if err != nil {
+		return agent.HandoffPackage{}, err
+	}
+	if s.discussions != nil {
+		comments, err := s.discussions.ListByNode(ctx, buID, parsedNodeID, principal.Groups)
+		if err != nil {
+			return agent.HandoffPackage{}, err
+		}
+		if len(comments) > 0 {
+			updatedBrief, err := appendDiscussionNotesToWorkBrief(pkg.OutputFormat, pkg.WorkBrief, comments)
+			if err != nil {
+				return agent.HandoffPackage{}, err
+			}
+			if agent.ContainsPlaintextPAT(updatedBrief) {
+				return agent.HandoffPackage{}, ddd.NewRuleViolation("PLAINTEXT_TOKEN_FORBIDDEN", "handoff package must not embed plaintext pat_ tokens")
+			}
+			pkg.WorkBrief = updatedBrief
+		}
+	}
+	return pkg, nil
+}
+
+func appendDiscussionNotesToWorkBrief(format agent.OutputFormat, workBrief string, comments []discussion.Comment) (string, error) {
+	if format == agent.FormatJSON {
+		var obj map[string]any
+		if err := json.Unmarshal([]byte(workBrief), &obj); err != nil {
+			return "", fmt.Errorf("unmarshal json work_brief for discussion notes: %w", err)
+		}
+		notes := make([]map[string]any, 0, len(comments))
+		for _, c := range comments {
+			notes = append(notes, map[string]any{
+				"comment_id":     c.CommentID,
+				"author_role":    string(c.AuthorRole),
+				"author_user_id": c.AuthorUserID,
+				"body":           c.Body,
+				"created_at":     c.CreatedAt.UTC(),
+			})
+		}
+		obj["discussion_notes"] = notes
+		out, err := json.MarshalIndent(obj, "", "  ")
+		if err != nil {
+			return "", fmt.Errorf("marshal json work_brief with discussion notes: %w", err)
+		}
+		return string(out), nil
+	}
+
+	var b strings.Builder
+	b.WriteString(strings.TrimRight(workBrief, "\n"))
+	b.WriteString("\n\n## Discussion Notes\n")
+	for _, c := range comments {
+		fmt.Fprintf(&b, "- [%s] %s: %s\n", c.AuthorRole, c.AuthorUserID, strings.TrimSpace(c.Body))
+	}
+	return b.String(), nil
 }
 
 func (s *Service) buildEdgeSummaries(

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/slam0504/go-ddd-core/pkg/errorsx"
 
@@ -52,6 +53,52 @@ func (h *DecisionHandler) handleGetNode(w http.ResponseWriter, r *http.Request) 
 	}
 	w.Header().Set("ETag", fmt.Sprintf("\"%d\"", view.AggregateVersion))
 	writeJSON(w, http.StatusOK, toNodeResponse(view))
+}
+
+type nodeRevisionResponse struct {
+	Version     int64     `json:"version"`
+	EventType   string    `json:"event_type"`
+	ActorUserID string    `json:"actor_user_id"`
+	ActorRole   string    `json:"actor_role"`
+	OccurredAt  time.Time `json:"occurred_at"`
+	Title       string    `json:"title"`
+	Summary     string    `json:"summary"`
+	Rules       []string  `json:"rules"`
+	CornerCases []string  `json:"corner_cases"`
+}
+
+func (h *DecisionHandler) handleListNodeRevisions(w http.ResponseWriter, r *http.Request) {
+	buID := r.PathValue("bu_id")
+	principal, err := h.authenticateAndAuthorizeRead(r, buID)
+	if err != nil {
+		WriteProblem(w, r, err)
+		return
+	}
+	nodeID, err := decision.ParseNodeID(r.PathValue("node_id"))
+	if err != nil {
+		WriteProblem(w, r, errorsx.New(errorsx.CodeInvalidArgument, err.Error()))
+		return
+	}
+	revisions, err := h.svc.ListNodeRevisions(r.Context(), principal, buID, nodeID)
+	if err != nil {
+		WriteProblem(w, r, err)
+		return
+	}
+	items := make([]nodeRevisionResponse, 0, len(revisions))
+	for _, rev := range revisions {
+		items = append(items, nodeRevisionResponse{
+			Version:     rev.Version,
+			EventType:   rev.EventType,
+			ActorUserID: rev.ActorUserID,
+			ActorRole:   rev.ActorRole,
+			OccurredAt:  rev.OccurredAt.UTC(),
+			Title:       rev.Title,
+			Summary:     rev.Summary,
+			Rules:       nonNilStrings(rev.Rules),
+			CornerCases: nonNilStrings(rev.CornerCases),
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
 func (h *DecisionHandler) handleListImpactEdges(w http.ResponseWriter, r *http.Request) {

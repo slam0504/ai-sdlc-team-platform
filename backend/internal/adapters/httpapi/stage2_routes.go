@@ -13,6 +13,7 @@ import (
 	"github.com/slam0504/go-ddd-core/ports/database"
 
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/authz"
+	appattachment "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/attachment"
 	appdiscussion "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/discussion"
 	appgate "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/gate"
 	appmeeting "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/meeting"
@@ -33,6 +34,7 @@ type Stage2HandlerConfig struct {
 	OpsSvc        *appops.Service
 	GateSvc       *appgate.Service
 	DiscussionSvc *appdiscussion.Service
+	AttachmentSvc *appattachment.Service
 	MeetingSvc    *appmeeting.Service
 	Snapshots     planstore.DecisionSnapshotReader
 	IdemStore     auditstore.IdempotencyStore
@@ -49,6 +51,7 @@ type Stage2Handler struct {
 	opsSvc        *appops.Service
 	gateSvc       *appgate.Service
 	discussionSvc *appdiscussion.Service
+	attachmentSvc *appattachment.Service
 	meetingSvc    *appmeeting.Service
 	snapshots     planstore.DecisionSnapshotReader
 	idem          auditstore.IdempotencyStore
@@ -70,6 +73,7 @@ func NewStage2Handler(cfg Stage2HandlerConfig) *Stage2Handler {
 		opsSvc:        cfg.OpsSvc,
 		gateSvc:       cfg.GateSvc,
 		discussionSvc: cfg.DiscussionSvc,
+		attachmentSvc: cfg.AttachmentSvc,
 		meetingSvc:    cfg.MeetingSvc,
 		snapshots:     cfg.Snapshots,
 		idem:          cfg.IdemStore,
@@ -92,6 +96,8 @@ func (h *Stage2Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/business-units/{bu_id}/gates/inline", h.handleListInlineGates)
 	mux.HandleFunc("GET /api/v1/business-units/{bu_id}/decision-nodes/{node_id}/comments", h.handleListNodeComments)
 	mux.HandleFunc("POST /api/v1/business-units/{bu_id}/decision-nodes/{node_id}/comments", h.handlePostNodeComment)
+	mux.HandleFunc("GET /api/v1/business-units/{bu_id}/decision-nodes/{node_id}/attachments", h.handleListNodeAttachments)
+	mux.HandleFunc("POST /api/v1/business-units/{bu_id}/decision-nodes/{node_id}/attachments", h.handleRegisterNodeAttachment)
 	mux.HandleFunc("GET /api/v1/business-units/{bu_id}/meeting-chat", h.handleListMeetingChat)
 	mux.HandleFunc("POST /api/v1/business-units/{bu_id}/meeting-chat", h.handlePostMeetingChat)
 	mux.HandleFunc("GET /api/v1/business-units/{bu_id}/decision-nodes/{node_id}/presence", h.handleListNodePresence)
