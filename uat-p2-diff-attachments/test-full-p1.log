@@ -1,39 +1,39 @@
 === Backend: go vet & go test ===
-ok  	github.com/slam0504/ai-sdlc-team-platform/backend/cmd/server	1.126s
-ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/agentbridge	0.290s
-ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/authz	0.262s
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/cmd/server	1.241s
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/agentbridge	0.312s
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/authz	0.273s
 ?   	github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/directory	[no test files]
-ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/httpapi	24.597s
-ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/llm	0.597s
-ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/mcp	0.613s
-ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/oidc	0.338s
-ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/opsfeedback	1.921s
-ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/planai	0.498s
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/httpapi	23.048s
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/llm	0.611s
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/mcp	0.788s
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/oidc	0.425s
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/opsfeedback	2.359s
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/planai	0.443s
 ?   	github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/platform	[no test files]
-ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/policy	0.245s
-ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/postgres	4.263s
-ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/agentbridge	0.260s
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/policy	0.638s
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/postgres	4.313s
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/agentbridge	0.261s
 ?   	github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/attachment	[no test files]
 ?   	github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/authsvc	[no test files]
-ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/collab	0.326s
-ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/decision	0.312s
-ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/discussion	0.242s
-ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/gate	0.367s
-ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/meeting	0.359s
-ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/ops	0.294s
-ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/plan	0.296s
-ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/txkit	0.260s
-ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/agent	0.247s
-ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/attachment	0.338s
-ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/collab	0.293s
-ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/decision	0.299s
-ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/discussion	0.263s
-ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/gate	0.260s
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/collab	0.249s
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/decision	0.260s
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/discussion	0.236s
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/gate	0.260s
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/meeting	0.348s
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/ops	0.312s
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/plan	0.318s
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/txkit	0.250s
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/agent	0.237s
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/attachment	0.333s
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/collab	0.242s
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/decision	0.252s
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/discussion	0.240s
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/gate	0.509s
 ?   	github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/identity	[no test files]
 ?   	github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/meeting	[no test files]
-ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/opsfeedback	0.244s
-ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/plan	0.247s
-ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/e2e	32.917s
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/opsfeedback	0.239s
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/plan	0.461s
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/e2e	52.670s
 ?   	github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/agentbridge	[no test files]
 ?   	github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/attachmentstore	[no test files]
 ?   	github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/auditstore	[no test files]
@@ -46,9 +46,9 @@ ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/e2e	32.917s
 ?   	github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/opsfeedback	[no test files]
 ?   	github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/planai	[no test files]
 ?   	github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/planstore	[no test files]
-ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/testutil	0.355s
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/testutil	0.319s
 ok  	github.com/slam0504/ai-sdlc-team-platform/backend/internal/testutil/httpharness	0.962s
-ok  	github.com/slam0504/ai-sdlc-team-platform/backend/migrations	0.622s
+ok  	github.com/slam0504/ai-sdlc-team-platform/backend/migrations	0.624s
 
 === Frontend: typecheck, build & test:e2e ===
 
@@ -66,7 +66,7 @@ rendering chunks...
 computing gzip size...
 dist/index.html                   0.46 kB │ gzip:   0.33 kB
 dist/assets/index-Ca7Yk_d5.css   24.61 kB │ gzip:   4.87 kB
-dist/assets/index-C-04hi91.js   398.62 kB │ gzip: 118.22 kB
+dist/assets/index-BXL73Vqj.js   399.44 kB │ gzip: 118.40 kB
 ✓ built in 490ms
 
 > ai-sdlc-team-platform-web@0.1.0 test:e2e
@@ -83,45 +83,46 @@ rendering chunks...
 computing gzip size...
 dist/index.html                   0.46 kB │ gzip:   0.33 kB
 dist/assets/index-Ca7Yk_d5.css   24.61 kB │ gzip:   4.87 kB
-dist/assets/index-C-04hi91.js   398.62 kB │ gzip: 118.22 kB
+dist/assets/index-BXL73Vqj.js   399.44 kB │ gzip: 118.40 kB
 ✓ built in 495ms
 
-Running 35 tests using 1 worker
+Running 36 tests using 1 worker
 
-  ✓   1 e2e/gate-bindings-sync.spec.ts:51:1 › GateInboxView_StructuredFieldsAndAdvancedJsonSyncWithoutOverwritingOverride (488ms)
-  ✓   2 e2e/gate-bindings-sync.spec.ts:134:1 › GateInboxView_InvalidJsonLocksStructuredFieldsAndBlocksSubmissionWithoutReverting (463ms)
-  ✓   3 e2e/gate1-attachment-switch-race.spec.ts:121:1 › clears previous node attachment options and auto-bound spec_manifest while target node request is delayed (394ms)
-  ✓   4 e2e/gate1-attachment-switch-race.spec.ts:204:1 › ignores stale response from previous node after switching to a new node (585ms)
-  ✓   5 e2e/gate1-attachment-switch-race.spec.ts:272:1 › does not restore previous node auto-bound spec_manifest when resetting invalid JSON after switching nodes (508ms)
-  ✓   6 e2e/node-drawer-poll-race.spec.ts:56:1 › NodeDetailDrawer in-flight poll v2 response must not advance v1 draft past 409 conflict (3.7s)
-  ✓   7 e2e/race-isolation.spec.ts:57:1 › P5_B5_CrossAccountDelayedResponseRaceDoesNotLeakBetaSecret (848ms)
-  ✓   8 e2e/race-isolation.spec.ts:128:1 › P5_B5_CrossBUDelayedResponseRaceDoesNotOverwriteSelectedAlpha (669ms)
-  ✓   9 e2e/race-isolation.spec.ts:193:1 › B6: expired session token recovers to interactive login without reload (340ms)
-  ✓  10 e2e/race-isolation.spec.ts:238:1 › B7: switching BU during delayed handoff clears busy state and prevents stale handoff leak (937ms)
-  ✓  11 e2e/race-isolation.spec.ts:331:1 › B8: Agent profile load failure blocks save and token 500 preserves custom_config (689ms)
-  ✓  12 e2e/race-isolation.spec.ts:487:1 › B9: delayed initial PAT list response does not overwrite newly issued PAT (747ms)
-  ✓  13 e2e/race-isolation.spec.ts:591:1 › R2: create node clears form immediately after POST and preserves draft during delayed refresh (398ms)
-  ✓  14 e2e/stage1-mvp.spec.ts:40:1 › S1MVP_S07_1_WebControlPlaneE2E (1.1s)
-  ✓  15 e2e/stage2-plan-isolation.spec.ts:93:1 › S2_B2_TwoPlansPendingGateCountAndReopenIsolation (909ms)
-  ✓  16 e2e/stage2-workspace.spec.ts:150:1 › S2_S05_1_AllWillWorkspaceInterviewMindmapAndInlineGate (3.2s)
-  ✓  17 e2e/stage2-workspace.spec.ts:610:1 › S2_S05_2_FrontendRaceIsolationOnBUSwitchAndLogout (666ms)
-  ✓  18 e2e/uat-p0-fixes.spec.ts:141:1 › UATP0_S01_1_CrossTabAutoSyncWithoutReload (796ms)
-  ✓  19 e2e/uat-p0-fixes.spec.ts:227:1 › UATP0_S01_2_NodeDrawerLiveCommentPollingPreservesDraft (3.9s)
-  ✓  20 e2e/uat-p0-fixes.spec.ts:291:1 › UATP0_S02_1_ConflictLoadLatestDiffAndRetrySuccess (878ms)
-  ✓  21 e2e/uat-p0-fixes.spec.ts:387:1 › UATP0_S02_2_ConflictAdoptLatestOverwritesDraftAndClosesPanel (813ms)
-  ✓  22 e2e/uat-p0-fixes.spec.ts:465:1 › UATP0_S03_1_AuditorReadOnlyStage1BoardAndGateInbox (413ms)
-  ✓  23 e2e/uat-p0-fixes.spec.ts:512:1 › UATP0_S03_2_Stage1GateInboxSoDAndRoleAuthzGuardrails (887ms)
-  ✓  24 e2e/uat-p1-construction-pack.spec.ts:80:1 › UATP1_S01_1_ConstructionDomainPackPlanAndThreeTierQuestions (695ms)
-  ✓  25 e2e/uat-p1-construction-pack.spec.ts:169:1 › UATP1_S01_2_DefaultSoftwareSaasDomainPackBackwardCompatibility (797ms)
-  ✓  26 e2e/uat-p1-construction-pack.spec.ts:230:1 › UATP1_S02_1_GateStructuredFormAndExecutiveDecisionCard (513ms)
-  ✓  27 e2e/uat-p1-construction-pack.spec.ts:298:1 › UATP1_S02_2_GateMarginRedlineWarningAndJsonToggleCompatibility (484ms)
-  ✓  28 e2e/uat-p1-construction-pack.spec.ts:361:1 › UATP1_S03_1_SharedMeetingQuickChatAndCrossBuIsolation (3.8s)
-  ✓  29 e2e/uat-p1-construction-pack.spec.ts:460:1 › UATP1_S03_2_NodeDrawerLivePresenceAndAuthzBoundaries (6.7s)
-  ✓  30 e2e/uat-p2-diff-attachments.spec.ts:171:1 › UATP2_S01_1_NodeRevisionHistoryAndFieldLevelDiff (554ms)
-  ✓  31 e2e/uat-p2-diff-attachments.spec.ts:232:1 › UATP2_S01_2_RevisionHistoryBuAndGroupAclIsolation (86ms)
-  ✓  32 e2e/uat-p2-diff-attachments.spec.ts:291:1 › UATP2_S02_1_HandoffPackageIncludesAuthorizedDiscussionNotes (590ms)
-  ✓  33 e2e/uat-p2-diff-attachments.spec.ts:343:1 › UATP2_S02_2_HandoffNoCommentsCompatAndGroupAclIsolation (820ms)
-  ✓  34 e2e/uat-p2-diff-attachments.spec.ts:417:1 › UATP2_S03_1_AttachmentSha256UploadAndGate1AutoBind (794ms)
-  ✓  35 e2e/uat-p2-diff-attachments.spec.ts:505:1 › UATP2_S03_2_AttachmentValidationAndReadonlyBoundary (384ms)
+  ✓   1 e2e/gate-bindings-sync.spec.ts:51:1 › GateInboxView_StructuredFieldsAndAdvancedJsonSyncWithoutOverwritingOverride (505ms)
+  ✓   2 e2e/gate-bindings-sync.spec.ts:134:1 › GateInboxView_InvalidJsonLocksStructuredFieldsAndBlocksSubmissionWithoutReverting (462ms)
+  ✓   3 e2e/gate1-attachment-switch-race.spec.ts:121:1 › clears previous node attachment options and auto-bound spec_manifest while target node request is delayed (426ms)
+  ✓   4 e2e/gate1-attachment-switch-race.spec.ts:204:1 › ignores stale response from previous node after switching to a new node (563ms)
+  ✓   5 e2e/gate1-attachment-switch-race.spec.ts:272:1 › does not restore previous node auto-bound spec_manifest when resetting invalid JSON after switching nodes (519ms)
+  ✓   6 e2e/gate1-attachment-switch-race.spec.ts:371:1 › strips stale previous node auto-bound spec_manifest when repairing invalid JSON syntax after switching nodes (481ms)
+  ✓   7 e2e/node-drawer-poll-race.spec.ts:56:1 › NodeDetailDrawer in-flight poll v2 response must not advance v1 draft past 409 conflict (3.7s)
+  ✓   8 e2e/race-isolation.spec.ts:57:1 › P5_B5_CrossAccountDelayedResponseRaceDoesNotLeakBetaSecret (853ms)
+  ✓   9 e2e/race-isolation.spec.ts:128:1 › P5_B5_CrossBUDelayedResponseRaceDoesNotOverwriteSelectedAlpha (671ms)
+  ✓  10 e2e/race-isolation.spec.ts:193:1 › B6: expired session token recovers to interactive login without reload (332ms)
+  ✓  11 e2e/race-isolation.spec.ts:238:1 › B7: switching BU during delayed handoff clears busy state and prevents stale handoff leak (933ms)
+  ✓  12 e2e/race-isolation.spec.ts:331:1 › B8: Agent profile load failure blocks save and token 500 preserves custom_config (693ms)
+  ✓  13 e2e/race-isolation.spec.ts:487:1 › B9: delayed initial PAT list response does not overwrite newly issued PAT (746ms)
+  ✓  14 e2e/race-isolation.spec.ts:591:1 › R2: create node clears form immediately after POST and preserves draft during delayed refresh (409ms)
+  ✓  15 e2e/stage1-mvp.spec.ts:40:1 › S1MVP_S07_1_WebControlPlaneE2E (1.1s)
+  ✓  16 e2e/stage2-plan-isolation.spec.ts:93:1 › S2_B2_TwoPlansPendingGateCountAndReopenIsolation (825ms)
+  ✓  17 e2e/stage2-workspace.spec.ts:150:1 › S2_S05_1_AllWillWorkspaceInterviewMindmapAndInlineGate (3.2s)
+  ✓  18 e2e/stage2-workspace.spec.ts:610:1 › S2_S05_2_FrontendRaceIsolationOnBUSwitchAndLogout (699ms)
+  ✓  19 e2e/uat-p0-fixes.spec.ts:141:1 › UATP0_S01_1_CrossTabAutoSyncWithoutReload (795ms)
+  ✓  20 e2e/uat-p0-fixes.spec.ts:227:1 › UATP0_S01_2_NodeDrawerLiveCommentPollingPreservesDraft (3.9s)
+  ✓  21 e2e/uat-p0-fixes.spec.ts:291:1 › UATP0_S02_1_ConflictLoadLatestDiffAndRetrySuccess (885ms)
+  ✓  22 e2e/uat-p0-fixes.spec.ts:387:1 › UATP0_S02_2_ConflictAdoptLatestOverwritesDraftAndClosesPanel (786ms)
+  ✓  23 e2e/uat-p0-fixes.spec.ts:465:1 › UATP0_S03_1_AuditorReadOnlyStage1BoardAndGateInbox (382ms)
+  ✓  24 e2e/uat-p0-fixes.spec.ts:512:1 › UATP0_S03_2_Stage1GateInboxSoDAndRoleAuthzGuardrails (818ms)
+  ✓  25 e2e/uat-p1-construction-pack.spec.ts:80:1 › UATP1_S01_1_ConstructionDomainPackPlanAndThreeTierQuestions (763ms)
+  ✓  26 e2e/uat-p1-construction-pack.spec.ts:169:1 › UATP1_S01_2_DefaultSoftwareSaasDomainPackBackwardCompatibility (799ms)
+  ✓  27 e2e/uat-p1-construction-pack.spec.ts:230:1 › UATP1_S02_1_GateStructuredFormAndExecutiveDecisionCard (489ms)
+  ✓  28 e2e/uat-p1-construction-pack.spec.ts:298:1 › UATP1_S02_2_GateMarginRedlineWarningAndJsonToggleCompatibility (466ms)
+  ✓  29 e2e/uat-p1-construction-pack.spec.ts:361:1 › UATP1_S03_1_SharedMeetingQuickChatAndCrossBuIsolation (3.8s)
+  ✓  30 e2e/uat-p1-construction-pack.spec.ts:460:1 › UATP1_S03_2_NodeDrawerLivePresenceAndAuthzBoundaries (6.7s)
+  ✓  31 e2e/uat-p2-diff-attachments.spec.ts:171:1 › UATP2_S01_1_NodeRevisionHistoryAndFieldLevelDiff (535ms)
+  ✓  32 e2e/uat-p2-diff-attachments.spec.ts:232:1 › UATP2_S01_2_RevisionHistoryBuAndGroupAclIsolation (68ms)
+  ✓  33 e2e/uat-p2-diff-attachments.spec.ts:291:1 › UATP2_S02_1_HandoffPackageIncludesAuthorizedDiscussionNotes (628ms)
+  ✓  34 e2e/uat-p2-diff-attachments.spec.ts:343:1 › UATP2_S02_2_HandoffNoCommentsCompatAndGroupAclIsolation (810ms)
+  ✓  35 e2e/uat-p2-diff-attachments.spec.ts:417:1 › UATP2_S03_1_AttachmentSha256UploadAndGate1AutoBind (816ms)
+  ✓  36 e2e/uat-p2-diff-attachments.spec.ts:505:1 › UATP2_S03_2_AttachmentValidationAndReadonlyBoundary (374ms)
 
-  35 passed (54.6s)
+  36 passed (55.1s)
