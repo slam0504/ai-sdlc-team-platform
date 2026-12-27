@@ -1,50 +1,54 @@
 # 交接紀錄：uat-p1-construction-pack-p1
 
-- **一句話結論**：通過，完成 P1-1 產業範本、P1-2 Gate 財務決策卡與 P1-3 會議共視模式實作及 6/6 BDD 驗收，已推送至遠端（最新 SHA：`9d43ecb301e50d7057dce0c02e8754806f2e8ddd`）。
+- **一句話結論**：通過，完成 `review-p1-r1.md` 全部 3 項阻塞問題修正與對應回歸測試，6/6 BDD 驗收與全量回歸（Go 全套件 + 25/25 Playwright E2E）皆通過並已推送至遠端（最新 SHA：`632a91a2d17c2c10d0ba0c4ef883b6be39f7a195`）。
 - **關鍵事實（最多 5 行）**：
-  1. 紅燈 SHA：`61c4493a9064ad810a3b9e561b5340f131cbc9da`（`red-p1.md`，6/6 案例紅燈）；綠燈 SHA：`9d43ecb301e50d7057dce0c02e8754806f2e8ddd`（`acceptance-run-p1.md`，6/6 案例通過）。
-  2. 新增 `backend/migrations/004_meeting_collab.up.sql`（`plans.domain_pack`、`bu_meeting_chat_messages`、`node_presence`），遵守 17 種 `NodeType` 與 `DefaultBindingKindSpecs` 不變。
-  3. 實作 `construction_epc`／`software_saas` 三階段問卷、`GateInboxView` 結構化綁定與 12% 毛利紅線決策卡、共享 Quick Chat 及 `NodeDetailDrawer` 即時 Presence（跨 BU 與唯讀邊界回傳 403）。
-  4. 全量回歸（`go vet ./...`、`go test ./...`、`npm run typecheck`、`npm run build`、`npm run test:e2e` 24/24 passed）皆通過，完整日誌存於 `test-full-p1.log`。
-  5. 下一步由整合者呼叫獨立唯讀審查者審查受審 SHA `9d43ecb301e50d7057dce0c02e8754806f2e8ddd`。
+  1. 紅燈 SHA：`61c4493a9064ad810a3b9e561b5340f131cbc9da`（`red-p1.md`，6/6 案例紅燈）；第 2 輪綠燈 SHA：`632a91a2d17c2c10d0ba0c4ef883b6be39f7a195`（`acceptance-run-p1.md`，6/6 案例通過，紅燈測試檔零變動）。
+  2. **阻塞 1 已修正**：`backend/internal/application/meeting/service.go` `PostChatMessage` 呼叫 `collabSvc.Ask` 前將 `Principal` 嚴格收斂至 `BUIDs=[buID]`、`Groups=[bu.VisibilityGroup]`；新增 `service_test.go`（`TestPostChatMessage_*`）與 `backend/internal/e2e/meeting_collab_test.go`（`TestMeetingCollab_SharedChatNeverLeaksRestrictedGroupKnowledge`）驗證 `grp-exec` 機密節點絕不進入共享問答與 DB。
+  3. **阻塞 2 已修正**：`backend/internal/adapters/planai/openai_compatible.go` 驗證並正規化 `DomainPack`，於 `buildConsultantUserPrompt` 寫入 `domain_pack` 並在 `construction_epc` 加入營造三層問卷與維持 17 種 `NodeType` 指引；新增 `openai_compatible_test.go`（`TestOpenAICompatibleConsultant_DomainPackPayloadContract`）以 `httptest.NewServer` 驗證真實 HTTP payload。
+  4. **阻塞 3 已修正**：`frontend/src/components/GateInboxView.tsx` 統一 `structuredValues` 與 `bindingsText` 雙向狀態同步（JSON 合法物件同步回寫並保留額外自訂鍵；結構化欄位更新以可解析之 `bindingsText` 為基底合併）；新增 `frontend/e2e/gate-bindings-sync.spec.ts` 真實瀏覽器驗證 `change_order_amount: "30000000"` 不被後續 `schedule_days: "19個月"` 編輯覆寫。
+  5. 全量回歸（`go vet ./... && go test -count=1 ./... && npm run typecheck && npm run build && npm run test:e2e`，25/25 E2E 全過）皆通過，完整日誌存於 `test-full-p1.log`。
 
-- **目前狀態**：待審查（分支：`feat/uat-p1-construction-pack-p1`，最新 SHA：`9d43ecb301e50d7057dce0c02e8754806f2e8ddd`）
+- **目前狀態**：待複審（分支：`feat/uat-p1-construction-pack-p1`，最新 SHA：`632a91a2d17c2c10d0ba0c4ef883b6be39f7a195`）
 - **基準起點**：`uat-p1-construction-pack-p1-base`（`71d115ab8a303731e778faa93b1b08533de5e784`）
-- **相關連結**：規格 `docs/acceptance/uat-p1-construction-pack.md` ｜ 核准 `acceptance-approval-v1.md` ｜ 紅燈 `red-p1.md` ｜ 綠燈 `acceptance-run-p1.md` ｜ 全量測試 `test-full-p1.log`
+- **相關連結**：規格 `docs/acceptance/uat-p1-construction-pack.md` ｜ 核准 `acceptance-approval-v1.md` ｜ 紅燈 `red-p1.md` ｜ R1 審查 `review-p1-r1.md` ｜ 綠燈 `acceptance-run-p1.md` ｜ 全量測試 `test-full-p1.log`
 
 ## 1. 已做的決定
-- **Domain Pack 預設與相容**：`plans.domain_pack` 預設為 `software_saas`，後端 `ParseDomainPack("")` 映射至 `software_saas`，確保既有 SaaS 問卷 ID（`smb`/`ent`/`canary`/`runbook`/`api`/`database`）與 S2 測試零退化。
-- **Gate Bindings 序列化**：前端 `GateInboxView` 將結構化欄位與財務／工期欄位（`contract_amount`, `margin_pct`, `schedule_days`, `change_order_amount`）序列化為 string 同步至折疊的 `gate-bindings-input`，遵守 `decodeBindingEntries` 與 `validateBindings` 契約。
-- **Quick Chat 唯讀保護**：非唯讀角色呼叫 `POST .../meeting-chat` 寫入共享討論串；`auditor` 等唯讀角色呼叫 `POST .../meeting-chat` 或 `PUT .../presence` 一律回傳 403，且前端對唯讀角色保留 `/api/v1/collab/ask` 個人查詢以避免破壞既有 `S2_S05_1` 測試。
+- **共享會議問答 ACL 收斂**：於 `meeting.Service.PostChatMessage` 確認呼叫者具備 `buID` 與 `bu.VisibilityGroup` 後，以複本 `scopedPrincipal`（`BUIDs = []string{buID}`、`Groups = []string{visGroup}`）呼叫 `collabSvc.Ask`，確保個人進階群組（如 `grp-exec`）知識不會因回答標記為 `visGroup` 而外洩給同 BU 其他成員。
+- **正式 AI Adapter `DomainPack` 傳遞**：於 `OpenAICompatibleConsultant.Generate` 透過 `plan.ParseDomainPack` fail-closed 驗證與正規化（空值預設 `software_saas`），並於 `buildConsultantUserPrompt` 傳入 `domain_pack` 與營造三層問卷／17 種 `NodeType` 指引（`domain_guidance`）。
+- **Gate Bindings 單一協同狀態**：`GateInboxView` 以單一 `BindingsDraftState` 管理 `structuredValues` 與 `bindingsText`，使結構化欄位與進階 JSON 編輯器雙向同步且不遺失自訂鍵或 JSON 覆寫數值。
+- **紅燈測試檔零異動**：遵循審查與工作流規範，不修改 `docs/acceptance/uat-p1-construction-pack.md`、`docs/acceptance/uat-p1-construction-pack.tests.md`、`frontend/e2e/uat-p1-construction-pack.spec.ts`，所有新回歸測試置於獨立檔案。
 
 ## 2. 已驗證／未驗證
 - **已驗證**：
   - `ac_trace.py --red`（`red-p1.md`）→ 通過（6/6 案例紅燈，受測 SHA：`61c4493a9064ad810a3b9e561b5340f131cbc9da`）
-  - `ac_trace.py --run`（`acceptance-run-p1.md`）→ 通過（6/6 案例綠燈，受測 SHA：`9d43ecb301e50d7057dce0c02e8754806f2e8ddd`）
-  - 全量回歸（`go vet ./... && go test ./... && npm run typecheck && npm run build && npm run test:e2e`，24/24 E2E 全過）→ 通過（長輸出檔：`/Users/eason/playground/project/ai-sdlc-team-platform-records/uat-p1-construction-pack/test-full-p1.log`）
+  - `ac_trace.py --run`（`acceptance-run-p1.md`）→ 通過（6/6 案例綠燈，受測 SHA：`632a91a2d17c2c10d0ba0c4ef883b6be39f7a195`）
+  - 全量回歸（`go vet ./... && go test -count=1 ./... && npm run typecheck && npm run build && npm run test:e2e`，25/25 E2E 全過）→ 通過（長輸出檔：`/Users/eason/playground/project/ai-sdlc-team-platform-records/uat-p1-construction-pack/test-full-p1.log`）
+  - 新增回歸測試皆已實測通過：`TestPostChatMessage_ScopesCollabPrincipalToBUVisibilityGroup`、`TestPostChatMessage_RejectsCallerMissingBUOrVisibilityGroup`、`TestMeetingCollab_SharedChatNeverLeaksRestrictedGroupKnowledge`、`TestOpenAICompatibleConsultant_DomainPackPayloadContract`、`GateInboxView_StructuredFieldsAndAdvancedJsonSyncWithoutOverwritingOverride`。
 - **未驗證**：
-  - 無（所有單元、Postgres 整合與 Playwright E2E 皆已實測）。
+  - 真實外部 LLM 服務（`PLAN_AI_PROVIDER=openai_compatible` 對接線上真實模型端點）的端到端輸出品質與格式遵循度（本輪僅透過 `httptest.NewServer` 驗證送出的真實 HTTP payload 契約；E2E 伺服器以 `LLM_PROVIDER=mock` / `PLAN_AI_PROVIDER=mock` 啟動）。
+  - `review-p1-r1.md` 第 4 點建議（強化 `uat-p1-construction-pack.spec.ts` 共享答案與 Presence 斷言）：因本輪嚴格禁止修改紅燈測試檔 `uat-p1-construction-pack.spec.ts`，維持原測試檔零異動未修改。
 
-## 3. 變更檔案清單（27 檔）
+## 3. 變更檔案清單（32 檔，相對於 `71d115ab8a303731e778faa93b1b08533de5e784`）
 - `backend/migrations/004_meeting_collab.up.sql`
 - `backend/cmd/server/wire.go`
 - `backend/internal/domain/plan/types.go`, `backend/internal/domain/plan/aggregate.go`
 - `backend/internal/ports/planai/consultant.go`
 - `backend/internal/application/plan/service.go`
 - `backend/internal/adapters/postgres/plan_repo.go`
-- `backend/internal/adapters/planai/mock.go`, `backend/internal/adapters/planai/mock_domain_pack_test.go`
+- `backend/internal/adapters/planai/mock.go`, `backend/internal/adapters/planai/mock_domain_pack_test.go`, `backend/internal/adapters/planai/openai_compatible.go`, `backend/internal/adapters/planai/openai_compatible_test.go`
 - `backend/internal/adapters/httpapi/stage2_plan_handlers.go`
 - `backend/internal/domain/meeting/types.go`
 - `backend/internal/ports/meetingstore/store.go`
-- `backend/internal/application/meeting/service.go`
+- `backend/internal/application/meeting/service.go`, `backend/internal/application/meeting/service_test.go`
 - `backend/internal/adapters/postgres/meeting_repo.go`, `backend/internal/adapters/postgres/meeting_repo_test.go`
 - `backend/internal/adapters/httpapi/stage2_meeting_handlers.go`, `backend/internal/adapters/httpapi/stage2_meeting_handlers_test.go`, `backend/internal/adapters/httpapi/stage2_routes.go`
+- `backend/internal/e2e/meeting_collab_test.go`
 - `frontend/src/stage2/api.ts`, `frontend/src/stage2/PlanCreateForm.tsx`, `frontend/src/stage2/PlanWorkbench.tsx`, `frontend/src/stage2/QuickChatView.tsx`, `frontend/src/stage2/NodeDetailDrawer.tsx`, `frontend/src/stage2/WorkspaceShell.tsx`
 - `frontend/src/components/GateInboxView.tsx`
-- `docs/acceptance/uat-p1-construction-pack.tests.md`, `frontend/e2e/uat-p1-construction-pack.spec.ts`
+- `docs/acceptance/uat-p1-construction-pack.tests.md`, `frontend/e2e/uat-p1-construction-pack.spec.ts`, `frontend/e2e/gate-bindings-sync.spec.ts`
 
 ## 4. 下一步
-1. 整合者依 `git-branch-workflow` 4.4 送交獨立唯讀審查者審查 `9d43ecb301e50d7057dce0c02e8754806f2e8ddd`。
+1. 整合者依 `git-branch-workflow` 4.4 送交獨立唯讀審查者複審 `632a91a2d17c2c10d0ba0c4ef883b6be39f7a195`。
 2. 審查通過後依 4.5 / 4.6 合併與執行整合驗證。
 
 ## 5. 環境設定
