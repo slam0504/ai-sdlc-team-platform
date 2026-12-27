@@ -44,14 +44,17 @@ export function PlansListView({
       ) : (
         <div className="card-list">
           {plans.map((p) => {
-            const pendingCount = p.questions.filter((q) => q.status !== 'answered').length;
-            const answeredCount = p.questions.length - pendingCount;
-            const pct =
+            const pendingCount = p.questions.filter((q) => q.status === 'pending').length;
+            const answeredCount = p.questions.filter((q) => q.status === 'answered').length;
+            const skippedCount = p.questions.filter((q) => q.status === 'skipped').length;
+            const resolvedCount = answeredCount + skippedCount;
+            const rawPct =
               p.questions.length > 0
-                ? Math.round((answeredCount / p.questions.length) * 100)
-                : p.status === 'applied'
+                ? Math.round((resolvedCount / p.questions.length) * 100)
+                : p.status === 'applied' || p.status === 'ready'
                   ? 100
                   : 0;
+            const pct = p.status === 'clarifying' && rawPct >= 100 ? 90 : rawPct;
             const pendingGateCount = summaryByPlanId.get(p.plan_id)?.pending_gate_count ?? 0;
             const statusCls =
               p.status === 'applied'
@@ -100,7 +103,13 @@ export function PlansListView({
                   <span className={statusCls}>{humanizePlanStatus(p.status)}</span>
                   <span className="badge">{humanizeLayer(p.layer)}</span>
                   <span className="s2-muted">
-                    問卷進度 {answeredCount}/{p.questions.length}（尚餘 {pendingCount} 題）
+                    問卷進度：已答 {answeredCount}
+                    {skippedCount > 0 ? ` · 已略過 ${skippedCount}` : ''} / 共 {p.questions.length}{' '}
+                    題（
+                    {pendingCount === 0 && p.status === 'clarifying'
+                      ? '待確認推進'
+                      : `尚餘 ${pendingCount} 題`}
+                    ）
                   </span>
                   <span className="s2-muted">提案項目 {p.node_drafts.length} 筆</span>
                   <span

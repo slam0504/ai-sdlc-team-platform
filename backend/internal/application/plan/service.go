@@ -49,6 +49,23 @@ type AnswerQuestionCommand struct {
 	ExpectedVersion int
 }
 
+// SkipQuestionCommand defines inputs to skip an optional pending clarification question.
+type SkipQuestionCommand struct {
+	Principal       identity.Principal
+	BUID            string
+	PlanID          string
+	QuestionID      string
+	ExpectedVersion int
+}
+
+// AdvancePlanLayerCommand defines inputs to manually advance a clarifying Plan to the next layer.
+type AdvancePlanLayerCommand struct {
+	Principal       identity.Principal
+	BUID            string
+	PlanID          string
+	ExpectedVersion int
+}
+
 // Service orchestrates Plan/Clarify interviews, ACL-filtered AI generation, and ImpactPreview.
 type Service struct {
 	txManager      database.TxManager
@@ -204,7 +221,8 @@ func (s *Service) ListPendingQuestions(ctx context.Context, principal identity.P
 	return out, nil
 }
 
-// AnswerQuestion records a human answer (multi-select, Other, cross-role handoff) and advances layers with AI generation.
+// AnswerQuestion records a human answer (multi-select, Other, cross-role handoff), reopens ready/applied
+// plans for AI draft regeneration without auto-advancing, or auto-advances initial clarifying layers.
 func (s *Service) AnswerQuestion(ctx context.Context, cmd AnswerQuestionCommand) (*domain.Plan, error) {
 	if err := validateWritePrincipal(cmd.Principal, cmd.BUID); err != nil {
 		return nil, err
@@ -214,19 +232,13 @@ func (s *Service) AnswerQuestion(ctx context.Context, cmd AnswerQuestionCommand)
 		return nil, err
 	}
 
-	p, err := s.repo.GetByID(ctx, cmd.BUID, strings.TrimSpace(cmd.PlanID))
+	p, expectedVersion, err := s.loadPlanForWrite(ctx, cmd.Principal, cmd.BUID, cmd.PlanID, cmd.ExpectedVersion)
 	if err != nil {
-		return nil, mapStoreError(err, "plan not found")
+		return nil, err
 	}
-	if err := p.CheckGroupAccess(cmd.Principal.Groups); err != nil {
-		return nil, errorsx.Wrap(errorsx.CodeForbidden, err.Error(), err)
-	}
-	expectedVersion := p.Version
-	if cmd.ExpectedVersion > 0 && p.Version != cmd.ExpectedVersion {
-		return nil, &planstore.VersionConflictError{
-			PlanID: p.ID, ExpectedVersion: cmd.ExpectedVersion, CurrentVersion: p.Version,
-		}
-	}
+
+	wasReopened := p.Status == domain.StatusReady || p.Status == domain.StatusApplied
+	targetQ, hasTargetQ := findQuestionByID(p.Questions, cmd.QuestionID)
 
 	now := s.now()
 	if err := p.RecordAnswer(domain.RecordAnswerParams{
@@ -235,7 +247,11 @@ func (s *Service) AnswerQuestion(ctx context.Context, cmd AnswerQuestionCommand)
 	}); err != nil {
 		return nil, err
 	}
-	if checkLayerAdvanceReady(p, cmd.QuestionID) {
+	if wasReopened {
+		if err := s.regenerateDraftsForReopen(ctx, cmd.Principal, p, now); err != nil {
+			return nil, err
+		}
+	} else if shouldAutoAdvanceOnAnswer(p, targetQ, hasTargetQ) {
 		if err := s.advanceAndGenerate(ctx, cmd.Principal, p, now); err != nil {
 			return nil, err
 		}
@@ -251,28 +267,84 @@ func (s *Service) AnswerQuestion(ctx context.Context, cmd AnswerQuestionCommand)
 	return p, nil
 }
 
+// SkipQuestion marks an optional pending clarification question as skipped without altering Plan status or layer.
+func (s *Service) SkipQuestion(ctx context.Context, cmd SkipQuestionCommand) (*domain.Plan, error) {
+	if err := validateWritePrincipal(cmd.Principal, cmd.BUID); err != nil {
+		return nil, err
+	}
+	p, expectedVersion, err := s.loadPlanForWrite(ctx, cmd.Principal, cmd.BUID, cmd.PlanID, cmd.ExpectedVersion)
+	if err != nil {
+		return nil, err
+	}
+
+	now := s.now()
+	if err := p.SkipQuestion(domain.SkipQuestionParams{
+		QuestionID: cmd.QuestionID,
+		SkippedBy:  cmd.Principal.UserID,
+		SkippedAt:  now,
+	}); err != nil {
+		return nil, err
+	}
+	if err := s.runTx(ctx, func(txCtx context.Context) error {
+		return s.repo.UpdateWithVersion(txCtx, p, expectedVersion)
+	}); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+// AdvancePlanLayer manually advances a clarifying Plan one layer forward (business -> product -> technical -> ready).
+func (s *Service) AdvancePlanLayer(ctx context.Context, cmd AdvancePlanLayerCommand) (*domain.Plan, error) {
+	if err := validateWritePrincipal(cmd.Principal, cmd.BUID); err != nil {
+		return nil, err
+	}
+	p, expectedVersion, err := s.loadPlanForWrite(ctx, cmd.Principal, cmd.BUID, cmd.PlanID, cmd.ExpectedVersion)
+	if err != nil {
+		return nil, err
+	}
+
+	now := s.now()
+	if err := s.advanceAndGenerate(ctx, cmd.Principal, p, now); err != nil {
+		return nil, err
+	}
+	if p.Status == domain.StatusReady && len(p.NodeDrafts) == 0 {
+		return nil, errorsx.New(errorsx.CodeUnavailable, "ready plan must contain at least one node draft")
+	}
+	if err := s.runTx(ctx, func(txCtx context.Context) error {
+		return s.repo.UpdateWithVersion(txCtx, p, expectedVersion)
+	}); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+func (s *Service) loadPlanForWrite(ctx context.Context, principal identity.Principal, buID, planID string, cmdExpectedVersion int) (*domain.Plan, int, error) {
+	p, err := s.repo.GetByID(ctx, buID, strings.TrimSpace(planID))
+	if err != nil {
+		return nil, 0, mapStoreError(err, "plan not found")
+	}
+	if err := p.CheckGroupAccess(principal.Groups); err != nil {
+		return nil, 0, errorsx.Wrap(errorsx.CodeForbidden, err.Error(), err)
+	}
+	expectedVersion := p.Version
+	if cmdExpectedVersion > 0 && p.Version != cmdExpectedVersion {
+		return nil, 0, &planstore.VersionConflictError{
+			PlanID: p.ID, ExpectedVersion: cmdExpectedVersion, CurrentVersion: p.Version,
+		}
+	}
+	return p, expectedVersion, nil
+}
+
 func (s *Service) advanceAndGenerate(ctx context.Context, principal identity.Principal, p *domain.Plan, now time.Time) error {
 	if err := p.AdvanceLayerAt(principal.UserID, now); err != nil {
 		return err
 	}
-	chunks, err := s.searchPermittedContext(ctx, principal, p.BUID, strings.TrimSpace(p.Title+" "+p.Goal+" "+string(p.Layer)))
+	finalizeOnly := p.Status == domain.StatusReady || hasQuestionsInLayer(p, p.Layer)
+	aiRes, err := s.generateWithContext(ctx, principal, p, finalizeOnly)
 	if err != nil {
 		return err
 	}
-	if err := p.AddSourceGroups(appendUniqueGroups(nil, chunks)...); err != nil {
-		return err
-	}
-
-	finalizeOnly := p.Status == domain.StatusReady
-	aiRes, err := s.generateForPlan(ctx, planai.GenerateRequest{
-		PlanID: p.ID, BUID: p.BUID, Title: p.Title, Goal: p.Goal, DomainPack: p.DomainPack, Layer: p.Layer, FinalizeOnly: finalizeOnly,
-		ExistingQuestions: p.Questions, ExistingAnswers: p.Answers, ExistingDrafts: p.NodeDrafts,
-		ApprovedContext: chunks, SourceFeedbackID: p.SourceFeedbackID,
-	})
-	if err != nil {
-		return err
-	}
-	if !finalizeOnly && !hasQuestionsInLayer(p, p.Layer) && p.Status == domain.StatusClarifying {
+	if !finalizeOnly && p.Status == domain.StatusClarifying {
 		nextQuestions := filterNewLayerQuestions(p.Questions, aiRes.Questions, p.Layer)
 		if err := ensureLayerQuestions(nextQuestions, p.Layer); err != nil {
 			return err
@@ -281,13 +353,43 @@ func (s *Service) advanceAndGenerate(ctx context.Context, principal identity.Pri
 			return err
 		}
 	}
-	if len(aiRes.NodeDrafts) > 0 {
-		if err := s.validateDraftsInBU(ctx, principal, p.BUID, aiRes.NodeDrafts); err != nil {
-			return err
-		}
-		return p.SetNodeDrafts(aiRes.NodeDrafts, principal.UserID, now)
+	return s.applyGeneratedDrafts(ctx, principal, p, aiRes.NodeDrafts, now)
+}
+
+func (s *Service) regenerateDraftsForReopen(ctx context.Context, principal identity.Principal, p *domain.Plan, now time.Time) error {
+	aiRes, err := s.generateWithContext(ctx, principal, p, true)
+	if err != nil {
+		return err
 	}
-	return nil
+	if len(aiRes.NodeDrafts) == 0 {
+		return errorsx.New(errorsx.CodeUnavailable, "reopened plan must regenerate at least one node draft")
+	}
+	return s.applyGeneratedDrafts(ctx, principal, p, aiRes.NodeDrafts, now)
+}
+
+func (s *Service) generateWithContext(ctx context.Context, principal identity.Principal, p *domain.Plan, finalizeOnly bool) (planai.GenerateResult, error) {
+	chunks, err := s.searchPermittedContext(ctx, principal, p.BUID, strings.TrimSpace(p.Title+" "+p.Goal+" "+string(p.Layer)))
+	if err != nil {
+		return planai.GenerateResult{}, err
+	}
+	if err := p.AddSourceGroups(appendUniqueGroups(nil, chunks)...); err != nil {
+		return planai.GenerateResult{}, err
+	}
+	return s.generateForPlan(ctx, planai.GenerateRequest{
+		PlanID: p.ID, BUID: p.BUID, Title: p.Title, Goal: p.Goal, DomainPack: p.DomainPack, Layer: p.Layer, FinalizeOnly: finalizeOnly,
+		ExistingQuestions: p.Questions, ExistingAnswers: p.Answers, ExistingDrafts: p.NodeDrafts,
+		ApprovedContext: chunks, SourceFeedbackID: p.SourceFeedbackID,
+	})
+}
+
+func (s *Service) applyGeneratedDrafts(ctx context.Context, principal identity.Principal, p *domain.Plan, drafts []domain.NodeDraft, now time.Time) error {
+	if len(drafts) == 0 {
+		return nil
+	}
+	if err := s.validateDraftsInBU(ctx, principal, p.BUID, drafts); err != nil {
+		return err
+	}
+	return p.SetNodeDrafts(drafts, principal.UserID, now)
 }
 
 // PreviewImpact classifies the Plan's NodeDrafts and downstream graph impact as New, Stale, or Unchanged.
@@ -627,6 +729,23 @@ func resolveAnsweredRole(p identity.Principal, requested string) (identity.Role,
 		}
 	}
 	return "", errorsx.New(errorsx.CodeForbidden, "principal lacks eligible business role")
+}
+
+func findQuestionByID(questions []domain.Question, rawQuestionID string) (domain.Question, bool) {
+	qID := strings.TrimSpace(rawQuestionID)
+	for _, q := range questions {
+		if q.ID == qID {
+			return q, true
+		}
+	}
+	return domain.Question{}, false
+}
+
+func shouldAutoAdvanceOnAnswer(p *domain.Plan, prevTargetQ domain.Question, hasTargetQ bool) bool {
+	return hasTargetQ &&
+		prevTargetQ.Required &&
+		prevTargetQ.Status == domain.QuestionPending &&
+		checkLayerAdvanceReady(p, prevTargetQ.ID)
 }
 
 func checkLayerAdvanceReady(p *domain.Plan, questionID string) bool {

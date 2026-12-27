@@ -34,6 +34,7 @@ const PLAN_STATUS_LABELS: Record<string, string> = {
   clarifying: '訪談釐清中',
   ready: '已就緒，可發佈確認',
   applied: '已套用至決策圖譜',
+  archived: '已封存',
 };
 
 const GATE_STATE_LABELS: Record<string, string> = {
@@ -284,6 +285,77 @@ export function humanizeError(error: unknown): HumanizedErrorInfo {
       title: '找不到對應的決策或討論資料',
       message: '目標項目可能尚未正式套用發佈、已被移除，或您目前沒有權限檢視。',
       nextStep: '下一步：請回到工作區總覽重新整理後再試。',
+    };
+  }
+
+  if (code === 'PLAN_ARCHIVED' || rawLower.includes('plan_archived')) {
+    return {
+      code: info.code,
+      title: '此計畫已封存，無法修改',
+      message:
+        '此計畫已處於封存（Archived）狀態，為保留完整紀錄，不允許再回答、略過問題或推進階段。',
+      nextStep: '下一步：若需繼續規劃，請建立新的計畫。',
+    };
+  }
+
+  if (
+    code === 'REQUIRED_QUESTION_CANNOT_SKIP' ||
+    rawLower.includes('required_question_cannot_skip')
+  ) {
+    return {
+      code: info.code,
+      title: '必答題無法略過',
+      message: '此題為必填釐清問題，必須選擇或填寫回答後才能繼續推進計畫。',
+      nextStep: '下一步：請選擇對應選項或填寫補充說明後送出回答。',
+    };
+  }
+
+  if (
+    code === 'QUESTION_ALREADY_SKIPPED' ||
+    rawLower.includes('question_already_skipped')
+  ) {
+    return {
+      code: info.code,
+      title: '此題已略過並鎖定',
+      message: '這道選答題先前已被略過並鎖定，不可再補答或重複略過。',
+      nextStep: '下一步：請重新整理或檢視其他待確認問題。',
+    };
+  }
+
+  if (
+    code === 'QUESTION_ALREADY_ANSWERED' ||
+    rawLower.includes('question_already_answered')
+  ) {
+    return {
+      code: info.code,
+      title: '此題已完成作答',
+      message: '這道釐清問題已經有確認的回答紀錄，無法再改為略過。',
+      nextStep: '下一步：請檢視已確認的對話紀錄，或處理其他待確認問題。',
+    };
+  }
+
+  if (
+    code === 'REQUIRED_QUESTIONS_PENDING' ||
+    rawLower.includes('required_questions_pending')
+  ) {
+    return {
+      code: info.code,
+      title: '目前階段尚有必答題未完成',
+      message: '在推進至下一階段或完成釐清前，必須先完成目前階段的所有必答問題。',
+      nextStep: '下一步：請先完成標示為「必答」的釐清問題後，再點選確認推進。',
+    };
+  }
+
+  if (
+    code === 'INVALID_LAYER_TRANSITION' ||
+    rawLower.includes('invalid_layer_transition')
+  ) {
+    return {
+      code: info.code,
+      title: '目前狀態無法推進釐清階段',
+      message:
+        '只有在「訪談釐清中」狀態才能推進至下一階段；若計畫已就緒或已套用，無需再推進階段。',
+      nextStep: '下一步：請重新確認目前計畫狀態與右側規格樹後再操作。',
     };
   }
 

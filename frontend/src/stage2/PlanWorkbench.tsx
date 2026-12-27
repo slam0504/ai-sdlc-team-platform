@@ -237,6 +237,7 @@ export function PlanWorkbench({
       writeAction.setError(new Error('請至少選擇一個選項，或在補充欄位輸入您的看法。'));
       return;
     }
+    const prevStatus = plan.status;
     setStatusMessage('');
     const res = await writeAction.run(async ({ signal, isCurrent }) => {
       const updated = await stage2Api.answerQuestion(
@@ -257,10 +258,64 @@ export function PlanWorkbench({
     if (res.ok) {
       setPlan(res.data);
       onPlanUpdated(res.data);
+      const wasReopened =
+        (prevStatus === 'ready' || prevStatus === 'applied') &&
+        res.data.status === 'clarifying';
+      setStatusMessage(
+        wasReopened
+          ? `已補答並將計畫退回至「${humanizeLayer(res.data.layer)}」重新檢視規格草案，確認後請點選「確認推進」`
+          : res.data.status === 'ready'
+            ? '已完成所有釐清問題！請檢視右側「規格樹與影響範圍」，確認無誤後即可套用計畫。'
+            : `已記錄您的回答，目前進入「${humanizeLayer(res.data.layer)}」階段。`,
+      );
+      await onWorkspaceChanged();
+    }
+  }
+
+  async function handleSkipQuestion(q: PlanQuestion) {
+    if (!plan || !buId) return;
+    setStatusMessage('');
+    const res = await writeAction.run(async ({ signal, isCurrent }) => {
+      const updated = await stage2Api.skipQuestion(
+        buId,
+        plan.plan_id,
+        q.id,
+        plan.etag,
+        signal,
+      );
+      if (!isCurrent()) throw new DOMException('Aborted', 'AbortError');
+      return updated;
+    });
+    if (res.ok) {
+      setPlan(res.data);
+      onPlanUpdated(res.data);
+      setStatusMessage(
+        `已略過選答題「${q.prompt}」（已鎖定），目前維持於「${humanizeLayer(res.data.layer)}」階段。`,
+      );
+      await onWorkspaceChanged();
+    }
+  }
+
+  async function handleAdvancePlanLayer() {
+    if (!plan || !buId) return;
+    setStatusMessage('');
+    const res = await writeAction.run(async ({ signal, isCurrent }) => {
+      const updated = await stage2Api.advancePlanLayer(
+        buId,
+        plan.plan_id,
+        plan.etag,
+        signal,
+      );
+      if (!isCurrent()) throw new DOMException('Aborted', 'AbortError');
+      return updated;
+    });
+    if (res.ok) {
+      setPlan(res.data);
+      onPlanUpdated(res.data);
       setStatusMessage(
         res.data.status === 'ready'
-          ? '已完成所有釐清問題！請檢視右側「規格樹與影響範圍」，確認無誤後即可套用計畫。'
-          : `已記錄您的回答，目前進入「${humanizeLayer(res.data.layer)}」階段。`,
+          ? '已完成釐清！計畫已進入規格確認狀態，請檢視右側「規格樹與影響範圍」後套用計畫。'
+          : `已推進至「${humanizeLayer(res.data.layer)}」階段。`,
       );
       await onWorkspaceChanged();
     }
@@ -365,8 +420,14 @@ export function PlanWorkbench({
     );
   }
 
-  const pendingQuestions = plan.questions.filter((q) => q.status !== 'answered');
+  const pendingQuestions = plan.questions.filter((q) => q.status === 'pending');
   const answeredQuestions = plan.questions.filter((q) => q.status === 'answered');
+  const skippedQuestions = plan.questions.filter((q) => q.status === 'skipped');
+  const allCurrentLayerRequiredAnswered = plan.questions
+    .filter((q) => q.layer === plan.layer && q.required === true)
+    .every((q) => q.status === 'answered');
+  const canAdvanceLayer =
+    plan.status === 'clarifying' && allCurrentLayerRequiredAnswered;
   const layerOrder = ['business', 'product', 'technical'];
   const activeLayerIdx = layerOrder.indexOf(plan.layer);
   const currentStep = resolveCurrentStep(plan);
@@ -542,8 +603,10 @@ export function PlanWorkbench({
               </div>
             ) : null}
             <div className="s2-muted">
-              目前釐清階段：<strong>{humanizeLayer(plan.layer)}</strong>（已完成{' '}
-              {answeredQuestions.length}/{plan.questions.length} 題）
+              目前釐清階段：<strong>{humanizeLayer(plan.layer)}</strong>（已答{' '}
+              {answeredQuestions.length}
+              {skippedQuestions.length > 0 ? ` · 已略過 ${skippedQuestions.length}` : ''} / 共{' '}
+              {plan.questions.length} 題）
             </div>
             <div className="s2-muted">
               已整理 <strong>{plan.node_drafts.length}</strong> 項規格草案 · 影響{' '}
@@ -606,16 +669,57 @@ export function PlanWorkbench({
             <span className="s2-muted">目前身分：{humanizeRoles(user.roles)}</span>
           </div>
 
+          {canAdvanceLayer ? (
+            <div className="s2-human-callout">
+              <div>
+                <strong>
+                  「{humanizeLayer(plan.layer)}」階段的必答題皆已確認完成。
+                </strong>
+              </div>
+              <div className="s2-muted">
+                {pendingQuestions.length > 0
+                  ? '您可繼續回答或略過剩餘選答題，或直接點選下方按鈕推進階段。'
+                  : '請檢視規格草案與討論紀錄，確認無誤後點選下方按鈕推進。'}
+              </div>
+              <div className="row-actions" style={{ marginTop: 4 }}>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  data-testid="s2-advance-layer-btn"
+                  disabled={writeAction.loading}
+                  onClick={() => void handleAdvancePlanLayer()}
+                >
+                  {plan.layer === 'technical'
+                    ? '確認完成釐清（進入規格確認）'
+                    : '確認推進至下一階段'}
+                </button>
+              </div>
+            </div>
+          ) : null}
+
           {pendingQuestions.length === 0 ? (
             <div className="s2-card-elevated form-stack">
-              <strong>所有釐清問題皆已確認完成。</strong>
-              <div className="s2-muted">
-                請檢視右側「規格樹與影響範圍」確認新增與受影響的決策內容，準備好後即可套用計畫。
-              </div>
+              {plan.status === 'clarifying' ? (
+                <>
+                  <strong>目前沒有待確認的釐清問題。</strong>
+                  <div className="s2-muted">
+                    目前階段尚在釐清中，確認規格草案後請點選上方推進按鈕進入下一階段。
+                  </div>
+                </>
+              ) : (
+                <>
+                  <strong>所有釐清問題皆已確認完成。</strong>
+                  <div className="s2-muted">
+                    請檢視右側「規格樹與影響範圍」確認新增與受影響的決策內容，準備好後即可套用計畫。
+                  </div>
+                </>
+              )}
             </div>
           ) : (
             pendingQuestions.map((q) => {
               const chosen = selectedByQ[q.id] || [];
+              const isReopenNoticeVisible =
+                plan.status === 'ready' || plan.status === 'applied';
               return (
                 <article
                   key={q.id}
@@ -629,9 +733,19 @@ export function PlanWorkbench({
                     {q.target_role ? (
                       <span className="badge">建議回答：{humanizeRole(q.target_role)}</span>
                     ) : null}
-                    {q.required ? <span className="badge s2-badge-stale">必答</span> : null}
+                    {q.required ? (
+                      <span className="badge s2-badge-stale">必答</span>
+                    ) : (
+                      <span className="badge">選答</span>
+                    )}
                   </div>
                   <div style={{ fontWeight: 600 }}>{q.prompt}</div>
+
+                  {isReopenNoticeVisible ? (
+                    <div className="s2-sod-notice">
+                      補答此選答題會將計畫退回至對應階段並重算規格草案，須再次確認推進
+                    </div>
+                  ) : null}
 
                   {aiAnalysis?.citations && aiAnalysis.citations.length > 0 ? (
                     <div className="s2-muted" style={{ fontSize: 12 }}>
@@ -685,11 +799,48 @@ export function PlanWorkbench({
                     >
                       確認送出回答
                     </button>
+                    {!q.required && plan.status !== 'archived' ? (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        data-testid={`s2-q-skip-${q.id}`}
+                        disabled={writeAction.loading}
+                        onClick={() => void handleSkipQuestion(q)}
+                      >
+                        略過此題
+                      </button>
+                    ) : null}
                   </div>
                 </article>
               );
             })
           )}
+
+          {skippedQuestions.length > 0 ? (
+            <div className="form-stack" style={{ marginTop: 8 }}>
+              <div className="s2-divider" />
+              <div className="s2-muted">
+                已略過題目（{skippedQuestions.length} 題，已鎖定不可再作答）
+              </div>
+              {skippedQuestions.map((q) => (
+                <article
+                  key={q.id}
+                  className="s2-card-elevated form-stack"
+                  data-testid={`s2-question-skipped-${q.id}`}
+                  data-layer={q.layer}
+                  data-question-id={q.id}
+                  style={{ gap: 6, opacity: 0.85 }}
+                >
+                  <div className="item-meta">
+                    <span className="badge">{humanizeLayer(q.layer)}</span>
+                    <span className="badge s2-badge-unchanged">已略過（已鎖定）</span>
+                  </div>
+                  <div style={{ fontWeight: 600 }}>{q.prompt}</div>
+                  <div className="s2-muted">此選答題已略過並鎖定，不可再作答。</div>
+                </article>
+              ))}
+            </div>
+          ) : null}
         </section>
 
         {/* Column 3 (Spec / Impact): Mindmap/FileTree + Publish/Apply + Inline Gates */}

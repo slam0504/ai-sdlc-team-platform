@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -87,6 +89,32 @@ func TestEmbeddedStage1MigrationReadableAndListed(t *testing.T) {
 	}
 }
 
+func TestEmbeddedPlanQuestionSkippedMigrationListedAndReadable(t *testing.T) {
+	t.Parallel()
+
+	names, err := ListUpMigrations(FS)
+	if err != nil {
+		t.Fatalf("ListUpMigrations(FS) unexpected error: %v", err)
+	}
+	idx002 := slices.Index(names, "002_stage2_allwill_workspace.up.sql")
+	idx006 := slices.Index(names, "006_plan_question_skipped.up.sql")
+	if idx002 < 0 || idx006 < 0 {
+		t.Fatalf("embedded up migrations %v missing 002 or 006 migration", names)
+	}
+	if idx006 <= idx002 {
+		t.Fatalf("expected 006_plan_question_skipped.up.sql after 002_stage2_allwill_workspace.up.sql in %v", names)
+	}
+
+	sqlBytes, err := FS.ReadFile("006_plan_question_skipped.up.sql")
+	if err != nil {
+		t.Fatalf("FS.ReadFile(006_plan_question_skipped.up.sql) unexpected error: %v", err)
+	}
+	content := string(sqlBytes)
+	if !strings.Contains(content, "chk_plan_questions_status") || !strings.Contains(content, "'skipped'") {
+		t.Fatalf("006_plan_question_skipped.up.sql missing expected constraint update: %s", content)
+	}
+}
+
 func TestApplyAll_IdempotentAndOrderedOnPostgres(t *testing.T) {
 	pool := newIsolatedMigrationPool(t)
 	ctx := context.Background()
@@ -146,6 +174,66 @@ func TestApplyAll_IdempotentAndOrderedOnPostgres(t *testing.T) {
 		if !orderTableExists {
 			t.Fatalf("expected ordered migration table %s to exist after applyFromFS", tableName)
 		}
+	}
+}
+
+func TestApplyAll_PlanQuestionsStatusSupportsSkippedAndRejectsInvalid(t *testing.T) {
+	pool := newIsolatedMigrationPool(t)
+	ctx := context.Background()
+
+	if err := ApplyAll(ctx, pool); err != nil {
+		t.Fatalf("first ApplyAll failed: %v", err)
+	}
+	if err := ApplyAll(ctx, pool); err != nil {
+		t.Fatalf("second ApplyAll (idempotency) failed: %v", err)
+	}
+
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO business_units_projection (bu_id, name, visibility_group)
+		VALUES ('bu-mig-1', 'Migration Test BU', 'grp-mig-core')
+	`); err != nil {
+		t.Fatalf("insert business_unit: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO plans (plan_id, bu_id, title, status, layer, visibility_group, created_by, updated_by)
+		VALUES ('plan-mig-1', 'bu-mig-1', 'Migration Plan', 'clarifying', 'business', 'grp-mig-core', 'usr-1', 'usr-1')
+	`); err != nil {
+		t.Fatalf("insert plan: %v", err)
+	}
+
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO plan_questions (question_id, plan_id, layer, prompt, required, status, sort_order)
+		VALUES ('q-mig-skipped', 'plan-mig-1', 'business', 'Optional skipped question', FALSE, 'skipped', 0)
+	`); err != nil {
+		t.Fatalf("insert plan_question with status='skipped' failed: %v", err)
+	}
+
+	var storedStatus string
+	if err := pool.QueryRow(ctx, `
+		SELECT status FROM plan_questions WHERE question_id = 'q-mig-skipped'
+	`).Scan(&storedStatus); err != nil {
+		t.Fatalf("query skipped question status: %v", err)
+	}
+	if storedStatus != "skipped" {
+		t.Fatalf("stored status = %q, want 'skipped'", storedStatus)
+	}
+
+	// Re-running ApplyAll with existing 'skipped' rows must remain idempotent.
+	if err := ApplyAll(ctx, pool); err != nil {
+		t.Fatalf("third ApplyAll with skipped row failed: %v", err)
+	}
+
+	// Invalid status must be rejected by chk_plan_questions_status.
+	_, err := pool.Exec(ctx, `
+		INSERT INTO plan_questions (question_id, plan_id, layer, prompt, required, status, sort_order)
+		VALUES ('q-mig-invalid', 'plan-mig-1', 'business', 'Invalid status question', FALSE, 'invalid_status', 1)
+	`)
+	if err == nil {
+		t.Fatalf("expected CHECK constraint violation for invalid question status, got nil")
+	}
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "23514" || pgErr.ConstraintName != "chk_plan_questions_status" {
+		t.Fatalf("expected pg check_violation on chk_plan_questions_status, got: %v", err)
 	}
 }
 
