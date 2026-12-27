@@ -120,17 +120,18 @@ func ParseLayer(raw string) (Layer, error) {
 	return l, nil
 }
 
-// QuestionStatus enumerates whether a Plan interview question has been answered.
+// QuestionStatus enumerates whether a Plan interview question is pending, answered, or skipped.
 type QuestionStatus string
 
 const (
 	QuestionPending  QuestionStatus = "pending"
 	QuestionAnswered QuestionStatus = "answered"
+	QuestionSkipped  QuestionStatus = "skipped"
 )
 
 // IsValid reports whether q is a canonical QuestionStatus.
 func (q QuestionStatus) IsValid() bool {
-	return q == QuestionPending || q == QuestionAnswered
+	return q == QuestionPending || q == QuestionAnswered || q == QuestionSkipped
 }
 
 // Option represents a selectable choice on an interview Question.

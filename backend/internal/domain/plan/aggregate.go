@@ -59,6 +59,13 @@ type RecordAnswerParams struct {
 	AnsweredAt      time.Time
 }
 
+// SkipQuestionParams defines inputs for skipping an optional clarification question.
+type SkipQuestionParams struct {
+	QuestionID string
+	SkippedBy  string
+	SkippedAt  time.Time
+}
+
 // Plan is the aggregate root for AI-guided three-tier clarification and structured decision drafting.
 type Plan struct {
 	ID               string
@@ -300,10 +307,14 @@ func (p *Plan) AddQuestions(questions []Question, updatedBy string, now time.Tim
 }
 
 // RecordAnswer validates and records an answer (supporting multi-select, Other, and cross-role handoff),
-// updates the question status to answered, and increments Plan Version.
+// updates the question status to answered, reopens ready/applied plans to clarifying at the question's layer,
+// and increments Plan Version.
 func (p *Plan) RecordAnswer(params RecordAnswerParams) error {
-	if p.Status != StatusClarifying {
-		return ddd.NewRuleViolation("PLAN_NOT_CLARIFYING", "answers can only be recorded while plan is clarifying")
+	if p.Status == StatusArchived {
+		return ddd.NewRuleViolation("PLAN_ARCHIVED", "answers cannot be recorded on an archived plan")
+	}
+	if p.Status != StatusClarifying && p.Status != StatusReady && p.Status != StatusApplied {
+		return ddd.NewRuleViolation("INVALID_PLAN_STATUS", "unsupported plan status: "+string(p.Status))
 	}
 	qID := strings.TrimSpace(params.QuestionID)
 	if qID == "" {
@@ -319,6 +330,9 @@ func (p *Plan) RecordAnswer(params RecordAnswerParams) error {
 	}
 	if qIdx == -1 {
 		return ddd.NewRuleViolation("QUESTION_NOT_FOUND", "question not found in plan: "+qID)
+	}
+	if p.Questions[qIdx].Status == QuestionSkipped {
+		return ddd.NewRuleViolation("QUESTION_ALREADY_SKIPPED", "skipped question cannot be answered: "+qID)
 	}
 	ans, err := validateAnswerForQuestion(p.Questions[qIdx], params)
 	if err != nil {
@@ -338,8 +352,57 @@ func (p *Plan) RecordAnswer(params RecordAnswerParams) error {
 	}
 
 	p.Questions[qIdx].Status = QuestionAnswered
+	if p.Status == StatusReady || p.Status == StatusApplied {
+		p.Status = StatusClarifying
+		p.Layer = p.Questions[qIdx].Layer
+	}
 	p.UpdatedBy = ans.AnsweredBy
 	p.UpdatedAt = ans.AnsweredAt
+	p.Version++
+	return nil
+}
+
+// SkipQuestion marks an optional pending question as skipped without altering Plan Status or Layer.
+func (p *Plan) SkipQuestion(params SkipQuestionParams) error {
+	if p.Status == StatusArchived {
+		return ddd.NewRuleViolation("PLAN_ARCHIVED", "questions cannot be skipped on an archived plan")
+	}
+	if p.Status != StatusClarifying && p.Status != StatusReady && p.Status != StatusApplied {
+		return ddd.NewRuleViolation("INVALID_PLAN_STATUS", "unsupported plan status: "+string(p.Status))
+	}
+	qID := strings.TrimSpace(params.QuestionID)
+	if qID == "" {
+		return ddd.NewRuleViolation("QUESTION_ID_REQUIRED", "question_id is required")
+	}
+	skippedBy := strings.TrimSpace(params.SkippedBy)
+	if skippedBy == "" {
+		return ddd.NewRuleViolation("SKIPPED_BY_REQUIRED", "skipped_by is required")
+	}
+
+	qIdx := -1
+	for i := range p.Questions {
+		if p.Questions[i].ID == qID {
+			qIdx = i
+			break
+		}
+	}
+	if qIdx == -1 {
+		return ddd.NewRuleViolation("QUESTION_NOT_FOUND", "question not found in plan: "+qID)
+	}
+	q := p.Questions[qIdx]
+	if q.Required {
+		return ddd.NewRuleViolation("REQUIRED_QUESTION_CANNOT_SKIP", "required question cannot be skipped: "+qID)
+	}
+	if q.Status == QuestionSkipped {
+		return ddd.NewRuleViolation("QUESTION_ALREADY_SKIPPED", "question is already skipped: "+qID)
+	}
+	if q.Status == QuestionAnswered {
+		return ddd.NewRuleViolation("QUESTION_ALREADY_ANSWERED", "answered question cannot be skipped: "+qID)
+	}
+
+	p.Questions[qIdx].Status = QuestionSkipped
+	p.UpdatedBy = skippedBy
+	p.UpdatedAt = normalizeTime(params.SkippedAt)
 	p.Version++
 	return nil
 }
@@ -453,11 +516,22 @@ func (p *Plan) Archive(archivedBy string, now time.Time) error {
 	return nil
 }
 
-// PendingQuestionCount returns the number of unanswered questions in the Plan.
+// PendingQuestionCount returns the number of unanswered (pending) questions in the Plan.
 func (p *Plan) PendingQuestionCount() int {
 	count := 0
 	for _, q := range p.Questions {
 		if q.Status == QuestionPending {
+			count++
+		}
+	}
+	return count
+}
+
+// SkippedQuestionCount returns the number of skipped questions in the Plan.
+func (p *Plan) SkippedQuestionCount() int {
+	count := 0
+	for _, q := range p.Questions {
+		if q.Status == QuestionSkipped {
 			count++
 		}
 	}
@@ -570,6 +644,9 @@ func normalizeQuestion(q Question) (Question, error) {
 	}
 	if status == QuestionAnswered {
 		return Question{}, ddd.NewRuleViolation("INITIAL_QUESTION_ANSWERED_FORBIDDEN", "new questions cannot be initialized with answered status")
+	}
+	if status == QuestionSkipped {
+		return Question{}, ddd.NewRuleViolation("INITIAL_QUESTION_SKIPPED_FORBIDDEN", "new questions cannot be initialized with skipped status")
 	}
 	opts := make([]Option, 0, len(q.Options))
 	for _, o := range q.Options {

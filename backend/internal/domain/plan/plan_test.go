@@ -326,14 +326,6 @@ func TestPlan_ThreeTierInterviewMultiSelectOtherAndHandoff(t *testing.T) {
 
 	// Advancing past ready fails
 	assertRuleViolation(t, p.AdvanceLayer(), "INVALID_LAYER_TRANSITION")
-	// Recording answer after ready fails
-	assertRuleViolation(t, p.RecordAnswer(plan.RecordAnswerParams{
-		QuestionID:      "q-biz-1",
-		SelectedOptions: []string{"smb"},
-		AnsweredBy:      "usr-seller-1",
-		AnsweredRole:    "seller",
-		AnsweredAt:      t0.Add(9 * time.Minute),
-	}), "PLAN_NOT_CLARIFYING")
 
 	// SetNodeDrafts & MarkApplied (v7 -> v8 -> v9)
 	draft := plan.NodeDraft{
@@ -360,6 +352,18 @@ func TestPlan_ThreeTierInterviewMultiSelectOtherAndHandoff(t *testing.T) {
 	if p.Status != plan.StatusApplied || p.Version != 9 {
 		t.Fatalf("after MarkApplied: status=%s ver=%d", p.Status, p.Version)
 	}
+
+	// Archived plan rejects RecordAnswer with PLAN_ARCHIVED
+	if err := p.Archive("usr-owner-1", t0.Add(13*time.Minute)); err != nil {
+		t.Fatalf("Archive: %v", err)
+	}
+	assertRuleViolation(t, p.RecordAnswer(plan.RecordAnswerParams{
+		QuestionID:      "q-biz-1",
+		SelectedOptions: []string{"smb"},
+		AnsweredBy:      "usr-seller-1",
+		AnsweredRole:    "seller",
+		AnsweredAt:      t0.Add(14 * time.Minute),
+	}), "PLAN_ARCHIVED")
 }
 
 func TestValidateNodeDraftAndImpactClassification(t *testing.T) {
@@ -658,5 +662,408 @@ func TestPlan_BatchAtomicityAndTargetRoleAlignment(t *testing.T) {
 	}
 	if len(p.Questions) != 5 || p.Version != 2 || p.UpdatedBy != "usr-ops-1" {
 		t.Fatalf("unexpected state after valid AddQuestions: questions=%d ver=%d updatedBy=%s", len(p.Questions), p.Version, p.UpdatedBy)
+	}
+}
+
+func TestPlan_SkipQuestionAndLockInvariants(t *testing.T) {
+	t0 := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
+
+	if !plan.QuestionSkipped.IsValid() {
+		t.Fatalf("QuestionSkipped.IsValid() = false, want true")
+	}
+
+	// NewPlan and AddQuestions reject questions pre-initialized as QuestionSkipped
+	preSkipped := baseQuestions()
+	preSkipped[0].Status = plan.QuestionSkipped
+	_, err := plan.NewPlan(plan.NewPlanParams{
+		ID:              "plan-pre-skip",
+		BUID:            "bu-alpha",
+		Title:           "Pre-skipped attempt",
+		VisibilityGroup: "grp-alpha-core",
+		CallerGroups:    []string{"grp-alpha-core"},
+		CreatedBy:       "usr-seller-1",
+		Questions:       preSkipped,
+		Now:             t0,
+	})
+	assertRuleViolation(t, err, "INITIAL_QUESTION_SKIPPED_FORBIDDEN")
+
+	questions := append(baseQuestions(),
+		plan.Question{
+			ID:         "q-biz-opt",
+			Layer:      plan.LayerBusiness,
+			Prompt:     "Optional business context?",
+			Options:    []plan.Option{{ID: "b1", Label: "B1"}},
+			AllowOther: true,
+			TargetRole: "seller",
+			Required:   false,
+			Status:     plan.QuestionPending,
+		},
+		plan.Question{
+			ID:         "q-biz-opt-ans",
+			Layer:      plan.LayerBusiness,
+			Prompt:     "Optional business context to answer?",
+			Options:    []plan.Option{{ID: "b2", Label: "B2"}},
+			AllowOther: true,
+			TargetRole: "seller",
+			Required:   false,
+			Status:     plan.QuestionPending,
+		},
+		plan.Question{
+			ID:         "q-prod-opt",
+			Layer:      plan.LayerProduct,
+			Prompt:     "Optional product context?",
+			Options:    []plan.Option{{ID: "p1", Label: "P1"}},
+			AllowOther: true,
+			TargetRole: "bu_owner",
+			Required:   false,
+			Status:     plan.QuestionPending,
+		},
+		plan.Question{
+			ID:         "q-tech-opt",
+			Layer:      plan.LayerTechnical,
+			Prompt:     "Optional technical context?",
+			Options:    []plan.Option{{ID: "t1", Label: "T1"}},
+			AllowOther: true,
+			TargetRole: "builder",
+			Required:   false,
+			Status:     plan.QuestionPending,
+		},
+	)
+
+	p, err := plan.NewPlan(plan.NewPlanParams{
+		ID:              "plan-skip-1",
+		BUID:            "bu-alpha",
+		Title:           "Optional Skip Plan",
+		VisibilityGroup: "grp-alpha-core",
+		CallerGroups:    []string{"grp-alpha-core"},
+		SourceGroups:    []string{"grp-alpha-core"},
+		CreatedBy:       "usr-seller-1",
+		Questions:       questions,
+		Now:             t0,
+	})
+	if err != nil {
+		t.Fatalf("NewPlan: %v", err)
+	}
+
+	assertRuleViolation(t, p.AddQuestions([]plan.Question{{
+		ID:       "q-add-skip",
+		Layer:    plan.LayerBusiness,
+		Prompt:   "Pre-skipped added question",
+		Required: false,
+		Status:   plan.QuestionSkipped,
+	}}, "usr-seller-1", t0.Add(time.Minute)), "INITIAL_QUESTION_SKIPPED_FORBIDDEN")
+
+	// Validation errors on SkipQuestion
+	assertRuleViolation(t, p.SkipQuestion(plan.SkipQuestionParams{
+		QuestionID: "  ",
+		SkippedBy:  "usr-seller-1",
+		SkippedAt:  t0.Add(time.Minute),
+	}), "QUESTION_ID_REQUIRED")
+	assertRuleViolation(t, p.SkipQuestion(plan.SkipQuestionParams{
+		QuestionID: "q-biz-opt",
+		SkippedBy:  " ",
+		SkippedAt:  t0.Add(time.Minute),
+	}), "SKIPPED_BY_REQUIRED")
+	assertRuleViolation(t, p.SkipQuestion(plan.SkipQuestionParams{
+		QuestionID: "q-missing",
+		SkippedBy:  "usr-seller-1",
+		SkippedAt:  t0.Add(time.Minute),
+	}), "QUESTION_NOT_FOUND")
+	assertRuleViolation(t, p.SkipQuestion(plan.SkipQuestionParams{
+		QuestionID: "q-biz-1",
+		SkippedBy:  "usr-seller-1",
+		SkippedAt:  t0.Add(time.Minute),
+	}), "REQUIRED_QUESTION_CANNOT_SKIP")
+
+	// Skip optional question during clarifying: does not alter Status or Layer
+	if err := p.SkipQuestion(plan.SkipQuestionParams{
+		QuestionID: "q-biz-opt",
+		SkippedBy:  "usr-seller-1",
+		SkippedAt:  t0.Add(2 * time.Minute),
+	}); err != nil {
+		t.Fatalf("SkipQuestion q-biz-opt: %v", err)
+	}
+	if p.Status != plan.StatusClarifying || p.Layer != plan.LayerBusiness || p.Version != 2 {
+		t.Fatalf("unexpected plan state after skip: status=%s layer=%s ver=%d", p.Status, p.Layer, p.Version)
+	}
+	if p.PendingQuestionCount() != 6 || p.SkippedQuestionCount() != 1 {
+		t.Fatalf("counts = pending:%d skipped:%d, want 6 and 1", p.PendingQuestionCount(), p.SkippedQuestionCount())
+	}
+
+	// Skipped question is locked against re-skip and RecordAnswer
+	assertRuleViolation(t, p.SkipQuestion(plan.SkipQuestionParams{
+		QuestionID: "q-biz-opt",
+		SkippedBy:  "usr-seller-1",
+		SkippedAt:  t0.Add(3 * time.Minute),
+	}), "QUESTION_ALREADY_SKIPPED")
+	assertRuleViolation(t, p.RecordAnswer(plan.RecordAnswerParams{
+		QuestionID:      "q-biz-opt",
+		SelectedOptions: []string{"b1"},
+		AnsweredBy:      "usr-seller-1",
+		AnsweredRole:    "seller",
+		AnsweredAt:      t0.Add(3 * time.Minute),
+	}), "QUESTION_ALREADY_SKIPPED")
+
+	// Answer required & optional business questions
+	if err := p.RecordAnswer(plan.RecordAnswerParams{
+		QuestionID:      "q-biz-1",
+		SelectedOptions: []string{"smb"},
+		AnsweredBy:      "usr-seller-1",
+		AnsweredRole:    "seller",
+		AnsweredAt:      t0.Add(4 * time.Minute),
+	}); err != nil {
+		t.Fatalf("RecordAnswer q-biz-1: %v", err)
+	}
+	if err := p.RecordAnswer(plan.RecordAnswerParams{
+		QuestionID:      "q-biz-opt-ans",
+		SelectedOptions: []string{"b2"},
+		AnsweredBy:      "usr-seller-1",
+		AnsweredRole:    "seller",
+		AnsweredAt:      t0.Add(4 * time.Minute),
+	}); err != nil {
+		t.Fatalf("RecordAnswer q-biz-opt-ans: %v", err)
+	}
+	// Answered optional question cannot be skipped
+	assertRuleViolation(t, p.SkipQuestion(plan.SkipQuestionParams{
+		QuestionID: "q-biz-opt-ans",
+		SkippedBy:  "usr-seller-1",
+		SkippedAt:  t0.Add(4 * time.Minute),
+	}), "QUESTION_ALREADY_ANSWERED")
+
+	if err := p.AdvanceLayerAt("usr-seller-1", t0.Add(5*time.Minute)); err != nil {
+		t.Fatalf("AdvanceLayerAt business->product: %v", err)
+	}
+	if err := p.RecordAnswer(plan.RecordAnswerParams{
+		QuestionID:      "q-prod-1",
+		SelectedOptions: []string{"ga"},
+		AnsweredBy:      "usr-owner-1",
+		AnsweredRole:    "bu_owner",
+		AnsweredAt:      t0.Add(6 * time.Minute),
+	}); err != nil {
+		t.Fatalf("RecordAnswer q-prod-1: %v", err)
+	}
+	if err := p.AdvanceLayerAt("usr-owner-1", t0.Add(7*time.Minute)); err != nil {
+		t.Fatalf("AdvanceLayerAt product->technical: %v", err)
+	}
+	if err := p.RecordAnswer(plan.RecordAnswerParams{
+		QuestionID:      "q-tech-1",
+		SelectedOptions: []string{"api"},
+		AnsweredBy:      "usr-builder-1",
+		AnsweredRole:    "builder",
+		AnsweredAt:      t0.Add(8 * time.Minute),
+	}); err != nil {
+		t.Fatalf("RecordAnswer q-tech-1: %v", err)
+	}
+	if err := p.AdvanceLayerAt("usr-builder-1", t0.Add(9*time.Minute)); err != nil {
+		t.Fatalf("AdvanceLayerAt technical->ready: %v", err)
+	}
+	if p.Status != plan.StatusReady {
+		t.Fatalf("Status = %s, want ready", p.Status)
+	}
+
+	// Skip optional product question in StatusReady: stays StatusReady & LayerTechnical
+	verBeforeReadySkip := p.Version
+	if err := p.SkipQuestion(plan.SkipQuestionParams{
+		QuestionID: "q-prod-opt",
+		SkippedBy:  "usr-owner-1",
+		SkippedAt:  t0.Add(10 * time.Minute),
+	}); err != nil {
+		t.Fatalf("SkipQuestion in ready: %v", err)
+	}
+	if p.Status != plan.StatusReady || p.Layer != plan.LayerTechnical || p.Version != verBeforeReadySkip+1 {
+		t.Fatalf("unexpected state after skip in ready: status=%s layer=%s ver=%d", p.Status, p.Layer, p.Version)
+	}
+	assertRuleViolation(t, p.RecordAnswer(plan.RecordAnswerParams{
+		QuestionID:      "q-prod-opt",
+		SelectedOptions: []string{"p1"},
+		AnsweredBy:      "usr-owner-1",
+		AnsweredRole:    "bu_owner",
+		AnsweredAt:      t0.Add(10 * time.Minute),
+	}), "QUESTION_ALREADY_SKIPPED")
+
+	// MarkApplied and skip optional technical question in StatusApplied: stays StatusApplied
+	if err := p.SetNodeDrafts([]plan.NodeDraft{{
+		ID:        "draft-skip",
+		Title:     "Keep SLA",
+		NodeType:  decision.NodePromise,
+		Summary:   "Standard SLA",
+		Operation: plan.OperationUpsert,
+	}}, "usr-builder-1", t0.Add(11*time.Minute)); err != nil {
+		t.Fatalf("SetNodeDrafts: %v", err)
+	}
+	if err := p.MarkApplied("grp-alpha-core", "usr-owner-1", t0.Add(12*time.Minute)); err != nil {
+		t.Fatalf("MarkApplied: %v", err)
+	}
+	verBeforeAppliedSkip := p.Version
+	if err := p.SkipQuestion(plan.SkipQuestionParams{
+		QuestionID: "q-tech-opt",
+		SkippedBy:  "usr-builder-1",
+		SkippedAt:  t0.Add(13 * time.Minute),
+	}); err != nil {
+		t.Fatalf("SkipQuestion in applied: %v", err)
+	}
+	if p.Status != plan.StatusApplied || p.Layer != plan.LayerTechnical || p.Version != verBeforeAppliedSkip+1 {
+		t.Fatalf("unexpected state after skip in applied: status=%s layer=%s ver=%d", p.Status, p.Layer, p.Version)
+	}
+	if p.PendingQuestionCount() != 0 || p.SkippedQuestionCount() != 3 {
+		t.Fatalf("counts = pending:%d skipped:%d, want 0 and 3", p.PendingQuestionCount(), p.SkippedQuestionCount())
+	}
+
+	// Archived plan rejects SkipQuestion and RecordAnswer with PLAN_ARCHIVED
+	if err := p.Archive("usr-owner-1", t0.Add(14*time.Minute)); err != nil {
+		t.Fatalf("Archive: %v", err)
+	}
+	assertRuleViolation(t, p.SkipQuestion(plan.SkipQuestionParams{
+		QuestionID: "q-tech-opt",
+		SkippedBy:  "usr-builder-1",
+		SkippedAt:  t0.Add(15 * time.Minute),
+	}), "PLAN_ARCHIVED")
+	assertRuleViolation(t, p.RecordAnswer(plan.RecordAnswerParams{
+		QuestionID:      "q-biz-1",
+		SelectedOptions: []string{"ent"},
+		AnsweredBy:      "usr-seller-1",
+		AnsweredRole:    "seller",
+		AnsweredAt:      t0.Add(15 * time.Minute),
+	}), "PLAN_ARCHIVED")
+}
+
+func TestPlan_ReopenFromReadyAndAppliedWithSequentialAdvance(t *testing.T) {
+	t0 := time.Date(2026, 12, 27, 11, 0, 0, 0, time.UTC)
+
+	questions := append(baseQuestions(), plan.Question{
+		ID:         "q-prod-opt",
+		Layer:      plan.LayerProduct,
+		Prompt:     "Optional product follow-up?",
+		Options:    []plan.Option{{ID: "p1", Label: "P1"}, {ID: "p2", Label: "P2"}},
+		AllowOther: true,
+		TargetRole: "bu_owner",
+		Required:   false,
+		Status:     plan.QuestionPending,
+	})
+
+	p, err := plan.NewPlan(plan.NewPlanParams{
+		ID:              "plan-reopen-1",
+		BUID:            "bu-alpha",
+		Title:           "Reopen & Sequential Advance",
+		VisibilityGroup: "grp-alpha-core",
+		CallerGroups:    []string{"grp-alpha-core"},
+		SourceGroups:    []string{"grp-alpha-core"},
+		CreatedBy:       "usr-seller-1",
+		Questions:       questions,
+		Now:             t0,
+	})
+	if err != nil {
+		t.Fatalf("NewPlan: %v", err)
+	}
+
+	// Complete all required questions to reach StatusReady
+	if err := p.RecordAnswer(plan.RecordAnswerParams{
+		QuestionID: "q-biz-1", SelectedOptions: []string{"smb"},
+		AnsweredBy: "usr-seller-1", AnsweredRole: "seller", AnsweredAt: t0.Add(time.Minute),
+	}); err != nil {
+		t.Fatalf("RecordAnswer q-biz-1: %v", err)
+	}
+	if err := p.AdvanceLayerAt("usr-seller-1", t0.Add(2*time.Minute)); err != nil {
+		t.Fatalf("AdvanceLayerAt business->product: %v", err)
+	}
+	if err := p.RecordAnswer(plan.RecordAnswerParams{
+		QuestionID: "q-prod-1", SelectedOptions: []string{"opt-in"},
+		AnsweredBy: "usr-owner-1", AnsweredRole: "bu_owner", AnsweredAt: t0.Add(3*time.Minute),
+	}); err != nil {
+		t.Fatalf("RecordAnswer q-prod-1: %v", err)
+	}
+	if err := p.AdvanceLayerAt("usr-owner-1", t0.Add(4*time.Minute)); err != nil {
+		t.Fatalf("AdvanceLayerAt product->technical: %v", err)
+	}
+	if err := p.RecordAnswer(plan.RecordAnswerParams{
+		QuestionID: "q-tech-1", SelectedOptions: []string{"api"},
+		AnsweredBy: "usr-builder-1", AnsweredRole: "builder", AnsweredAt: t0.Add(5*time.Minute),
+	}); err != nil {
+		t.Fatalf("RecordAnswer q-tech-1: %v", err)
+	}
+	if err := p.AdvanceLayerAt("usr-builder-1", t0.Add(6*time.Minute)); err != nil {
+		t.Fatalf("AdvanceLayerAt technical->ready: %v", err)
+	}
+	if p.Status != plan.StatusReady || p.Layer != plan.LayerTechnical {
+		t.Fatalf("want ready/technical, got %s/%s", p.Status, p.Layer)
+	}
+
+	// Reopen from StatusReady by answering an optional product-layer question
+	verReady := p.Version
+	if err := p.RecordAnswer(plan.RecordAnswerParams{
+		QuestionID:      "q-prod-opt",
+		SelectedOptions: []string{"p1"},
+		AnsweredBy:      "usr-owner-1",
+		AnsweredRole:    "bu_owner",
+		AnsweredAt:      t0.Add(7 * time.Minute),
+	}); err != nil {
+		t.Fatalf("RecordAnswer reopen from ready: %v", err)
+	}
+	if p.Status != plan.StatusClarifying || p.Layer != plan.LayerProduct || p.Version != verReady+1 {
+		t.Fatalf("after reopen from ready: status=%s layer=%s ver=%d (want clarifying/product/%d)", p.Status, p.Layer, p.Version, verReady+1)
+	}
+	if p.PendingQuestionCount() != 0 {
+		t.Fatalf("PendingQuestionCount = %d, want 0", p.PendingQuestionCount())
+	}
+
+	// Must advance sequentially: product -> technical -> ready
+	if err := p.AdvanceLayerAt("usr-owner-1", t0.Add(8*time.Minute)); err != nil {
+		t.Fatalf("AdvanceLayerAt product->technical after reopen: %v", err)
+	}
+	if p.Status != plan.StatusClarifying || p.Layer != plan.LayerTechnical {
+		t.Fatalf("after 1st step: status=%s layer=%s", p.Status, p.Layer)
+	}
+	if err := p.AdvanceLayerAt("usr-builder-1", t0.Add(9*time.Minute)); err != nil {
+		t.Fatalf("AdvanceLayerAt technical->ready after reopen: %v", err)
+	}
+	if p.Status != plan.StatusReady || p.Layer != plan.LayerTechnical {
+		t.Fatalf("after 2nd step: status=%s layer=%s", p.Status, p.Layer)
+	}
+
+	// MarkApplied, then reopen from StatusApplied by updating a business-layer answer
+	if err := p.SetNodeDrafts([]plan.NodeDraft{{
+		ID:        "draft-reopen",
+		Title:     "Rollout Policy",
+		NodeType:  decision.NodePromise,
+		Summary:   "Updated policy",
+		Operation: plan.OperationUpsert,
+	}}, "usr-builder-1", t0.Add(10*time.Minute)); err != nil {
+		t.Fatalf("SetNodeDrafts: %v", err)
+	}
+	if err := p.MarkApplied("grp-alpha-core", "usr-owner-1", t0.Add(11*time.Minute)); err != nil {
+		t.Fatalf("MarkApplied: %v", err)
+	}
+	verApplied := p.Version
+	if err := p.RecordAnswer(plan.RecordAnswerParams{
+		QuestionID:      "q-biz-1",
+		SelectedOptions: []string{"ent"},
+		AnsweredBy:      "usr-seller-1",
+		AnsweredRole:    "seller",
+		AnsweredAt:      t0.Add(12 * time.Minute),
+	}); err != nil {
+		t.Fatalf("RecordAnswer reopen from applied: %v", err)
+	}
+	if p.Status != plan.StatusClarifying || p.Layer != plan.LayerBusiness || p.Version != verApplied+1 {
+		t.Fatalf("after reopen from applied: status=%s layer=%s ver=%d (want clarifying/business/%d)", p.Status, p.Layer, p.Version, verApplied+1)
+	}
+
+	// Sequential advance from business -> product -> technical -> ready
+	if err := p.AdvanceLayerAt("usr-seller-1", t0.Add(13*time.Minute)); err != nil {
+		t.Fatalf("AdvanceLayerAt business->product: %v", err)
+	}
+	if p.Layer != plan.LayerProduct || p.Status != plan.StatusClarifying {
+		t.Fatalf("want clarifying/product, got %s/%s", p.Status, p.Layer)
+	}
+	if err := p.AdvanceLayerAt("usr-owner-1", t0.Add(14*time.Minute)); err != nil {
+		t.Fatalf("AdvanceLayerAt product->technical: %v", err)
+	}
+	if p.Layer != plan.LayerTechnical || p.Status != plan.StatusClarifying {
+		t.Fatalf("want clarifying/technical, got %s/%s", p.Status, p.Layer)
+	}
+	if err := p.AdvanceLayerAt("usr-builder-1", t0.Add(15*time.Minute)); err != nil {
+		t.Fatalf("AdvanceLayerAt technical->ready: %v", err)
+	}
+	if p.Status != plan.StatusReady || p.Layer != plan.LayerTechnical {
+		t.Fatalf("want ready/technical, got %s/%s", p.Status, p.Layer)
 	}
 }
