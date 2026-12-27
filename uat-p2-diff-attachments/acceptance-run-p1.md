@@ -6,10 +6,10 @@
 
 - 必驗案例 6 個（規格共 6 個案例，核准例外 0 個）：通過 6 個、未通過 0 個
 - 指令：cd frontend && PLAYWRIGHT_JUNIT_OUTPUT_NAME={junit_dir}/playwright.xml npx playwright test e2e/uat-p2-diff-attachments.spec.ts
-- 開始：2026-12-28T00:03:33.165+08:00
-- 結束：2026-12-28T00:03:40.339+08:00
+- 開始：2026-12-28T00:15:17.253+08:00
+- 結束：2026-12-28T00:15:23.863+08:00
 - 測試指令結束碼：0
-- HEAD：b17481c13079f4868c41100fccbac66ebb424855
+- HEAD：9ff3e201532553f93b3d3666f6cba6d2cb05045b
 - 規格：docs/acceptance/uat-p2-diff-attachments.md
 - 規格雜湊：d121472560f57198baa8f761d4aad7d6cd18e7bd
 - 核准紀錄版本：v1
@@ -20,7 +20,7 @@
 - ac_trace.py 所在 commit：70be87bbd5d0047bd0f3c848fa07a9c3092da3db
 - ac_trace.py 位於受測工作目錄之外：是
 - 執行型態：事後回放
-- 執行目錄：/Users/eason/playground/project/ai-sdlc-team-platform-p1/.scratch/ac-runs/164764ba
+- 執行目錄：/Users/eason/playground/project/ai-sdlc-team-platform-p1/.scratch/ac-runs/62e47047
 
 ## 未通過案例
 
