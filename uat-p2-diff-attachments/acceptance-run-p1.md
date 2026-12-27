@@ -6,10 +6,10 @@
 
 - 必驗案例 6 個（規格共 6 個案例，核准例外 0 個）：通過 6 個、未通過 0 個
 - 指令：cd frontend && PLAYWRIGHT_JUNIT_OUTPUT_NAME={junit_dir}/playwright.xml npx playwright test e2e/uat-p2-diff-attachments.spec.ts
-- 開始：2026-12-28T00:37:22.381+08:00
-- 結束：2026-12-28T00:37:29.217+08:00
+- 開始：2026-12-28T00:48:16.985+08:00
+- 結束：2026-12-28T00:48:23.828+08:00
 - 測試指令結束碼：0
-- HEAD：934b01261539e56748f1865bd42ff9c4d347f382
+- HEAD：b8e9ca01746434c0e3a8443caf89cdca5ce62137
 - 規格：docs/acceptance/uat-p2-diff-attachments.md
 - 規格雜湊：d121472560f57198baa8f761d4aad7d6cd18e7bd
 - 核准紀錄版本：v1
@@ -17,10 +17,10 @@
 - 作業系統：Darwin
 - ac_trace.py 路徑：/Users/eason/playground/workflow/bdd-acceptance/tools/ac_trace.py
 - ac_trace.py 內容雜湊：2387219ccdf6e7a71a1372792325d8b18cc9857d
-- ac_trace.py 所在 commit：70be87bbd5d0047bd0f3c848fa07a9c3092da3db
+- ac_trace.py 所在 commit：63384a4c08593fca7b2d1cfa2ec668ca74ebdeb1
 - ac_trace.py 位於受測工作目錄之外：是
 - 執行型態：事後回放
-- 執行目錄：/Users/eason/playground/project/ai-sdlc-team-platform-p1/.scratch/ac-runs/4faa0634
+- 執行目錄：/Users/eason/playground/project/ai-sdlc-team-platform-p1/.scratch/ac-runs/09cd732c
 
 ## 未通過案例
 
