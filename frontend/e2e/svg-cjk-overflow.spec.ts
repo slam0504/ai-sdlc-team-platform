@@ -160,6 +160,54 @@ test('SVG_CJK_Overflow_WorkspaceMapAndMindmapStayWithinCardBounds', async ({ pag
   expect(wsSurrogateCard!.texts[0].content.endsWith('…')).toBe(true);
   expect(() => encodeURIComponent(wsSurrogateCard!.texts[0].content)).not.toThrow();
 
+  // 1b. Open NodeDetailDrawer for the long CJK title node and verify close button stays single-line
+  await wsSvg.getByTestId(wsLongTitleCard!.nodeTestId).click();
+  const drawer = page.getByTestId('s2-node-drawer');
+  await expect(drawer).toBeVisible({ timeout: 10_000 });
+  await expect(drawer.locator('.s2-drawer-title')).toContainText(LONG_CJK_TITLE_1, {
+    timeout: 10_000,
+  });
+
+  const closeBtn = drawer.getByTestId('s2-node-drawer-close');
+  await expect(closeBtn).toBeVisible({ timeout: 10_000 });
+  const closeMeasure = await closeBtn.evaluate((btn) => {
+    const style = window.getComputedStyle(btn);
+    const rect = btn.getBoundingClientRect();
+    const textNode = Array.from(btn.childNodes).find(
+      (n) => n.nodeType === Node.TEXT_NODE && (n.textContent || '').trim().length > 0,
+    );
+    if (!textNode) {
+      throw new Error('Missing text node in s2-node-drawer-close');
+    }
+    const range = document.createRange();
+    range.selectNodeContents(textNode);
+    return {
+      whiteSpace: style.whiteSpace,
+      flexShrink: style.flexShrink,
+      height: rect.height,
+      textClientRectsCount: range.getClientRects().length,
+    };
+  });
+  expect(closeMeasure.whiteSpace).toBe('nowrap');
+  expect(closeMeasure.flexShrink).toBe('0');
+  expect(closeMeasure.height).toBeLessThanOrEqual(42);
+  expect(closeMeasure.textClientRectsCount).toBe(1);
+
+  const reviseBtn = drawer.getByTestId('s2-node-drawer-revise-btn');
+  await expect(reviseBtn).toBeVisible({ timeout: 10_000 });
+  const reviseMeasure = await reviseBtn.evaluate((btn) => {
+    const style = window.getComputedStyle(btn);
+    return {
+      whiteSpace: style.whiteSpace,
+      flexShrink: style.flexShrink,
+    };
+  });
+  expect(reviseMeasure.whiteSpace).toBe('nowrap');
+  expect(reviseMeasure.flexShrink).toBe('0');
+
+  await closeBtn.click();
+  await expect(drawer).toBeHidden({ timeout: 10_000 });
+
   // 2. Create a construction_epc Plan with a long CJK title to verify Mindmap SVG
   await page.getByTestId('s2-nav-new-plan').click();
   const domainSelect = page.getByTestId('s2-domain-pack-select');
