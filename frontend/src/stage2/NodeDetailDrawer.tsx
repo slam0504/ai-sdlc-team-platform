@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { ApiProblemError, isAbortError } from '../api/client';
 import { useAbortableAction } from '../hooks/useAbortableAction';
 import type { DecisionNode, UserInfo } from '../types/api';
 import { stage2Api, type InlineGateItem, type NodeComment } from './api';
@@ -38,6 +39,29 @@ function lifecycleBadgeClass(state: string): string {
   return 'badge';
 }
 
+function isVersionConflictError(err: unknown): boolean {
+  if (err instanceof ApiProblemError) {
+    const code = (err.problem.code || '').toUpperCase();
+    return (
+      err.problem.status === 409 ||
+      err.problem.status === 412 ||
+      code === 'VERSION_CONFLICT' ||
+      code === 'ETAG_MISMATCH'
+    );
+  }
+  if (err && typeof err === 'object' && 'problem' in err) {
+    const p = (err as { problem?: { status?: number; code?: string } }).problem;
+    const code = (p?.code || '').toUpperCase();
+    return (
+      p?.status === 409 ||
+      p?.status === 412 ||
+      code === 'VERSION_CONFLICT' ||
+      code === 'ETAG_MISMATCH'
+    );
+  }
+  return false;
+}
+
 function HumanErrorBanner({ error }: { error: unknown }) {
   if (!error) return null;
   const info = humanizeError(error);
@@ -70,14 +94,27 @@ export function NodeDetailDrawer({
   const [editRulesText, setEditRulesText] = useState('');
   const [editCornerCasesText, setEditCornerCasesText] = useState('');
   const [reviseStatus, setReviseStatus] = useState('');
+  const [conflictLatestNode, setConflictLatestNode] = useState<DecisionNode | null>(null);
 
   const [commentBody, setCommentBody] = useState('');
   const [gateNotes, setGateNotes] = useState<Record<string, string>>({});
 
   const loadAction = useAbortableAction();
   const reviseAction = useAbortableAction();
+  const conflictLoadAction = useAbortableAction();
   const commentAction = useAbortableAction();
   const gateAction = useAbortableAction();
+
+  const isEditingRef = useRef(isEditing);
+  isEditingRef.current = isEditing;
+  const pollAbortRef = useRef<AbortController | null>(null);
+  const pollEpochRef = useRef(0);
+
+  const invalidateInFlightPoll = useCallback(() => {
+    pollAbortRef.current?.abort();
+    pollAbortRef.current = null;
+    pollEpochRef.current += 1;
+  }, []);
 
   const isReadOnlyUser =
     user.roles.includes('auditor') ||
@@ -95,8 +132,28 @@ export function NodeDetailDrawer({
     setEditCornerCasesText((target.corner_cases || []).join('\n'));
   }, []);
 
+  const enterEditing = useCallback(
+    (target: DecisionNode) => {
+      // Abort and invalidate any in-flight poll before switching to edit mode so v2 cannot advance v1 aggregate_version
+      invalidateInFlightPoll();
+      hydrateEditForm(target);
+      isEditingRef.current = true;
+      setIsEditing(true);
+      setConflictLatestNode(null);
+      reviseAction.setError(null);
+      conflictLoadAction.setError(null);
+    },
+    [invalidateInFlightPoll, hydrateEditForm, reviseAction.setError, conflictLoadAction.setError],
+  );
+
+  const exitEditing = useCallback(() => {
+    isEditingRef.current = false;
+    setIsEditing(false);
+  }, []);
+
   const loadDetails = useCallback(async () => {
     if (!buId || !nodeId) return;
+    invalidateInFlightPoll();
     const res = await loadAction.run(async ({ signal }) => {
       const [fetchedNode, commentsRes, gatesRes] = await Promise.all([
         stage2Api.getDecisionNode(buId, nodeId, signal),
@@ -109,28 +166,92 @@ export function NodeDetailDrawer({
       return { fetchedNode, comments: commentsRes.items || [], gates: matchingGates };
     });
     if (res.ok) {
-      setNode(res.data.fetchedNode);
       setComments(res.data.comments);
-      setGates(res.data.gates);
-      hydrateEditForm(res.data.fetchedNode);
+      if (!isEditingRef.current) {
+        setNode(res.data.fetchedNode);
+        setGates(res.data.gates);
+        hydrateEditForm(res.data.fetchedNode);
+      }
     }
-  }, [buId, nodeId, loadAction.run, hydrateEditForm]);
+  }, [buId, nodeId, invalidateInFlightPoll, loadAction.run, hydrateEditForm]);
+
+  const silentPollDetails = useCallback(async () => {
+    if (!buId || !nodeId || document.visibilityState === 'hidden') return;
+    pollAbortRef.current?.abort();
+    const controller = new AbortController();
+    pollAbortRef.current = controller;
+    pollEpochRef.current += 1;
+    const epoch = pollEpochRef.current;
+    const isCurrent = () => !controller.signal.aborted && pollEpochRef.current === epoch;
+
+    try {
+      if (isEditingRef.current) {
+        // Keep node aggregate_version and edit* drafts untouched while user is editing
+        const commentsRes = await stage2Api.listNodeComments(buId, nodeId, controller.signal);
+        if (!isCurrent()) return;
+        setComments(commentsRes.items || []);
+      } else {
+        const [commentsRes, fetchedNode, gatesRes] = await Promise.all([
+          stage2Api.listNodeComments(buId, nodeId, controller.signal),
+          stage2Api.getDecisionNode(buId, nodeId, controller.signal),
+          stage2Api.listInlineGates(buId, undefined, 'pending', controller.signal),
+        ]);
+        if (!isCurrent()) return;
+        setComments(commentsRes.items || []);
+        // Re-check editing state and epoch before updating node/gates to prevent stale-draft 409 bypass
+        if (isEditingRef.current || pollEpochRef.current !== epoch) {
+          return;
+        }
+        setNode(fetchedNode);
+        setGates((gatesRes.items || []).filter((g) => g.target_aggregate_id === nodeId));
+      }
+    } catch (err) {
+      if (isAbortError(err)) return;
+      // Silent background polling does not surface transient errors or clear user drafts
+    } finally {
+      if (pollAbortRef.current === controller) {
+        pollAbortRef.current = null;
+      }
+    }
+  }, [buId, nodeId]);
 
   useEffect(() => {
     if (!nodeId || !buId) {
       setNode(null);
       setComments([]);
       setGates([]);
-      setIsEditing(false);
+      exitEditing();
       setReviseStatus('');
+      setConflictLatestNode(null);
+      conflictLoadAction.setError(null);
       setCommentBody('');
       return;
     }
-    setIsEditing(false);
+    exitEditing();
     setReviseStatus('');
+    setConflictLatestNode(null);
+    conflictLoadAction.setError(null);
     setCommentBody('');
     void loadDetails();
-  }, [buId, nodeId, loadDetails]);
+  }, [buId, nodeId, exitEditing, loadDetails, conflictLoadAction.setError]);
+
+  useEffect(() => {
+    if (!nodeId || !buId) return;
+    const timerId = window.setInterval(() => {
+      void silentPollDetails();
+    }, 3000);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void silentPollDetails();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.clearInterval(timerId);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      invalidateInFlightPoll();
+    };
+  }, [buId, nodeId, silentPollDetails, invalidateInFlightPoll]);
 
   useEffect(() => {
     if (!nodeId) return;
@@ -158,7 +279,10 @@ export function NodeDetailDrawer({
       reviseAction.setError(new Error('決策標題與摘要不可為空。'));
       return;
     }
+    invalidateInFlightPoll();
     setReviseStatus('');
+    setConflictLatestNode(null);
+    conflictLoadAction.setError(null);
     const res = await reviseAction.run(async ({ signal, isCurrent }) => {
       const updated = await stage2Api.reviseDecisionNode(
         buId,
@@ -178,11 +302,38 @@ export function NodeDetailDrawer({
     if (res.ok) {
       setNode(res.data);
       hydrateEditForm(res.data);
-      setIsEditing(false);
+      setConflictLatestNode(null);
+      reviseAction.setError(null);
+      conflictLoadAction.setError(null);
+      exitEditing();
       setReviseStatus(`已儲存修訂內容（目前為第 ${res.data.aggregate_version} 版）。`);
       await onNodeUpdated?.(res.data);
       await loadDetails();
     }
+  }
+
+  async function handleLoadLatestForConflict() {
+    if (!buId || !node) return;
+    invalidateInFlightPoll();
+    const res = await conflictLoadAction.run(async ({ signal, isCurrent }) => {
+      const latest = await stage2Api.getDecisionNode(buId, node.node_id, signal);
+      if (!isCurrent()) throw new DOMException('Aborted', 'AbortError');
+      return latest;
+    });
+    if (res.ok) {
+      setNode(res.data);
+      setConflictLatestNode(res.data);
+      reviseAction.setError(null);
+    }
+  }
+
+  function handleAdoptLatest() {
+    if (!conflictLatestNode) return;
+    setNode(conflictLatestNode);
+    hydrateEditForm(conflictLatestNode);
+    setConflictLatestNode(null);
+    reviseAction.setError(null);
+    conflictLoadAction.setError(null);
   }
 
   async function handleCreateComment(e: FormEvent) {
@@ -190,6 +341,7 @@ export function NodeDetailDrawer({
     if (!buId || !nodeId || isReadOnlyUser) return;
     const trimmed = commentBody.trim();
     if (!trimmed) return;
+    invalidateInFlightPoll();
     const res = await commentAction.run(async ({ signal, isCurrent }) => {
       const created = await stage2Api.createNodeComment(buId, nodeId, trimmed, signal);
       if (!isCurrent()) throw new DOMException('Aborted', 'AbortError');
@@ -289,10 +441,13 @@ export function NodeDetailDrawer({
                     }
                     onClick={() => {
                       if (!isEditing) {
-                        hydrateEditForm(node);
+                        enterEditing(node);
+                      } else {
+                        exitEditing();
+                        setConflictLatestNode(null);
+                        reviseAction.setError(null);
+                        conflictLoadAction.setError(null);
                       }
-                      setIsEditing((prev) => !prev);
-                      reviseAction.setError(null);
                     }}
                   >
                     {isEditing ? '取消修訂' : '修訂內容'}
@@ -307,6 +462,97 @@ export function NodeDetailDrawer({
 
                 {reviseStatus ? <div className="alert alert-ok">{reviseStatus}</div> : null}
                 <HumanErrorBanner error={reviseAction.error} />
+                <HumanErrorBanner error={conflictLoadAction.error} />
+
+                {isEditing && isVersionConflictError(reviseAction.error) && !conflictLatestNode ? (
+                  <div className="s2-drawer-conflict-banner" data-testid="s2-conflict-banner">
+                    <div className="s2-muted" style={{ color: '#FDE68A' }}>
+                      偵測到版本衝突：您可以先載入遠端最新版，與目前草稿並排比對後再決定保留草稿重送或採用最新版。
+                    </div>
+                    <div className="row-actions">
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        data-testid="s2-conflict-load-latest-btn"
+                        disabled={conflictLoadAction.loading || reviseAction.loading}
+                        onClick={() => void handleLoadLatestForConflict()}
+                      >
+                        {conflictLoadAction.loading ? '載入最新版中...' : '載入最新版並並排比對'}
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+
+                {isEditing && conflictLatestNode ? (
+                  <div className="s2-drawer-conflict-panel" data-testid="s2-conflict-diff-panel">
+                    <div className="s2-drawer-section-head">
+                      <strong>
+                        版本衝突並排比對（遠端第 {conflictLatestNode.aggregate_version} 版 vs 我的草稿）
+                      </strong>
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        data-testid="s2-conflict-adopt-latest-btn"
+                        disabled={reviseAction.loading}
+                        onClick={handleAdoptLatest}
+                      >
+                        一鍵採用最新版
+                      </button>
+                    </div>
+                    <div className="s2-muted">
+                      您的編輯草稿已完整保留；可直接按「儲存修訂」以第 {conflictLatestNode.aggregate_version} 版送出，或點擊「一鍵採用最新版」。
+                    </div>
+                    <div className="s2-drawer-conflict-grid">
+                      <div className="s2-drawer-conflict-col" data-testid="s2-conflict-remote-col">
+                        <div className="s2-drawer-conflict-col-title">
+                          遠端最新版（第 {conflictLatestNode.aggregate_version} 版）
+                        </div>
+                        <div className="s2-drawer-conflict-field">
+                          <span className="s2-drawer-kv-label">標題</span>
+                          <div>{conflictLatestNode.title}</div>
+                        </div>
+                        <div className="s2-drawer-conflict-field">
+                          <span className="s2-drawer-kv-label">摘要</span>
+                          <div>{conflictLatestNode.summary}</div>
+                        </div>
+                        <div className="s2-drawer-conflict-field">
+                          <span className="s2-drawer-kv-label">業務規範</span>
+                          <div className="s2-drawer-conflict-pre">
+                            {(conflictLatestNode.rules || []).join('\n') || '（無）'}
+                          </div>
+                        </div>
+                        <div className="s2-drawer-conflict-field">
+                          <span className="s2-drawer-kv-label">邊界情境</span>
+                          <div className="s2-drawer-conflict-pre">
+                            {(conflictLatestNode.corner_cases || []).join('\n') || '（無）'}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="s2-drawer-conflict-col" data-testid="s2-conflict-draft-col">
+                        <div className="s2-drawer-conflict-col-title">我的草稿</div>
+                        <div className="s2-drawer-conflict-field">
+                          <span className="s2-drawer-kv-label">標題</span>
+                          <div>{editTitle || '（空白）'}</div>
+                        </div>
+                        <div className="s2-drawer-conflict-field">
+                          <span className="s2-drawer-kv-label">摘要</span>
+                          <div>{editSummary || '（空白）'}</div>
+                        </div>
+                        <div className="s2-drawer-conflict-field">
+                          <span className="s2-drawer-kv-label">業務規範</span>
+                          <div className="s2-drawer-conflict-pre">{editRulesText || '（無）'}</div>
+                        </div>
+                        <div className="s2-drawer-conflict-field">
+                          <span className="s2-drawer-kv-label">邊界情境</span>
+                          <div className="s2-drawer-conflict-pre">
+                            {editCornerCasesText || '（無）'}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
 
                 {isEditing ? (
                   <form className="form-stack" onSubmit={(e) => void handleSaveRevision(e)}>
@@ -376,7 +622,10 @@ export function NodeDetailDrawer({
                         disabled={reviseAction.loading}
                         onClick={() => {
                           hydrateEditForm(node);
-                          setIsEditing(false);
+                          exitEditing();
+                          setConflictLatestNode(null);
+                          reviseAction.setError(null);
+                          conflictLoadAction.setError(null);
                         }}
                       >
                         取消
