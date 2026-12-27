@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { WorkspaceMapNode, WorkspaceOverviewResponse } from './api';
 import { humanizeEdgeType, humanizeLifecycleState, humanizeNodeType } from './humanize';
+import { truncateByVisualWidth } from './svgText';
 
 interface WorkspaceMapProps {
   overview: WorkspaceOverviewResponse | null;
@@ -19,8 +20,8 @@ const NODE_STATE_COLOR: Record<string, string> = {
   Dropped: '#64748B',
 };
 
-function shortLabel(text: string, maxLen: number): string {
-  return text.length > maxLen ? `${text.slice(0, maxLen - 1)}…` : text;
+function shortLabel(text: string, maxVisualUnits: number): string {
+  return truncateByVisualWidth(text, maxVisualUnits);
 }
 
 export function WorkspaceMap({
@@ -250,6 +251,9 @@ export function WorkspaceMap({
                     >
                       <path d="M 0 1 L 10 5 L 0 9 z" fill="#818CF8" />
                     </marker>
+                    <clipPath id="s2-ws-card-clip">
+                      <rect x="0" y="0" width={cardW - 10} height={cardH} rx={8} />
+                    </clipPath>
                   </defs>
 
                   {/* Spatial Zone Headers */}
@@ -320,10 +324,10 @@ export function WorkspaceMap({
                       const placed = nodePositions.get(node.node_id);
                       if (!placed) return null;
                       const dotColor = NODE_STATE_COLOR[node.lifecycle_state] || '#818CF8';
-                      const shortTitle = shortLabel(node.title, 26);
+                      const shortTitle = shortLabel(node.title, 28);
                       const subLabel = shortLabel(
                         `${humanizeNodeType(node.node_type)} · ${humanizeLifecycleState(node.lifecycle_state)}`,
-                        34,
+                        36,
                       );
 
                       return (
@@ -354,13 +358,33 @@ export function WorkspaceMap({
                             strokeWidth={1.25}
                           />
                           <circle cx={16} cy={22} r={4.2} fill={dotColor} />
-                          <text x={27} y={26} fill="#EEF0F6" fontSize={12.5} fontWeight={600}>
+                          <text
+                            x={27}
+                            y={26}
+                            fill="#EEF0F6"
+                            fontSize={12.5}
+                            fontWeight={600}
+                            clipPath="url(#s2-ws-card-clip)"
+                          >
                             {shortTitle}
                           </text>
-                          <text x={14} y={48} fill="#949BB0" fontSize={10.8}>
+                          <text
+                            x={14}
+                            y={48}
+                            fill="#949BB0"
+                            fontSize={10.8}
+                            clipPath="url(#s2-ws-card-clip)"
+                          >
                             {subLabel}
                           </text>
-                          <text x={cardW - 14} y={64} fill="#818CF8" fontSize={10} textAnchor="end">
+                          <text
+                            x={cardW - 14}
+                            y={64}
+                            fill="#818CF8"
+                            fontSize={10}
+                            textAnchor="end"
+                            clipPath="url(#s2-ws-card-clip)"
+                          >
                             檢視與討論 →
                           </text>
                         </g>
@@ -406,7 +430,7 @@ export function WorkspaceMap({
                     <td>
                       <div style={{ fontWeight: 600 }}>{n.title}</div>
                       {n.summary ? (
-                        <div className="s2-muted">{shortLabel(n.summary, 68)}</div>
+                        <div className="s2-muted">{shortLabel(n.summary, 110)}</div>
                       ) : null}
                     </td>
                     <td>{humanizeLifecycleState(n.lifecycle_state)}</td>
