@@ -438,6 +438,8 @@ export function WorkspaceShell({
             ) : (
               activePlans.map((p) => {
                 const answered = p.questions.filter((q) => q.status === 'answered').length;
+                const skipped = p.questions.filter((q) => q.status === 'skipped').length;
+                const pending = p.questions.filter((q) => q.status === 'pending').length;
                 const total = p.questions.length;
                 const pendingGates = summaryByPlanId.get(p.plan_id)?.pending_gate_count ?? 0;
                 const isSelected = activeView === 'new-plan' && activePlan?.plan_id === p.plan_id;
@@ -453,7 +455,11 @@ export function WorkspaceShell({
                     : pendingGates > 0
                       ? `待簽 ${pendingGates}`
                       : total > 0
-                        ? `${answered}/${total}`
+                        ? p.status === 'clarifying' && pending === 0
+                          ? '待推進'
+                          : skipped > 0
+                            ? `${answered}答·${skipped}略/${total}`
+                            : `${answered}/${total}`
                         : '進行中';
 
                 return (

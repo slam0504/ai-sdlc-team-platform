@@ -50,6 +50,7 @@ export interface WorkspacePlanSummaryItem {
   etag: string;
   pending_questions: number;
   answered_questions: number;
+  skipped_questions?: number;
   total_questions: number;
   draft_count: number;
   pending_gate_count: number;
@@ -120,7 +121,7 @@ export interface PlanQuestion {
   allow_other: boolean;
   target_role?: string;
   required: boolean;
-  status: string;
+  status: 'pending' | 'answered' | 'skipped';
 }
 
 export interface PlanAnswer {
@@ -505,6 +506,46 @@ export const stage2Api = {
       body: JSON.stringify(payload),
       signal,
     });
+  },
+
+  skipQuestion(
+    buId: string,
+    planId: string,
+    questionId: string,
+    etag: string,
+    signal?: AbortSignal,
+  ): Promise<PlanDetail> {
+    return requestStage2<PlanDetail>(
+      buUrl(
+        buId,
+        `/plans/${encodeURIComponent(planId)}/questions/${encodeURIComponent(questionId)}/skip`,
+      ),
+      {
+        method: 'POST',
+        ifMatch: etag,
+        idempotent: true,
+        body: JSON.stringify({}),
+        signal,
+      },
+    );
+  },
+
+  advancePlanLayer(
+    buId: string,
+    planId: string,
+    etag: string,
+    signal?: AbortSignal,
+  ): Promise<PlanDetail> {
+    return requestStage2<PlanDetail>(
+      buUrl(buId, `/plans/${encodeURIComponent(planId)}/advance-layer`),
+      {
+        method: 'POST',
+        ifMatch: etag,
+        idempotent: true,
+        body: JSON.stringify({}),
+        signal,
+      },
+    );
   },
 
   getImpactPreview(
