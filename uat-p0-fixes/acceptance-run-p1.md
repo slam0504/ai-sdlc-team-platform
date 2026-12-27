@@ -6,10 +6,10 @@
 
 - 必驗案例 6 個（規格共 6 個案例，核准例外 0 個）：通過 6 個、未通過 0 個
 - 指令：cd frontend && PLAYWRIGHT_JUNIT_OUTPUT_NAME={junit_dir}/playwright.xml npx playwright test e2e/uat-p0-fixes.spec.ts
-- 開始：2026-12-27T18:19:03.123+08:00
-- 結束：2026-12-27T18:19:14.855+08:00
+- 開始：2026-12-27T18:29:25.437+08:00
+- 結束：2026-12-27T18:29:37.316+08:00
 - 測試指令結束碼：0
-- HEAD：1ba1822897f3a5a02058e3dc40b634f98c844541
+- HEAD：ff98cd60d5c7dea48d94b70562614d47da1b541b
 - 規格：docs/acceptance/uat-p0-fixes.md
 - 規格雜湊：08f4fb9c92252df2d8b3ae27676d643bb92d9632
 - 核准紀錄版本：v1
@@ -20,7 +20,7 @@
 - ac_trace.py 所在 commit：d4d3b564e6a329065244dd87d438892330a3656e
 - ac_trace.py 位於受測工作目錄之外：是
 - 執行型態：事後回放
-- 執行目錄：/Users/eason/playground/project/ai-sdlc-team-platform-p1/.scratch/ac-runs/6964e1ff
+- 執行目錄：/Users/eason/playground/project/ai-sdlc-team-platform-p1/.scratch/ac-runs/b0047858
 
 ## 未通過案例
 
