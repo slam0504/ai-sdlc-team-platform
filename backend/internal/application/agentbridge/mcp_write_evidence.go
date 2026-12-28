@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	ddd "github.com/slam0504/go-ddd-core/domain"
@@ -217,6 +218,16 @@ func (s *Service) TaskRunSubmitEvidence(ctx context.Context, principal identity.
 	})
 	if err != nil {
 		return SubmitEvidenceResult{}, err
+	}
+	if !replay.Replayed && s.delegationAdvancer != nil {
+		if advErr := s.delegationAdvancer.OnEvidenceSubmitted(ctx, cmd.BUID, replay.Response.NodeID, principal.OwnerUserID, replay.Response.SubmittedAt); advErr != nil {
+			slog.WarnContext(ctx, "plan delegation advancer failed on taskrun.submit_evidence",
+				"bu_id", cmd.BUID,
+				"node_id", replay.Response.NodeID,
+				"owner_user_id", principal.OwnerUserID,
+				"error", advErr,
+			)
+		}
 	}
 	return replay.Response, nil
 }

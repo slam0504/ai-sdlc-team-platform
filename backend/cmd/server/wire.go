@@ -179,6 +179,14 @@ func BuildServerHandler(ctx context.Context, pool *pgxpool.Pool, cfg ServerConfi
 	}
 	planSvc.WithPlanReopenHook(delegationSvc.MarkStaleOnPlanReopen).WithPlanTxLocker(planLocker)
 	delegationSvc.WithPlanTxLocker(planLocker)
+	delegationAdvancer := appplan.NewDelegationAdvancer(appplan.DelegationAdvancerConfig{
+		TxManager:      reentrantTxMgr,
+		DelegationRepo: planDelegationRepo,
+		SnapshotStore:  planDelegationRepo,
+		EventStore:     es,
+		IDGen:          platform.NewULIDGenerator(),
+	})
+	delegationSvc.WithReconciler(delegationAdvancer)
 
 	opsRepo := adapterops.NewPostgresRepository(pool)
 	if cfg.AppEnv == "development" {
@@ -191,6 +199,7 @@ func BuildServerHandler(ctx context.Context, pool *pgxpool.Pool, cfg ServerConfi
 	discussionSvc := appdiscussion.NewService(discussionRepo, decRepo, platform.NewULIDGenerator())
 	agentSvc.WithDiscussionStore(discussionRepo)
 	agentSvc.WithPlanDelegation(planRepo, planDelegationRepo, planDelegationRepo)
+	agentSvc.WithDelegationAdvancer(delegationAdvancer)
 	attachmentRepo := postgres.NewAttachmentRepository(pool)
 	attachmentSvc := appattachment.NewService(attachmentRepo, decRepo, platform.NewULIDGenerator())
 	meetingRepo := postgres.NewMeetingRepository(pool)

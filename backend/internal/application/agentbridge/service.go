@@ -18,23 +18,24 @@ import (
 
 // Service orchestrates personal AI Agent profiles, handoff packages, and MCP tool use cases.
 type Service struct {
-	profiles    portsagent.ProfileStore
-	renderer    portsagent.HandoffRenderer
-	txManager   database.TxManager
-	events      auditstore.EventStore
-	idem        auditstore.IdempotencyStore
-	decisions   auditstore.DecisionRepository
-	gates       auditstore.GateRepository
-	discussions discussionstore.Store
-	plans       planstore.Repository
-	delegations plandelegation.Repository
-	snapshots   plandelegation.SnapshotStore
-	decisionSvc *appdecision.Service
-	gateSvc     *appgate.Service
-	taskRuns    portsagent.TaskRunStore
-	eventIDGen  idgen.Generator
-	mcpEndpoint string
-	now         func() time.Time
+	profiles           portsagent.ProfileStore
+	renderer           portsagent.HandoffRenderer
+	txManager          database.TxManager
+	events             auditstore.EventStore
+	idem               auditstore.IdempotencyStore
+	decisions          auditstore.DecisionRepository
+	gates              auditstore.GateRepository
+	discussions        discussionstore.Store
+	plans              planstore.Repository
+	delegations        plandelegation.Repository
+	snapshots          plandelegation.SnapshotStore
+	delegationAdvancer plandelegation.StateAdvancer
+	decisionSvc        *appdecision.Service
+	gateSvc            *appgate.Service
+	taskRuns           portsagent.TaskRunStore
+	eventIDGen         idgen.Generator
+	mcpEndpoint        string
+	now                func() time.Time
 }
 
 // NewService constructs an agentbridge.Service via constructor injection.
@@ -110,5 +111,11 @@ func (s *Service) WithPlanDelegation(
 	if snapshots != nil {
 		s.snapshots = snapshots
 	}
+	return s
+}
+
+// WithDelegationAdvancer injects an optional StateAdvancer for goal.start and taskrun.submit_evidence lifecycle hooks.
+func (s *Service) WithDelegationAdvancer(advancer plandelegation.StateAdvancer) *Service {
+	s.delegationAdvancer = advancer
 	return s
 }
