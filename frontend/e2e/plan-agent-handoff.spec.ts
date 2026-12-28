@@ -321,6 +321,36 @@ test('PAH_UC6_1_DelegationGateLockOnboardingZeroPlaintextPATAndLiveRefresh', asy
     timeout: 10_000,
   });
 
+  // Simulate sync_degraded flag from read-time reconciliation failure on overview & delegations
+  await page.route('**/api/v1/business-units/bu-alpha/workspace/overview', async (route) => {
+    const response = await route.fetch();
+    const json = (await response.json()) as {
+      plans_summary: {
+        items: Array<{
+          plan_id: string;
+          delegation_status: string;
+          delegation_sync_degraded: boolean;
+        }>;
+      };
+    };
+    for (const item of json.plans_summary.items) {
+      if (item.plan_id === planId) {
+        item.delegation_status = 'building';
+        item.delegation_sync_degraded = true;
+      }
+    }
+    await route.fulfill({
+      status: response.status(),
+      headers: { ...response.headers(), 'content-type': 'application/json' },
+      body: JSON.stringify(json),
+    });
+  });
+
+  await page.getByTestId('s2-nav-plans').click();
+  await expect(page.getByTestId(`plan-delegation-degraded-${planId}`)).toHaveText('同步異常', {
+    timeout: 10_000,
+  });
+
   await page.unroute('**/api/v1/business-units/bu-alpha/workspace/overview');
 
   // 7. Real backend Plan Reopen -> marks non-terminal delegation as stale ("已過期")
