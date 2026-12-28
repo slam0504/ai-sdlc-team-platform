@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { isAbortError } from '../api/client';
+import { GhostLinkLogo } from '../components/GhostLinkLogo';
 import { ProblemAlert } from '../components/ProblemAlert';
 import type { BusinessUnit, UserInfo } from '../types/api';
 import {
@@ -484,14 +485,14 @@ export function WorkspaceShell({
     <div className="s2-shell" data-testid="s2-workspace-shell">
       <aside className="s2-sidebar" aria-label="Workspace navigation">
         <div className="s2-brand">
-          <div className="s2-brand-mark">AW</div>
+          <GhostLinkLogo size="md" />
           <div>
-            <div className="s2-brand-name">AllWill</div>
-            <div className="s2-brand-sub">決策協作工作台</div>
+            <div className="s2-brand-name">GhostLink</div>
+            <div className="s2-brand-sub">神經網路協作節點</div>
           </div>
         </div>
 
-        <nav className="s2-nav-group" aria-label="AllWill primary navigation">
+        <nav className="s2-nav-group" aria-label="GhostLink primary navigation">
           <button
             type="button"
             className="s2-nav-btn primary-cta"
@@ -692,7 +693,7 @@ export function WorkspaceShell({
         <header className="s2-topbar">
           <div className="s2-topbar-identity">
             <strong className="s2-topbar-title">
-              {activeBu ? activeBu.name : 'AllWill 工作區'}
+              {activeBu ? activeBu.name : 'GhostLink 工作區'}
             </strong>
             <span className="s2-topbar-sep" aria-hidden="true">
               /

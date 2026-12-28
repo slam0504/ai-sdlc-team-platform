@@ -343,7 +343,7 @@ export function PlanWorkbench({
         plan.etag,
         {
           draft_bindings: draftBindings,
-          confirmation_note: `Applied plan ${plan.title} via AllWill workbench`,
+          confirmation_note: `Applied plan ${plan.title} via GhostLink workbench`,
         },
         signal,
       );
