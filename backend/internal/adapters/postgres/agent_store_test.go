@@ -70,7 +70,7 @@ func TestAgentProfileStore_GetUpsertAndNotFound(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get p2: %v", err)
 	}
-	if got2.AgentType != agent.AgentClaudeCode || got2.OutputFormat != agent.FormatJSON || len(got2.EnabledTools) != 6 {
+	if got2.AgentType != agent.AgentClaudeCode || got2.OutputFormat != agent.FormatJSON || !slices.Equal(got2.EnabledTools, p2.EnabledTools) {
 		t.Fatalf("Get p2 mismatch: %+v", got2)
 	}
 }

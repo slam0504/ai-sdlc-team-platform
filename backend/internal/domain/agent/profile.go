@@ -25,6 +25,10 @@ const (
 	ToolGoalStart             = "goal.start"
 	ToolTaskRunSubmitEvidence = "taskrun.submit_evidence"
 	ToolGateRequestApproval   = "gate.request_approval"
+	ToolPlanReadSpec          = "plan.read_spec"
+	ToolPlanReadChanges       = "plan.read_changes"
+	ToolPlanStartBuild        = "plan.start_build"
+	ToolPlanSubmitEvidence    = "plan.submit_evidence"
 
 	defaultWorkspaceTemplate = "~/workspace/{bu_id}"
 	maxWorkspaceTemplateLen  = 256
@@ -38,9 +42,13 @@ var validTools = []string{
 	ToolGoalStart,
 	ToolTaskRunSubmitEvidence,
 	ToolGateRequestApproval,
+	ToolPlanReadSpec,
+	ToolPlanReadChanges,
+	ToolPlanStartBuild,
+	ToolPlanSubmitEvidence,
 }
 
-// ValidToolNames returns the canonical list of 6 supported MCP tools.
+// ValidToolNames returns the canonical list of supported MCP tools.
 func ValidToolNames() []string {
 	return slices.Clone(validTools)
 }

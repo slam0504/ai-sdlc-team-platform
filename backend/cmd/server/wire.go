@@ -190,6 +190,7 @@ func BuildServerHandler(ctx context.Context, pool *pgxpool.Pool, cfg ServerConfi
 	discussionRepo := postgres.NewDiscussionRepository(pool)
 	discussionSvc := appdiscussion.NewService(discussionRepo, decRepo, platform.NewULIDGenerator())
 	agentSvc.WithDiscussionStore(discussionRepo)
+	agentSvc.WithPlanDelegation(planRepo, planDelegationRepo, planDelegationRepo)
 	attachmentRepo := postgres.NewAttachmentRepository(pool)
 	attachmentSvc := appattachment.NewService(attachmentRepo, decRepo, platform.NewULIDGenerator())
 	meetingRepo := postgres.NewMeetingRepository(pool)
