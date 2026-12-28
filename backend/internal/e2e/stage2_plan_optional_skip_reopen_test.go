@@ -515,10 +515,10 @@ func TestPOSR_S03_1_AppliedReopenManualAdvanceAndReapplyUpsert(t *testing.T) {
 func TestPOSR_S04_1_ETagConcurrencyConflictAndGroupACLGuards(t *testing.T) {
 	recordS2Source(t, "POSR_S04_1", "TestPOSR_S04_1_ETagConcurrencyConflictAndGroupACLGuards", "本機測試 PostgreSQL 16 + HTTP API + 多群組多角色 JWT")
 	env := startStage2Server(t)
-	sellerJWT := env.devLogin(t, "eason.seller@example.com")   // groups: grp-sales, grp-alpha-core
-	builderJWT := env.devLogin(t, "dev.builder@example.com")    // groups: grp-eng, grp-alpha-core (no grp-sales)
-	auditorJWT := env.devLogin(t, "audit.viewer@example.com")   // read-only role
-	betaJWT := env.devLogin(t, "beta.builder@example.com")      // cross-BU
+	sellerJWT := env.devLogin(t, "eason.seller@example.com")  // groups: grp-sales, grp-alpha-core
+	builderJWT := env.devLogin(t, "dev.builder@example.com")  // groups: grp-eng, grp-alpha-core (no grp-sales)
+	auditorJWT := env.devLogin(t, "audit.viewer@example.com") // read-only role
+	betaJWT := env.devLogin(t, "beta.builder@example.com")    // cross-BU
 
 	p := env.createPlan(t, sellerJWT, "bu-alpha", map[string]any{
 		"title":            "POSR ACL & ETag Guard",

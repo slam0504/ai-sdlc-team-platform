@@ -229,3 +229,73 @@ export interface AuditEventsResponse {
   last_hash: string;
   items: AuditEventItem[];
 }
+
+export type DelegationStatus =
+  | 'none'
+  | 'delegated'
+  | 'building'
+  | 'delivered'
+  | 'stale'
+  | 'revoked';
+
+export type EligibilityReason =
+  | 'plan_not_applied'
+  | 'gate_pending'
+  | 'gate_not_passed'
+  | 'no_agent_profile'
+  | 'no_active_pat'
+  | 'role_forbidden';
+
+export interface PlanDelegationRecord {
+  delegation_id: string;
+  plan_id: string;
+  bu_id: string;
+  owner_user_id: string;
+  status: Exclude<DelegationStatus, 'none'>;
+  snapshot_version: number;
+  applied_node_ids: string[];
+  started_node_ids: string[];
+  completed_node_ids: string[];
+  version: number;
+  sync_error: string;
+  sync_degraded: boolean;
+  delegated_at: string;
+  updated_at: string;
+}
+
+export interface PlanHandoffPackage {
+  agent_type: AgentType;
+  config_file_name: string;
+  config_snippet: string;
+  command_template: string;
+  bu_id: string;
+  plan_id: string;
+  delegation_id: string;
+  snapshot_version: number;
+  title: string;
+  goal: string;
+  applied_node_ids: string[];
+  mcp_endpoint: string;
+  output_format: OutputFormat;
+  work_brief: string;
+  generated_at: string;
+}
+
+export interface DelegationEligibilityResponse {
+  eligible: boolean;
+  reasons: Array<EligibilityReason | string>;
+  has_agent_profile: boolean;
+  has_active_pat: boolean;
+  existing_delegation: PlanDelegationRecord | null;
+}
+
+export interface DelegationWithHandoffResponse {
+  delegation: PlanDelegationRecord;
+  handoff: PlanHandoffPackage;
+  refreshed: boolean;
+}
+
+export interface ListPlanDelegationsResponse {
+  items: PlanDelegationRecord[];
+  sync_degraded: boolean;
+}

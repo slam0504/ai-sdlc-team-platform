@@ -12,23 +12,30 @@ import (
 	portsagent "github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/agentbridge"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/auditstore"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/discussionstore"
+	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/plandelegation"
+	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/planstore"
 )
 
-// Service orchestrates personal AI Agent profiles, handoff packages, and the 6 MCP tool use cases.
+// Service orchestrates personal AI Agent profiles, handoff packages, and MCP tool use cases.
 type Service struct {
-	profiles    portsagent.ProfileStore
-	renderer    portsagent.HandoffRenderer
-	txManager   database.TxManager
-	idem        auditstore.IdempotencyStore
-	decisions   auditstore.DecisionRepository
-	gates       auditstore.GateRepository
-	discussions discussionstore.Store
-	decisionSvc *appdecision.Service
-	gateSvc     *appgate.Service
-	taskRuns    portsagent.TaskRunStore
-	eventIDGen  idgen.Generator
-	mcpEndpoint string
-	now         func() time.Time
+	profiles           portsagent.ProfileStore
+	renderer           portsagent.HandoffRenderer
+	txManager          database.TxManager
+	events             auditstore.EventStore
+	idem               auditstore.IdempotencyStore
+	decisions          auditstore.DecisionRepository
+	gates              auditstore.GateRepository
+	discussions        discussionstore.Store
+	plans              planstore.Repository
+	delegations        plandelegation.Repository
+	snapshots          plandelegation.SnapshotStore
+	delegationAdvancer plandelegation.StateAdvancer
+	decisionSvc        *appdecision.Service
+	gateSvc            *appgate.Service
+	taskRuns           portsagent.TaskRunStore
+	eventIDGen         idgen.Generator
+	mcpEndpoint        string
+	now                func() time.Time
 }
 
 // NewService constructs an agentbridge.Service via constructor injection.
@@ -52,6 +59,7 @@ func NewService(
 		profiles:    profiles,
 		renderer:    renderer,
 		txManager:   txManager,
+		events:      events,
 		idem:        idem,
 		decisions:   decisions,
 		gates:       gates,
@@ -85,5 +93,29 @@ func (s *Service) WithDiscussionStore(store discussionstore.Store) *Service {
 	if store != nil {
 		s.discussions = store
 	}
+	return s
+}
+
+// WithPlanDelegation injects Plan and PlanDelegation repositories and snapshot store for Plan-level MCP tools.
+func (s *Service) WithPlanDelegation(
+	plans planstore.Repository,
+	delegations plandelegation.Repository,
+	snapshots plandelegation.SnapshotStore,
+) *Service {
+	if plans != nil {
+		s.plans = plans
+	}
+	if delegations != nil {
+		s.delegations = delegations
+	}
+	if snapshots != nil {
+		s.snapshots = snapshots
+	}
+	return s
+}
+
+// WithDelegationAdvancer injects an optional StateAdvancer for goal.start and taskrun.submit_evidence lifecycle hooks.
+func (s *Service) WithDelegationAdvancer(advancer plandelegation.StateAdvancer) *Service {
+	s.delegationAdvancer = advancer
 	return s
 }

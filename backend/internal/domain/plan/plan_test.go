@@ -968,7 +968,7 @@ func TestPlan_ReopenFromReadyAndAppliedWithSequentialAdvance(t *testing.T) {
 	}
 	if err := p.RecordAnswer(plan.RecordAnswerParams{
 		QuestionID: "q-prod-1", SelectedOptions: []string{"opt-in"},
-		AnsweredBy: "usr-owner-1", AnsweredRole: "bu_owner", AnsweredAt: t0.Add(3*time.Minute),
+		AnsweredBy: "usr-owner-1", AnsweredRole: "bu_owner", AnsweredAt: t0.Add(3 * time.Minute),
 	}); err != nil {
 		t.Fatalf("RecordAnswer q-prod-1: %v", err)
 	}
@@ -977,7 +977,7 @@ func TestPlan_ReopenFromReadyAndAppliedWithSequentialAdvance(t *testing.T) {
 	}
 	if err := p.RecordAnswer(plan.RecordAnswerParams{
 		QuestionID: "q-tech-1", SelectedOptions: []string{"api"},
-		AnsweredBy: "usr-builder-1", AnsweredRole: "builder", AnsweredAt: t0.Add(5*time.Minute),
+		AnsweredBy: "usr-builder-1", AnsweredRole: "builder", AnsweredAt: t0.Add(5 * time.Minute),
 	}); err != nil {
 		t.Fatalf("RecordAnswer q-tech-1: %v", err)
 	}

@@ -46,6 +46,20 @@ export function BuOverviewCards({
           const ops = ov?.blocks.operations;
           const pendingTotal =
             (seller?.pending_gates ?? 0) + (builder?.pending_gates ?? 0);
+          const planItems = ov?.plans_summary?.items ?? [];
+          const delegatedCount = planItems.filter((i) => i.delegation_status === 'delegated').length;
+          const buildingCount = planItems.filter((i) => i.delegation_status === 'building').length;
+          const deliveredCount = planItems.filter((i) => i.delegation_status === 'delivered').length;
+          const staleCount = planItems.filter((i) => i.delegation_status === 'stale').length;
+          const hasDegradedDelegation = planItems.some((i) => i.delegation_sync_degraded);
+          const delegationParts: string[] = [];
+          if (delegatedCount > 0) delegationParts.push(`已委派 ${delegatedCount}`);
+          if (buildingCount > 0) delegationParts.push(`Agent 實作中 ${buildingCount}`);
+          if (deliveredCount > 0) delegationParts.push(`已交付 ${deliveredCount}`);
+          if (staleCount > 0) delegationParts.push(`已過期 ${staleCount}`);
+          if (hasDegradedDelegation) delegationParts.push('同步異常');
+          const delegationSummaryText =
+            delegationParts.length > 0 ? delegationParts.join(' · ') : '尚無委派';
 
           return (
             <div
@@ -107,6 +121,10 @@ export function BuOverviewCards({
                         ? `${ops.report_count} 份週報 · ${ops.open_feedback_count} 待處理 · ${ops.planned_feedback_count} 已規劃`
                         : '—'}
                     </span>
+                  </div>
+                  <div className="s2-bu-card-row" data-testid={`bu-card-delegations-${bu.bu_id}`}>
+                    <span className="s2-bu-card-label">Agent 委派</span>
+                    <span>{delegationSummaryText}</span>
                   </div>
                   {ops?.latest_report_title ? (
                     <div className="s2-bu-card-pulse" title={ops.latest_report_title}>

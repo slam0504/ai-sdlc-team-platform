@@ -9,6 +9,7 @@ import {
   type PlanDetail,
   type PlanQuestion,
 } from './api';
+import { DelegationCard } from './DelegationCard';
 import {
   buildPreviewKey,
   buildVerifiedDraftBindings,
@@ -34,9 +35,11 @@ interface PlanWorkbenchProps {
   buId: string;
   user: UserInfo;
   initialPlan: PlanDetail | null;
+  delegationRefreshTick?: number;
   onPlanUpdated: (plan: PlanDetail) => void;
   onWorkspaceChanged: () => Promise<void>;
   onSelectNode?: (nodeId: string) => void;
+  onNavigateToAgentSettings?: () => void;
 }
 
 const LAYERS: Array<{ key: 'business' | 'product' | 'technical' }> = [
@@ -62,9 +65,11 @@ export function PlanWorkbench({
   buId,
   user,
   initialPlan,
+  delegationRefreshTick = 0,
   onPlanUpdated,
   onWorkspaceChanged,
   onSelectNode,
+  onNavigateToAgentSettings,
 }: PlanWorkbenchProps) {
   const [plan, setPlan] = useState<PlanDetail | null>(initialPlan);
   const [prompt, setPrompt] = useState('');
@@ -91,6 +96,7 @@ export function PlanWorkbench({
   const [drawerNodeId, setDrawerNodeId] = useState<string | null>(null);
   const [selectedDraftPreview, setSelectedDraftPreview] = useState<ImpactPreviewNode | null>(null);
   const [appliedNodeIdByDraftId, setAppliedNodeIdByDraftId] = useState<Record<string, string>>({});
+  const [localDelegationTick, setLocalDelegationTick] = useState(0);
 
   const previewAction = useAbortableAction();
   const writeAction = useAbortableAction();
@@ -878,6 +884,7 @@ export function PlanWorkbench({
                     }}
                     onDecided={async () => {
                       await loadPreviewAndGates(plan);
+                      setLocalDelegationTick((t) => t + 1);
                       await onWorkspaceChanged();
                     }}
                   />
@@ -885,6 +892,17 @@ export function PlanWorkbench({
               )}
             </div>
           </section>
+
+          {!user.roles.includes('platform_admin') && !user.roles.includes('auditor') ? (
+            <DelegationCard
+              buId={buId}
+              plan={plan}
+              user={user}
+              refreshTick={delegationRefreshTick + localDelegationTick}
+              onNavigateToAgentSettings={onNavigateToAgentSettings}
+              onDelegationChanged={onWorkspaceChanged}
+            />
+          ) : null}
 
           <section className="s2-card form-stack">
             <div className="form-stack" data-testid="s2-plan-layers">

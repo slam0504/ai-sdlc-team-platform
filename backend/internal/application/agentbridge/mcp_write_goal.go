@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -155,6 +156,16 @@ func (s *Service) GoalStart(ctx context.Context, principal identity.Principal, c
 	})
 	if err != nil {
 		return TaskRunPayloadV1{}, err
+	}
+	if !replay.Replayed && s.delegationAdvancer != nil {
+		if advErr := s.delegationAdvancer.OnGoalStarted(ctx, cmd.BUID, nodeIDStr, principal.OwnerUserID, replay.Response.StartedAt); advErr != nil {
+			slog.WarnContext(ctx, "plan delegation advancer failed on goal.start",
+				"bu_id", cmd.BUID,
+				"node_id", nodeIDStr,
+				"owner_user_id", principal.OwnerUserID,
+				"error", advErr,
+			)
+		}
 	}
 	return replay.Response, nil
 }

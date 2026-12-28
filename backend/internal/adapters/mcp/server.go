@@ -72,7 +72,37 @@ type gateRequestApprovalInput struct {
 	Bindings               map[string]string `json:"bindings" jsonschema:"Required Gate3 bindings"`
 }
 
-// NewServer creates the MCP server with the 6 authorized personal agent tools.
+type planReadSpecInput struct {
+	BUID   string `json:"bu_id" jsonschema:"Business unit ID"`
+	PlanID string `json:"plan_id" jsonschema:"Target Plan ID"`
+}
+
+type planReadChangesInput struct {
+	BUID                string `json:"bu_id" jsonschema:"Business unit ID"`
+	PlanID              string `json:"plan_id" jsonschema:"Target Plan ID"`
+	BaseSnapshotVersion *int   `json:"base_snapshot_version,omitempty" jsonschema:"Optional base snapshot version to diff from"`
+}
+
+type planStartBuildInput struct {
+	BUID           string `json:"bu_id" jsonschema:"Business unit ID"`
+	PlanID         string `json:"plan_id" jsonschema:"Target Plan ID"`
+	NodeID         string `json:"node_id,omitempty" jsonschema:"Optional node_id within delegation applied_node_ids"`
+	OwnerUserID    string `json:"owner_user_id" jsonschema:"Owner user ID matching PAT owner"`
+	IdempotencyKey string `json:"idempotency_key" jsonschema:"UUID v4 idempotency key"`
+}
+
+type planSubmitEvidenceInput struct {
+	BUID           string `json:"bu_id" jsonschema:"Business unit ID"`
+	PlanID         string `json:"plan_id" jsonschema:"Target Plan ID"`
+	NodeID         string `json:"node_id" jsonschema:"Completed node_id within delegation applied_node_ids"`
+	OwnerUserID    string `json:"owner_user_id" jsonschema:"Owner user ID matching PAT owner"`
+	IdempotencyKey string `json:"idempotency_key" jsonschema:"UUID v4 idempotency key"`
+	CommitSHA      string `json:"commit_sha" jsonschema:"40-char lowercase git commit SHA"`
+	PRRef          string `json:"pr_ref" jsonschema:"Pull request reference"`
+	Summary        string `json:"summary,omitempty" jsonschema:"Optional implementation summary"`
+}
+
+// NewServer creates the MCP server with the authorized personal agent tools (6 node-level + 4 plan-level).
 func NewServer(agentSvc *appagent.Service) *mcpSDK.Server {
 	srv := mcpSDK.NewServer(&mcpSDK.Implementation{Name: "ai-sdlc-intranet-mcp-gateway", Version: "1.0.0"}, nil)
 
@@ -176,6 +206,64 @@ func NewServer(agentSvc *appagent.Service) *mcpSDK.Server {
 			IfMatch:                in.IfMatch,
 			IdempotencyKey:         in.IdempotencyKey,
 			Bindings:               in.Bindings,
+		})
+		return nil, out, err
+	})
+
+	mcpSDK.AddTool(srv, &mcpSDK.Tool{
+		Name:        agent.ToolPlanReadSpec,
+		Description: "Read frozen Plan specification snapshot and decision nodes for an authorized delegation.",
+	}, func(ctx context.Context, _ *mcpSDK.CallToolRequest, in planReadSpecInput) (*mcpSDK.CallToolResult, appagent.PlanReadSpecResult, error) {
+		p, _ := PrincipalFromContext(ctx)
+		out, err := agentSvc.PlanReadSpec(ctx, p, appagent.PlanReadSpecCommand{
+			BUID:   in.BUID,
+			PlanID: in.PlanID,
+		})
+		return nil, out, err
+	})
+
+	mcpSDK.AddTool(srv, &mcpSDK.Tool{
+		Name:        agent.ToolPlanReadChanges,
+		Description: "Diff current frozen Plan specification snapshot against a base snapshot version.",
+	}, func(ctx context.Context, _ *mcpSDK.CallToolRequest, in planReadChangesInput) (*mcpSDK.CallToolResult, appagent.PlanReadChangesResult, error) {
+		p, _ := PrincipalFromContext(ctx)
+		out, err := agentSvc.PlanReadChanges(ctx, p, appagent.PlanReadChangesCommand{
+			BUID:                in.BUID,
+			PlanID:              in.PlanID,
+			BaseSnapshotVersion: in.BaseSnapshotVersion,
+		})
+		return nil, out, err
+	})
+
+	mcpSDK.AddTool(srv, &mcpSDK.Tool{
+		Name:        agent.ToolPlanStartBuild,
+		Description: "Start build on an authorized Plan delegation (delegated -> building, idempotent).",
+	}, func(ctx context.Context, _ *mcpSDK.CallToolRequest, in planStartBuildInput) (*mcpSDK.CallToolResult, appagent.PlanStartBuildResult, error) {
+		p, _ := PrincipalFromContext(ctx)
+		out, err := agentSvc.PlanStartBuild(ctx, p, appagent.PlanStartBuildCommand{
+			BUID:           in.BUID,
+			PlanID:         in.PlanID,
+			NodeID:         in.NodeID,
+			OwnerUserID:    in.OwnerUserID,
+			IdempotencyKey: in.IdempotencyKey,
+		})
+		return nil, out, err
+	})
+
+	mcpSDK.AddTool(srv, &mcpSDK.Tool{
+		Name:        agent.ToolPlanSubmitEvidence,
+		Description: "Submit implementation evidence for an applied node in an authorized Plan delegation.",
+	}, func(ctx context.Context, _ *mcpSDK.CallToolRequest, in planSubmitEvidenceInput) (*mcpSDK.CallToolResult, appagent.PlanSubmitEvidenceResult, error) {
+		p, _ := PrincipalFromContext(ctx)
+		out, err := agentSvc.PlanSubmitEvidence(ctx, p, appagent.PlanSubmitEvidenceCommand{
+			BUID:           in.BUID,
+			PlanID:         in.PlanID,
+			NodeID:         in.NodeID,
+			OwnerUserID:    in.OwnerUserID,
+			IdempotencyKey: in.IdempotencyKey,
+			CommitSHA:      in.CommitSHA,
+			PRRef:          in.PRRef,
+			Summary:        in.Summary,
 		})
 		return nil, out, err
 	})
