@@ -1,5 +1,5 @@
 import type { PlanDetail, WorkspacePlanSummaryItem } from './api';
-import { humanizeLayer, humanizePlanStatus } from './humanize';
+import { humanizeDelegationStatus, humanizeLayer, humanizePlanStatus } from './humanize';
 
 interface PlansListViewProps {
   buId: string;
@@ -55,7 +55,20 @@ export function PlansListView({
                   ? 100
                   : 0;
             const pct = p.status === 'clarifying' && rawPct >= 100 ? 90 : rawPct;
-            const pendingGateCount = summaryByPlanId.get(p.plan_id)?.pending_gate_count ?? 0;
+            const summary = summaryByPlanId.get(p.plan_id);
+            const pendingGateCount = summary?.pending_gate_count ?? 0;
+            const delStatus = summary?.delegation_status ?? 'none';
+            const delCompleted = summary?.delegation_completed_nodes ?? 0;
+            const delTotal = summary?.delegation_total_nodes ?? 0;
+            const delSyncDegraded = summary?.delegation_sync_degraded ?? false;
+            const delBadgeCls =
+              delStatus === 'delivered'
+                ? 'badge s2-badge-new'
+                : delStatus === 'stale'
+                  ? 'badge s2-badge-stale'
+                  : delStatus === 'revoked'
+                    ? 'badge s2-badge-unchanged'
+                    : 'badge';
             const statusCls =
               p.status === 'applied'
                 ? 'badge s2-badge-new'
@@ -118,6 +131,22 @@ export function PlansListView({
                   >
                     Pending gates: {pendingGateCount}
                   </span>
+                  {delStatus && delStatus !== 'none' ? (
+                    <span
+                      className={delBadgeCls}
+                      data-testid={`plan-delegation-status-${p.plan_id}`}
+                    >
+                      {humanizeDelegationStatus(delStatus, delCompleted, delTotal)}
+                    </span>
+                  ) : null}
+                  {delSyncDegraded ? (
+                    <span
+                      className="badge s2-badge-stale"
+                      data-testid={`plan-delegation-degraded-${p.plan_id}`}
+                    >
+                      同步異常
+                    </span>
+                  ) : null}
                 </div>
               </article>
             );

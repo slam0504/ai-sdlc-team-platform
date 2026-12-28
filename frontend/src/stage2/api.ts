@@ -4,7 +4,15 @@ import {
   clearStoredSessionToken,
   getStoredSessionToken,
 } from '../api/client';
-import type { DecisionNode, GateDecision, ProblemDetails } from '../types/api';
+import type {
+  DecisionNode,
+  DelegationEligibilityResponse,
+  DelegationStatus,
+  DelegationWithHandoffResponse,
+  GateDecision,
+  ListPlanDelegationsResponse,
+  ProblemDetails,
+} from '../types/api';
 
 export interface WorkspaceBlockStats {
   node_count: number;
@@ -56,6 +64,10 @@ export interface WorkspacePlanSummaryItem {
   pending_gate_count: number;
   pending_gate_ids: string[];
   source_feedback_id?: string;
+  delegation_status: DelegationStatus | string;
+  delegation_sync_degraded: boolean;
+  delegation_completed_nodes: number;
+  delegation_total_nodes: number;
 }
 
 export interface PendingQuestionSummary {
@@ -784,6 +796,42 @@ export const stage2Api = {
         body: JSON.stringify(payload),
         signal,
       },
+    );
+  },
+
+  getDelegationEligibility(
+    buId: string,
+    planId: string,
+    signal?: AbortSignal,
+  ): Promise<DelegationEligibilityResponse> {
+    return requestStage2<DelegationEligibilityResponse>(
+      buUrl(buId, `/plans/${encodeURIComponent(planId)}/delegation-eligibility`),
+      { signal },
+    );
+  },
+
+  createPlanDelegation(
+    buId: string,
+    planId: string,
+    signal?: AbortSignal,
+  ): Promise<DelegationWithHandoffResponse> {
+    return requestStage2<DelegationWithHandoffResponse>(
+      buUrl(buId, `/plans/${encodeURIComponent(planId)}/delegations`),
+      {
+        method: 'POST',
+        signal,
+      },
+    );
+  },
+
+  listPlanDelegations(
+    buId: string,
+    planId: string,
+    signal?: AbortSignal,
+  ): Promise<ListPlanDelegationsResponse> {
+    return requestStage2<ListPlanDelegationsResponse>(
+      buUrl(buId, `/plans/${encodeURIComponent(planId)}/delegations`),
+      { signal },
     );
   },
 };
