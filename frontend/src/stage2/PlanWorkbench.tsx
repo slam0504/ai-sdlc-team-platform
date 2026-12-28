@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { apiClient } from '../api/client';
 import { useAbortableAction } from '../hooks/useAbortableAction';
-import type { CollabAskResponse, UserInfo } from '../types/api';
+import type { UserInfo } from '../types/api';
 import {
   stage2Api,
   type ImpactPreviewNode,
@@ -76,8 +75,6 @@ export function PlanWorkbench({
   const [previewForKey, setPreviewForKey] = useState('');
   const [inlineGates, setInlineGates] = useState<InlineGateItem[]>([]);
   const [statusMessage, setStatusMessage] = useState('');
-  const [ideaNotes, setIdeaNotes] = useState(initialPlan?.goal || '');
-  const [aiAnalysis, setAiAnalysis] = useState<CollabAskResponse | null>(null);
 
   // Plain-language customer migration explanation for drop_paying_customer
   const [migrationPlanText, setMigrationPlanText] = useState('');
@@ -97,15 +94,12 @@ export function PlanWorkbench({
 
   const previewAction = useAbortableAction();
   const writeAction = useAbortableAction();
-  const analyzeAction = useAbortableAction();
 
   useEffect(() => {
     setPlan(initialPlan);
   }, [initialPlan]);
 
   useEffect(() => {
-    setIdeaNotes(initialPlan?.goal || '');
-    setAiAnalysis(null);
     setMigrationPlanText('');
     setSpecManifest('');
     setBaseCommit('');
@@ -193,26 +187,9 @@ export function PlanWorkbench({
     });
     if (res.ok) {
       setPlan(res.data);
-      setIdeaNotes(res.data.goal);
       setPrompt('');
       onPlanUpdated(res.data);
       await onWorkspaceChanged();
-    }
-  }
-
-  async function handleAnalyzeNotes() {
-    const trimmed = ideaNotes.trim();
-    if (!buId || !trimmed) return;
-    const res = await analyzeAction.run(async ({ signal, isCurrent }) => {
-      const data = await apiClient.askCollab(
-        { question: trimmed, bu_ids: [buId] },
-        signal,
-      );
-      if (!isCurrent()) throw new DOMException('Aborted', 'AbortError');
-      return data;
-    });
-    if (res.ok) {
-      setAiAnalysis(res.data);
     }
   }
 
@@ -464,14 +441,6 @@ export function PlanWorkbench({
     ? plan.node_drafts.find((d) => d.id === selectedDraftPreview.draft_id)
     : undefined;
 
-  const aiActivityLabel = analyzeAction.loading
-    ? '正在閱讀筆記與歷史決策...'
-    : writeAction.loading
-      ? '正在更新問卷與規格草案...'
-      : previewAction.loading
-        ? '正在比對工作區影響範圍...'
-        : humanizePlanStatus(plan.status);
-
   const stepItems: Array<{ key: WorkbenchStep; title: string; subtitle: string; done: boolean }> = [
     { key: 'plan', title: '1. Plan', subtitle: '想法與脈絡整理', done: true },
     {
@@ -547,122 +516,7 @@ export function PlanWorkbench({
       </div>
 
       <div className="s2-workbench-grid">
-        {/* Column 1 (Plan): Conversational Notes, Real-API AI Activity & Layer Progress */}
-        <aside className="s2-card form-stack" data-testid="s2-plan-layers">
-          <div className="form-stack" data-testid="plan-idea-notes">
-            <div className="item-meta">
-              <h3 className="s2-section-title">對話與脈絡筆記</h3>
-              <button
-                type="button"
-                className="btn btn-sm"
-                data-testid="plan-analyze-notes-btn"
-                disabled={analyzeAction.loading || !ideaNotes.trim() || !buId}
-                onClick={() => void handleAnalyzeNotes()}
-              >
-                {analyzeAction.loading ? 'AI 閱讀中...' : '請 AI 分析脈絡'}
-              </button>
-            </div>
-            <div className="s2-muted">補充想法、客戶原話或會議重點，讓 AI 協助比對既有決策</div>
-            <textarea
-              className="textarea"
-              rows={3}
-              data-testid="plan-idea-notes-input"
-              placeholder="補充客戶需求背景、限制條件或會議紀錄..."
-              value={ideaNotes}
-              onChange={(e) => setIdeaNotes(e.target.value)}
-            />
-          </div>
-
-          <div className="s2-divider" />
-
-          <div className="s2-card-elevated form-stack" data-testid="plan-ai-progress">
-            <div className="item-meta">
-              <strong>AI 即時閱讀與分析</strong>
-              <span className="badge">{aiActivityLabel}</span>
-            </div>
-            {analyzeAction.loading ? (
-              <div className="s2-muted">AI 正在閱讀您提供的筆記並搜尋授權工作區脈絡...</div>
-            ) : null}
-            <HumanizedErrorBanner error={analyzeAction.error} />
-            {aiAnalysis ? (
-              <div className="s2-muted" data-testid="plan-ai-analysis-result">
-                <div>
-                  <strong>AI 脈絡分析摘要</strong>
-                </div>
-                <div style={{ whiteSpace: 'pre-wrap', marginTop: 4, color: 'var(--ink)' }}>
-                  {aiAnalysis.answer}
-                </div>
-                {aiAnalysis.citations && aiAnalysis.citations.length > 0 ? (
-                  <div style={{ marginTop: 6 }}>
-                    參考脈絡：
-                    {aiAnalysis.citations
-                      .map((c) => `${c.title}（${humanizeNodeType(c.node_type)}）`)
-                      .join('、')}
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-            <div className="s2-muted">
-              目前釐清階段：<strong>{humanizeLayer(plan.layer)}</strong>（已答{' '}
-              {answeredQuestions.length}
-              {skippedQuestions.length > 0 ? ` · 已略過 ${skippedQuestions.length}` : ''} / 共{' '}
-              {plan.questions.length} 題）
-            </div>
-            <div className="s2-muted">
-              已整理 <strong>{plan.node_drafts.length}</strong> 項規格草案 · 影響{' '}
-              <strong>{preview?.nodes.length ?? 0}</strong> 個決策項目
-            </div>
-          </div>
-
-          <div className="s2-divider" />
-
-          <h3 className="s2-section-title">三階段釐清進度</h3>
-          {LAYERS.map((layer, idx) => {
-            const isCurrent = plan.layer === layer.key && plan.status === 'clarifying';
-            const isDone = plan.status !== 'clarifying' || idx < activeLayerIdx;
-            const cls = `s2-layer-step ${isCurrent ? 'active' : ''} ${isDone ? 'done' : ''}`;
-            return (
-              <div key={layer.key} className={cls} data-layer={layer.key}>
-                <div className="item-meta">
-                  <strong>{humanizeLayer(layer.key)}</strong>
-                  <span className="s2-muted" style={{ fontSize: 11.5 }}>
-                    {isDone ? '已完成' : isCurrent ? '進行中' : '待進行'}
-                  </span>
-                </div>
-                <div className="s2-muted">{humanizeLayerOwner(layer.key)}</div>
-              </div>
-            );
-          })}
-
-          {answeredQuestions.length > 0 ? (
-            <>
-              <div className="s2-divider" />
-              <div className="form-stack" style={{ gap: 8 }}>
-                <div className="s2-muted">對話紀錄（已確認 {answeredQuestions.length} 題）</div>
-                {answeredQuestions.map((q) => {
-                  const ans = plan.answers.find((a) => a.question_id === q.id);
-                  const chosenLabels = ans
-                    ? resolveOptionLabels(q, ans.selected_options)
-                    : '';
-                  return (
-                    <div key={q.id} className="s2-card-elevated" style={{ padding: 10 }}>
-                      <div style={{ fontSize: 12.5, fontWeight: 600 }}>{q.prompt}</div>
-                      {ans ? (
-                        <div className="s2-muted" style={{ marginTop: 4 }}>
-                          回答：{chosenLabels || '未選固定選項'}
-                          {ans.other_text ? `；補充：${ans.other_text}` : ''}
-                          {' · '}由 {humanizeRole(ans.answered_role)} 回覆
-                        </div>
-                      ) : null}
-                    </div>
-                  );
-                })}
-              </div>
-            </>
-          ) : null}
-        </aside>
-
-        {/* Column 2 (Clarify): Focused Structured Questionnaire Cards */}
+        {/* Column 1 (Clarify): Focused Structured Questionnaire Cards */}
         <section className="s2-card form-stack">
           <div className="s2-section-header" style={{ marginBottom: 4 }}>
             <h3 className="s2-section-title">釐清問卷 ({pendingQuestions.length} 題待確認)</h3>
@@ -744,16 +598,6 @@ export function PlanWorkbench({
                   {isReopenNoticeVisible ? (
                     <div className="s2-sod-notice">
                       補答此選答題會將計畫退回至對應階段並重算規格草案，須再次確認推進
-                    </div>
-                  ) : null}
-
-                  {aiAnalysis?.citations && aiAnalysis.citations.length > 0 ? (
-                    <div className="s2-muted" style={{ fontSize: 12 }}>
-                      相關脈絡出處：
-                      {aiAnalysis.citations
-                        .slice(0, 2)
-                        .map((c) => `${c.title}（${humanizeNodeType(c.node_type)}）`)
-                        .join('、')}
                     </div>
                   ) : null}
 
@@ -843,7 +687,7 @@ export function PlanWorkbench({
           ) : null}
         </section>
 
-        {/* Column 3 (Spec / Impact): Mindmap/FileTree + Publish/Apply + Inline Gates */}
+        {/* Column 2 (Spec / Impact): Mindmap/FileTree + Publish/Apply + Inline Gates + Layer Progress & History */}
         <div className="form-stack">
           <Mindmap
             preview={preview}
@@ -1040,6 +884,55 @@ export function PlanWorkbench({
                 ))
               )}
             </div>
+          </section>
+
+          <section className="s2-card form-stack">
+            <div className="form-stack" data-testid="s2-plan-layers">
+              <h3 className="s2-section-title">三階段釐清進度</h3>
+              {LAYERS.map((layer, idx) => {
+                const isCurrent = plan.layer === layer.key && plan.status === 'clarifying';
+                const isDone = plan.status !== 'clarifying' || idx < activeLayerIdx;
+                const cls = `s2-layer-step ${isCurrent ? 'active' : ''} ${isDone ? 'done' : ''}`;
+                return (
+                  <div key={layer.key} className={cls} data-layer={layer.key}>
+                    <div className="item-meta">
+                      <strong>{humanizeLayer(layer.key)}</strong>
+                      <span className="s2-muted" style={{ fontSize: 11.5 }}>
+                        {isDone ? '已完成' : isCurrent ? '進行中' : '待進行'}
+                      </span>
+                    </div>
+                    <div className="s2-muted">{humanizeLayerOwner(layer.key)}</div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {answeredQuestions.length > 0 ? (
+              <>
+                <div className="s2-divider" />
+                <div className="form-stack" style={{ gap: 8 }} data-testid="s2-answered-history">
+                  <div className="s2-muted">對話紀錄（已確認 {answeredQuestions.length} 題）</div>
+                  {answeredQuestions.map((q) => {
+                    const ans = plan.answers.find((a) => a.question_id === q.id);
+                    const chosenLabels = ans
+                      ? resolveOptionLabels(q, ans.selected_options)
+                      : '';
+                    return (
+                      <div key={q.id} className="s2-card-elevated" style={{ padding: 10 }}>
+                        <div style={{ fontSize: 12.5, fontWeight: 600 }}>{q.prompt}</div>
+                        {ans ? (
+                          <div className="s2-muted" style={{ marginTop: 4 }}>
+                            回答：{chosenLabels || '未選固定選項'}
+                            {ans.other_text ? `；補充：${ans.other_text}` : ''}
+                            {' · '}由 {humanizeRole(ans.answered_role)} 回覆
+                          </div>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            ) : null}
           </section>
         </div>
       </div>

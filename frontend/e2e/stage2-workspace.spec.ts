@@ -288,7 +288,7 @@ test('S2_S05_1_AllWillWorkspaceInterviewMindmapAndInlineGate', async ({ page }) 
   expect(capturedCreateBody.title).toBe('Enterprise SSO SAML preflight onboarding check');
   expect(capturedCreateBody.goal).toBe(promptText);
 
-  // Three-column Plan/Clarify workbench: Left Idea/Notes + AI Progress, Business -> Product -> Technical
+  // Two-column Plan/Clarify workbench: Clarify Questionnaire (left) + Spec/Impact & Layer Progress (right)
   await expect(page.getByTestId('s2-plan-workbench')).toBeVisible({ timeout: 10_000 });
   await expect(page.getByTestId('s2-plan-steps')).toBeVisible();
   await expect(page.getByTestId('s2-step-plan')).toBeVisible();
@@ -296,26 +296,6 @@ test('S2_S05_1_AllWillWorkspaceInterviewMindmapAndInlineGate', async ({ page }) 
   await expect(page.getByTestId('s2-step-spec')).toBeVisible();
   await expect(page.getByTestId('s2-plan-layers')).toContainText('Business', { timeout: 10_000 });
   await expect(page.getByTestId(`s2-sidebar-plan-${mainPlanId}`)).toBeVisible({ timeout: 10_000 });
-  await expect(page.getByTestId('plan-idea-notes')).toBeVisible();
-  await expect(page.getByTestId('plan-ai-progress')).toBeVisible();
-
-  const customNotes = 'Enterprise SAML pre-flight customer notes';
-  await page.getByTestId('plan-idea-notes-input').fill(customNotes);
-
-  // Trigger real AI context analysis via POST /api/v1/collab/ask
-  const analyzeResponsePromise = page.waitForResponse(
-    (res) => res.url().includes('/api/v1/collab/ask') && res.request().method() === 'POST',
-  );
-  await page.getByTestId('plan-analyze-notes-btn').click();
-  const analyzeResponse = await analyzeResponsePromise;
-  expect(analyzeResponse.status()).toBe(200);
-  const analyzePayload = JSON.parse(analyzeResponse.request().postData() || '{}') as {
-    question?: string;
-    bu_ids?: string[];
-  };
-  expect(analyzePayload.question).toBe(customNotes);
-  expect(analyzePayload.bu_ids).toEqual(['bu-alpha']);
-  await expect(page.getByTestId('plan-ai-analysis-result')).toBeVisible({ timeout: 10_000 });
 
   // Business layer answered by Seller (multi-select + Other)
   const bizQuestion = page.locator('[data-testid^="s2-question-card-"][data-layer="business"]').first();
@@ -329,8 +309,6 @@ test('S2_S05_1_AllWillWorkspaceInterviewMindmapAndInlineGate', async ({ page }) 
   await page.getByTestId(`s2-q-submit-${bizQId}`).click();
 
   await expect(page.getByTestId('s2-plan-layers')).toContainText('Product', { timeout: 10_000 });
-  // Idea/Notes must retain user-entered text after plan version updates on answer submit
-  await expect(page.getByTestId('plan-idea-notes-input')).toHaveValue(customNotes);
 
   // Cross-role handoff: logout Seller -> login Operations (ops.release@example.com)
   await page.getByTestId('logout-btn').click();
