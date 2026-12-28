@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/slam0504/go-ddd-core/pkg/errorsx"
 	ddd "github.com/slam0504/go-ddd-core/domain"
+	"github.com/slam0504/go-ddd-core/pkg/errorsx"
 	"github.com/slam0504/go-ddd-core/pkg/idgen"
 
 	adapterai "github.com/slam0504/ai-sdlc-team-platform/backend/internal/adapters/planai"
@@ -1170,7 +1170,7 @@ func TestService_AnswerQuestion_PreGeneratedFutureQuestionsAutoAdvance_Vs_Reopen
 		return planai.GenerateResult{
 			NodeDrafts: []domain.NodeDraft{{
 				ID: "d-pregen-updated", Title: "Updated PreGen Draft", NodeType: decision.NodeSpec,
-				Summary: fmt.Sprintf("Draft(%s,answers=%d)", req.Layer, len(req.ExistingAnswers)),
+				Summary:   fmt.Sprintf("Draft(%s,answers=%d)", req.Layer, len(req.ExistingAnswers)),
 				Operation: domain.OperationUpsert,
 			}},
 		}, nil
