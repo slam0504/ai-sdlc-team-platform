@@ -267,34 +267,43 @@ func (s *Service) PlanStartBuild(ctx context.Context, principal identity.Princip
 
 		now := s.now()
 		expectedVer := delegation.Version
+		hadSyncError := delegation.SyncError != ""
 		if err := delegation.MarkBuilding(nodeID, now); err != nil {
 			return txkit.TypedActionResult[PlanStartBuildResult]{}, err
+		}
+		didTransition := delegation.Version != expectedVer
+		delegation.SyncError = ""
+		if !didTransition && hadSyncError {
+			delegation.Version++
+			delegation.UpdatedAt = now.UTC()
 		}
 
 		if delegation.Version != expectedVer {
 			if err := s.delegations.UpdateWithVersion(txCtx, delegation, expectedVer); err != nil {
 				return txkit.TypedActionResult[PlanStartBuildResult]{}, txkit.WrapConflict(err)
 			}
-			if err := s.appendPlanDelegationEvent(
-				txCtx,
-				cmd.BUID,
-				delegation.ID,
-				plan.EventPlanDelegationBuildStarted,
-				now,
-				actor,
-				cmd.CorrelationID,
-				plan.PlanDelegationBuildStartedPayload{
-					DelegationID:   delegation.ID,
-					PlanID:         delegation.PlanID,
-					BUID:           delegation.BUID,
-					OwnerUserID:    delegation.OwnerUserID,
-					NodeID:         nodeID,
-					StartedNodeIDs: cloneNonNilStrings(delegation.StartedNodeIDs),
-					Status:         delegation.Status,
-					StartedAt:      delegation.UpdatedAt,
-				},
-			); err != nil {
-				return txkit.TypedActionResult[PlanStartBuildResult]{}, err
+			if didTransition {
+				if err := s.appendPlanDelegationEvent(
+					txCtx,
+					cmd.BUID,
+					delegation.ID,
+					plan.EventPlanDelegationBuildStarted,
+					now,
+					actor,
+					cmd.CorrelationID,
+					plan.PlanDelegationBuildStartedPayload{
+						DelegationID:   delegation.ID,
+						PlanID:         delegation.PlanID,
+						BUID:           delegation.BUID,
+						OwnerUserID:    delegation.OwnerUserID,
+						NodeID:         nodeID,
+						StartedNodeIDs: cloneNonNilStrings(delegation.StartedNodeIDs),
+						Status:         delegation.Status,
+						StartedAt:      delegation.UpdatedAt,
+					},
+				); err != nil {
+					return txkit.TypedActionResult[PlanStartBuildResult]{}, err
+				}
 			}
 		}
 
@@ -373,39 +382,80 @@ func (s *Service) PlanSubmitEvidence(ctx context.Context, principal identity.Pri
 
 		now := s.now()
 		expectedVer := delegation.Version
+		hadSyncError := delegation.SyncError != ""
+		backfilledStart := false
+		if delegation.Status == plan.DelegationStatusDelegated {
+			preStartVer := delegation.Version
+			if err := delegation.MarkBuilding(nodeID, now); err != nil {
+				return txkit.TypedActionResult[PlanSubmitEvidenceResult]{}, err
+			}
+			backfilledStart = delegation.Version != preStartVer
+		}
+		preCompleteVer := delegation.Version
 		becameDelivered, err := delegation.RecordNodeCompleted(nodeID, now)
 		if err != nil {
 			return txkit.TypedActionResult[PlanSubmitEvidenceResult]{}, err
+		}
+		didComplete := delegation.Version != preCompleteVer
+		delegation.SyncError = ""
+		if delegation.Version == expectedVer && hadSyncError {
+			delegation.Version++
+			delegation.UpdatedAt = now.UTC()
 		}
 
 		if delegation.Version != expectedVer {
 			if err := s.delegations.UpdateWithVersion(txCtx, delegation, expectedVer); err != nil {
 				return txkit.TypedActionResult[PlanSubmitEvidenceResult]{}, txkit.WrapConflict(err)
 			}
-			if err := s.appendPlanDelegationEvent(
-				txCtx,
-				cmd.BUID,
-				delegation.ID,
-				plan.EventPlanDelegationNodeCompleted,
-				now,
-				actor,
-				cmd.CorrelationID,
-				plan.PlanDelegationNodeCompletedPayload{
-					DelegationID:     delegation.ID,
-					PlanID:           delegation.PlanID,
-					BUID:             delegation.BUID,
-					OwnerUserID:      delegation.OwnerUserID,
-					NodeID:           nodeID,
-					CompletedNodeIDs: cloneNonNilStrings(delegation.CompletedNodeIDs),
-					AppliedNodeIDs:   cloneNonNilStrings(delegation.AppliedNodeIDs),
-					Status:           delegation.Status,
-					CommitSHA:        commitSHA,
-					PRRef:            prRef,
-					Summary:          strings.TrimSpace(cmd.Summary),
-					CompletedAt:      delegation.UpdatedAt,
-				},
-			); err != nil {
-				return txkit.TypedActionResult[PlanSubmitEvidenceResult]{}, err
+			if backfilledStart {
+				if err := s.appendPlanDelegationEvent(
+					txCtx,
+					cmd.BUID,
+					delegation.ID,
+					plan.EventPlanDelegationBuildStarted,
+					now,
+					actor,
+					cmd.CorrelationID,
+					plan.PlanDelegationBuildStartedPayload{
+						DelegationID:   delegation.ID,
+						PlanID:         delegation.PlanID,
+						BUID:           delegation.BUID,
+						OwnerUserID:    delegation.OwnerUserID,
+						NodeID:         nodeID,
+						StartedNodeIDs: cloneNonNilStrings(delegation.StartedNodeIDs),
+						Status:         plan.DelegationStatusBuilding,
+						StartedAt:      delegation.UpdatedAt,
+					},
+				); err != nil {
+					return txkit.TypedActionResult[PlanSubmitEvidenceResult]{}, err
+				}
+			}
+			if didComplete {
+				if err := s.appendPlanDelegationEvent(
+					txCtx,
+					cmd.BUID,
+					delegation.ID,
+					plan.EventPlanDelegationNodeCompleted,
+					now,
+					actor,
+					cmd.CorrelationID,
+					plan.PlanDelegationNodeCompletedPayload{
+						DelegationID:     delegation.ID,
+						PlanID:           delegation.PlanID,
+						BUID:             delegation.BUID,
+						OwnerUserID:      delegation.OwnerUserID,
+						NodeID:           nodeID,
+						CompletedNodeIDs: cloneNonNilStrings(delegation.CompletedNodeIDs),
+						AppliedNodeIDs:   cloneNonNilStrings(delegation.AppliedNodeIDs),
+						Status:           delegation.Status,
+						CommitSHA:        commitSHA,
+						PRRef:            prRef,
+						Summary:          strings.TrimSpace(cmd.Summary),
+						CompletedAt:      delegation.UpdatedAt,
+					},
+				); err != nil {
+					return txkit.TypedActionResult[PlanSubmitEvidenceResult]{}, err
+				}
 			}
 			if becameDelivered {
 				if err := s.appendPlanDelegationEvent(

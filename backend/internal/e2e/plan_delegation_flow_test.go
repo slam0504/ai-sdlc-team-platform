@@ -767,5 +767,88 @@ func TestPlanDelegationFlow_FaultInjectionReadReconcileAndReopenRefresh(t *testi
 	}
 
 	assertOverviewDelegationStatus(t, env, builder1JWT, "bu-alpha", singleFaultPlan.PlanID, "delivered", false, 1, 1)
+
+	// -----------------------------------------------------------------------
+	// Part D: Legacy goal.start sync failure -> fault clears -> plan.submit_evidence
+	// directly delivers, backfills start event, and clears sync_error / sync_degraded.
+	// -----------------------------------------------------------------------
+	planToolRecoveryPlan, planRecoveryNodes := createAppliedNodesPlan(t, env, sellerJWT, ownerJWT, "Plan Tool Recovery Plan", "goal", []string{"Plan Tool Recovery Goal"})
+	if len(planRecoveryNodes) != 1 {
+		t.Fatalf("expected 1 applied node for plan-tool recovery test, got %v", planRecoveryNodes)
+	}
+	openAndApproveGate2AndTCA(t, env, builder1JWT, builder2JWT, "bu-alpha", planRecoveryNodes[0], oracleDigest)
+	delPlanRecovery := delegatePlanHTTP(t, env, builder1JWT, "bu-alpha", planToolRecoveryPlan.PlanID, http.StatusCreated)
+
+	env.mustExec(t, `
+		CREATE OR REPLACE FUNCTION fail_delegation_advance_trg() RETURNS trigger AS $$
+		BEGIN
+			IF NEW.status IN ('building', 'delivered') AND NEW.sync_error = '' THEN
+				RAISE EXCEPTION 'simulated_delegation_write_failure';
+			END IF;
+			RETURN NEW;
+		END;
+		$$ LANGUAGE plpgsql;
+		DROP TRIGGER IF EXISTS trg_fail_delegation_advance ON plan_delegations;
+		CREATE TRIGGER trg_fail_delegation_advance
+		BEFORE UPDATE ON plan_delegations
+		FOR EACH ROW EXECUTE FUNCTION fail_delegation_advance_trg();
+	`)
+	recVer := queryOne[int64](t, env.pool, `SELECT aggregate_version FROM decision_nodes_projection WHERE bu_id = 'bu-alpha' AND node_id = $1`, planRecoveryNodes[0])
+	mustMCPCall(t, env.baseURL, pat1, "goal.start", map[string]any{
+		"bu_id":           "bu-alpha",
+		"plan_link":       "bu://bu-alpha/specs/" + planRecoveryNodes[0],
+		"owner_user_id":   "usr-alpha-builder",
+		"if_match":        fmt.Sprintf(`"%d"`, recVer),
+		"idempotency_key": uuid.NewString(),
+	})
+
+	dbRecFault, err := delegationRepo.GetByID(ctx, "bu-alpha", delPlanRecovery.Delegation.DelegationID)
+	if err != nil {
+		t.Fatalf("delegationRepo.GetByID during plan-tool fault: %v", err)
+	}
+	if dbRecFault.Status != domainplan.DelegationStatusDelegated || dbRecFault.SyncError == "" {
+		t.Fatalf("expected delegated with sync_error after failed goal.start sync, got %+v", dbRecFault)
+	}
+
+	// Clear fault and complete delivery via plan.submit_evidence without prior read reconciliation.
+	env.mustExec(t, `DROP TRIGGER IF EXISTS trg_fail_delegation_advance ON plan_delegations; DROP FUNCTION IF EXISTS fail_delegation_advance_trg();`)
+	mustMCPCall(t, env.baseURL, pat1, "plan.submit_evidence", map[string]any{
+		"bu_id":           "bu-alpha",
+		"plan_id":         planToolRecoveryPlan.PlanID,
+		"node_id":         planRecoveryNodes[0],
+		"owner_user_id":   "usr-alpha-builder",
+		"idempotency_key": uuid.NewString(),
+		"commit_sha":      strings.Repeat("e", 40),
+		"pr_ref":          "PR-PLAN-TOOL-RECOVERY",
+		"summary":         "Delivered via plan.submit_evidence after legacy sync fault",
+	})
+
+	dbRecCleared, err := delegationRepo.GetByID(ctx, "bu-alpha", delPlanRecovery.Delegation.DelegationID)
+	if err != nil {
+		t.Fatalf("delegationRepo.GetByID after plan.submit_evidence: %v", err)
+	}
+	if dbRecCleared.Status != domainplan.DelegationStatusDelivered ||
+		!slices.Equal(dbRecCleared.StartedNodeIDs, planRecoveryNodes) ||
+		!slices.Equal(dbRecCleared.CompletedNodeIDs, planRecoveryNodes) ||
+		dbRecCleared.SyncError != "" {
+		t.Fatalf("expected delivered with backfilled StartedNodeIDs and cleared SyncError, got %+v", dbRecCleared)
+	}
+	evsRec, err := eventStore.ListAggregateEvents(ctx, domainplan.AggregateTypePlanDelegation, delPlanRecovery.Delegation.DelegationID)
+	if err != nil {
+		t.Fatalf("ListAggregateEvents after plan.submit_evidence recovery: %v", err)
+	}
+	if len(evsRec) != len(wantOrder) {
+		t.Fatalf("expected %d events, got %d: %+v", len(wantOrder), len(evsRec), evsRec)
+	}
+	for i, wantType := range wantOrder {
+		if evsRec[i].EventType != wantType {
+			t.Fatalf("plan-tool recovery event[%d] = %s, want %s", i, evsRec[i].EventType, wantType)
+		}
+	}
+	listRec := listDelegationsHTTP(t, env, builder1JWT, "bu-alpha", planToolRecoveryPlan.PlanID)
+	if len(listRec.Items) != 1 || listRec.Items[0].Status != "delivered" || listRec.Items[0].SyncDegraded || listRec.Items[0].SyncError != "" {
+		t.Fatalf("expected ListDelegations delivered with sync_degraded=false, got %+v", listRec.Items)
+	}
+	assertOverviewDelegationStatus(t, env, builder1JWT, "bu-alpha", planToolRecoveryPlan.PlanID, "delivered", false, 1, 1)
 	assertHashChainValidHTTP(t, env, builder1JWT)
 }
