@@ -1,16 +1,16 @@
-# AI-Native SDLC 團隊協作平台 (ai-sdlc-team-platform)
+# GhostLink · 神經網路協作節點 (ai-sdlc-team-platform)
 
-供跨部門團隊集中管理專案承諾、權限隔離 AI 協作與銜接個人 AI Agent 的網頁平台。
+GhostLink（神經網路協作節點）是供跨部門團隊集中管理專案承諾、權限隔離 AI 協作與銜接個人 AI Agent 的網頁平台。
 
 狀態：開發中
 
 ## 畫面
 
-![系統架構圖：呈現瀏覽器與個人 AI Agent 經 Nginx 1.27 反向代理進入 Go 1.26 四大核心模組，並連結 PostgreSQL 16、推論端點與 Google OIDC IdP](docs/images/architecture.png)
+![GhostLink 系統架構圖：呈現瀏覽器與個人 AI Agent 經 Nginx 1.27 反向代理進入 Go 1.26 四大核心模組，並連結 PostgreSQL 16、推論端點與 Google OIDC IdP](docs/images/architecture.png)
 
 整個系統採本機 Docker Compose 優先部署，將請求經由 Nginx 1.27 代理至採用 Clean Architecture（`go-ddd-core`）的 Go 1.26 控制面核心，並以 PostgreSQL 16 保存不可變事件與稽核雜湊鏈。
 
-![跨部門協作與治理流程圖：呈現從登入權限載入、承諾與 8-Gate SoD 簽核、SQL Pre-Prompt AI 協作、個人 AI Agent 銜接到 SHA-256 稽核驗證的五個步驟](docs/images/workflow.png)
+![GhostLink 跨部門協作與治理流程圖：呈現從登入權限載入、承諾與 8-Gate SoD 簽核、SQL Pre-Prompt AI 協作、個人 AI Agent 銜接到 SHA-256 稽核驗證的五個步驟](docs/images/workflow.png)
 
 跨部門團隊從身分授權與商業承諾簽核出發，依部門權限邊界安全使用共用 AI 並產出交接包給個人 AI Agent，決策節點異動、Gate 簽核與 MCP 寫入事件皆寫入可即時驗證的不可變稽核軌跡。
 
