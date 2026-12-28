@@ -42,15 +42,15 @@ const MOCK_OVERVIEW = {
   visibility_group: 'core',
   blocks: {
     seller: {
-      node_count: 0,
+      node_count: 1,
       active_count: 0,
-      proposed_count: 0,
+      proposed_count: 1,
       stale_count: 0,
       pending_gates: 0,
     },
     builder: {
-      node_count: 0,
-      active_count: 0,
+      node_count: 1,
+      active_count: 1,
       proposed_count: 0,
       stale_count: 0,
       pending_gates: 0,
@@ -63,8 +63,38 @@ const MOCK_OVERVIEW = {
     },
   },
   map: {
-    nodes: [],
-    edges: [],
+    nodes: [
+      {
+        node_id: 'node-seller-promise',
+        node_type: 'promise',
+        title: '企業級神經同步 SLA 承諾（99.95% 可用性）',
+        summary: '對核心企業客戶承諾高可用性與即時跨團隊決策同步。',
+        lifecycle_state: 'Proposed',
+        block: 'seller',
+        version: 1,
+        active_paying_customers: 3,
+        visibility_group: 'core',
+      },
+      {
+        node_id: 'node-builder-spec',
+        node_type: 'spec',
+        title: 'GhostLink 電光青狀態通道與邊界裁切實作規格',
+        summary: '實作雙區即時同步與決策節點空間畫布渲染契約。',
+        lifecycle_state: 'Active',
+        block: 'builder',
+        version: 2,
+        active_paying_customers: 3,
+        visibility_group: 'core',
+      },
+    ],
+    edges: [
+      {
+        edge_id: 'edge-builder-supports-seller',
+        source_node_id: 'node-builder-spec',
+        target_node_id: 'node-seller-promise',
+        edge_type: 'supports',
+      },
+    ],
   },
   plans_summary: {
     total: 0,
@@ -286,6 +316,19 @@ test.describe('GhostLink Rebrand E2E Verification', () => {
     const bodyText = await page.evaluate(() => document.body.innerText);
     expect(bodyText).not.toMatch(LEGACY_BRAND_REGEX);
 
+    const initialAnimations = await page.evaluate(() => {
+      const logoEl = document.querySelector('.login-shell [data-testid="ghostlink-logo"]');
+      const cardEl = document.querySelector('.login-shell .login-card');
+      return {
+        logoAnimation: logoEl ? getComputedStyle(logoEl).animationName : '',
+        cardAnimation: cardEl ? getComputedStyle(cardEl).animationName : '',
+      };
+    });
+    expect(initialAnimations.logoAnimation).not.toBe('none');
+    expect(initialAnimations.logoAnimation).not.toBe('');
+    expect(initialAnimations.cardAnimation).not.toBe('none');
+    expect(initialAnimations.cardAnimation).not.toBe('');
+
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const reducedAnimations = await page.evaluate(() => {
       const logoEl = document.querySelector('.login-shell [data-testid="ghostlink-logo"]');
@@ -347,6 +390,88 @@ test.describe('GhostLink Rebrand E2E Verification', () => {
 
     const bodyText = await page.evaluate(() => document.body.innerText);
     expect(bodyText).not.toMatch(LEGACY_BRAND_REGEX);
+
+    const wsSvg = shell.getByTestId('s2-workspace-map-svg');
+    await expect(wsSvg).toBeVisible();
+
+    const wsNodes = wsSvg.locator('g[data-testid^="s2-map-node-"]');
+    const wsEdges = wsSvg.locator('path[data-testid^="workspace-map-edge-"]');
+    expect(await wsNodes.count()).toBeGreaterThanOrEqual(2);
+    expect(await wsEdges.count()).toBeGreaterThanOrEqual(1);
+
+    const wsClipRect = wsSvg.locator('defs clipPath#s2-ws-card-clip rect');
+    await expect(wsClipRect).toHaveCount(1);
+    expect(await wsClipRect.getAttribute('width')).toBe('238');
+
+    const wsInspection = await wsSvg.evaluate((svg) => {
+      const attrValues: string[] = [];
+      const collectAttrs = (el: Element) => {
+        for (const attr of Array.from(el.attributes)) {
+          attrValues.push(attr.value);
+        }
+      };
+      collectAttrs(svg);
+      for (const el of Array.from(svg.querySelectorAll('*'))) {
+        collectAttrs(el);
+      }
+
+      const nodes = Array.from(svg.querySelectorAll<SVGGElement>('g[data-testid^="s2-map-node-"]'));
+      const cards = nodes.map((g) => {
+        const rect = g.querySelector<SVGRectElement>('rect.s2-map-node-rect');
+        if (!rect) {
+          throw new Error(`Missing card rect in ${g.getAttribute('data-testid')}`);
+        }
+        const cardRect = rect.getBoundingClientRect();
+        const cardWidthAttr = rect.width.baseVal.value;
+        const texts = Array.from(g.querySelectorAll<SVGTextElement>('text')).map((t) => {
+          const tRect = t.getBoundingClientRect();
+          const xVal = t.x.baseVal.numberOfItems > 0 ? t.x.baseVal.getItem(0).value : 0;
+          return {
+            clipPath: t.getAttribute('clip-path'),
+            textAnchor: t.getAttribute('text-anchor'),
+            x: xVal,
+            computedLength: t.getComputedTextLength(),
+            rectLeft: tRect.left,
+            rectRight: tRect.right,
+          };
+        });
+        return {
+          cardWidthAttr,
+          cardRectLeft: cardRect.left,
+          cardRectRight: cardRect.right,
+          texts,
+        };
+      });
+
+      return { attrValues, cards };
+    });
+
+    const joinedAttrs = wsInspection.attrValues.join(' ');
+    expect(joinedAttrs).not.toMatch(/#(?:6366f1|818cf8|c7d2fe)/i);
+    expect(joinedAttrs).toMatch(/#06B6D4/i);
+    expect(joinedAttrs).toMatch(/#22D3EE/i);
+    expect(joinedAttrs).toMatch(/#A5F3FC/i);
+
+    for (const card of wsInspection.cards) {
+      expect(card.texts.length).toBeGreaterThanOrEqual(2);
+      for (const t of card.texts) {
+        expect(t.clipPath).toBe('url(#s2-ws-card-clip)');
+        expect(t.rectRight).toBeLessThanOrEqual(card.cardRectRight + 0.5);
+        expect(t.rectLeft).toBeGreaterThanOrEqual(card.cardRectLeft - 0.5);
+        if (t.textAnchor === 'end') {
+          expect(t.x).toBeLessThanOrEqual(card.cardWidthAttr);
+          expect(t.x - t.computedLength).toBeGreaterThanOrEqual(0);
+        } else {
+          expect(t.x + t.computedLength).toBeLessThanOrEqual(card.cardWidthAttr);
+        }
+      }
+    }
+
+    const initialSidebarAnim = await sidebarLogo.evaluate(
+      (el) => getComputedStyle(el).animationName,
+    );
+    expect(initialSidebarAnim).not.toBe('none');
+    expect(initialSidebarAnim).not.toBe('');
 
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const reducedSidebarAnim = await sidebarLogo.evaluate(

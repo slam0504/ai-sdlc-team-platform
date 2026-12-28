@@ -64,7 +64,7 @@ export function LoginView({ initialError, onAuthenticated }: LoginViewProps) {
           </button>
         </div>
 
-        <hr style={{ border: 0, borderTop: '1px solid var(--border)', margin: 0 }} />
+        <hr />
 
         <form className="form-stack" onSubmit={handleDevSubmit}>
           <div className="field">

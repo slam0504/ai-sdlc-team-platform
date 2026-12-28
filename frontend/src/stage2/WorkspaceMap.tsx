@@ -15,7 +15,7 @@ const NODE_STATE_COLOR: Record<string, string> = {
   Active: '#22C55E',
   Stale: '#F59E0B',
   LikelyOverturned: '#F59E0B',
-  Proposed: '#818CF8',
+  Proposed: '#22D3EE',
   Superseded: '#64748B',
   Dropped: '#64748B',
 };
@@ -249,7 +249,7 @@ export function WorkspaceMap({
                       markerHeight="5.5"
                       orient="auto-start-reverse"
                     >
-                      <path d="M 0 1 L 10 5 L 0 9 z" fill="#818CF8" />
+                      <path d="M 0 1 L 10 5 L 0 9 z" fill="#22D3EE" />
                     </marker>
                     <clipPath id="s2-ws-card-clip">
                       <rect x="0" y="0" width={cardW - 10} height={cardH} rx={8} />
@@ -258,7 +258,7 @@ export function WorkspaceMap({
 
                   {/* Spatial Zone Headers */}
                   <g>
-                    <text x={padX} y={sellerZoneY + 14} fill="#C7D2FE" fontSize={11.5} fontWeight={700}>
+                    <text x={padX} y={sellerZoneY + 14} fill="#A5F3FC" fontSize={11.5} fontWeight={700}>
                       SELLER · 商業定位與客戶承諾 ({sellerNodes.length})
                     </text>
                     {sellerNodes.length === 0 ? (
@@ -307,7 +307,7 @@ export function WorkspaceMap({
                           data-edge-type={edge.edge_type}
                           d={`M ${x1} ${y1} Q ${cx} ${cy} ${x2} ${y2}`}
                           fill="none"
-                          stroke="#6366F1"
+                          stroke="#06B6D4"
                           strokeWidth={1.5}
                           strokeOpacity={0.55}
                           markerEnd="url(#s2-ws-edge-arrow)"
@@ -323,7 +323,7 @@ export function WorkspaceMap({
                     {nodes.map((node) => {
                       const placed = nodePositions.get(node.node_id);
                       if (!placed) return null;
-                      const dotColor = NODE_STATE_COLOR[node.lifecycle_state] || '#818CF8';
+                      const dotColor = NODE_STATE_COLOR[node.lifecycle_state] || '#22D3EE';
                       const shortTitle = shortLabel(node.title, 28);
                       const subLabel = shortLabel(
                         `${humanizeNodeType(node.node_type)} · ${humanizeLifecycleState(node.lifecycle_state)}`,
@@ -380,7 +380,7 @@ export function WorkspaceMap({
                           <text
                             x={cardW - 14}
                             y={64}
-                            fill="#818CF8"
+                            fill="#22D3EE"
                             fontSize={10}
                             textAnchor="end"
                             clipPath="url(#s2-ws-card-clip)"
