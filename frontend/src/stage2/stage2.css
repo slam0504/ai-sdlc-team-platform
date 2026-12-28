@@ -1,4 +1,14 @@
-/* AllWill Obsidian Decision Workspace — Stage 2 Visual System */
+/* GhostLink Neural Sync Workspace — Stage 2 Visual System */
+@keyframes s2-ghostlink-pulse {
+  0%,
+  100% {
+    filter: drop-shadow(0 0 6px rgba(0, 229, 255, 0.25));
+  }
+  50% {
+    filter: drop-shadow(0 0 12px rgba(0, 229, 255, 0.45));
+  }
+}
+
 .s2-shell {
   --bg: #0E1015;
   --surface: #12151E;
@@ -8,8 +18,10 @@
   --border-strong: #32394C;
   --ink: #EEF1F8;
   --ink-muted: #939BB2;
-  --primary: #6366F1;
-  --primary-hover: #5558E6;
+  --primary: #06B6D4;
+  --primary-hover: #22D3EE;
+  --primary-glow: #00E5FF;
+  --primary-ink: #041118;
   --ok: #22C55E;
   --ok-bg: rgba(34, 197, 94, 0.12);
   --ok-border: rgba(34, 197, 94, 0.35);
@@ -23,6 +35,12 @@
 
   min-height: 100vh;
   background-color: var(--bg);
+  background-image:
+    radial-gradient(circle at 92% 6%, rgba(0, 229, 255, 0.08) 0%, rgba(6, 182, 212, 0.025) 34%, transparent 62%),
+    radial-gradient(circle at 18% 92%, rgba(6, 182, 212, 0.06) 0%, transparent 48%),
+    linear-gradient(to right, rgba(6, 182, 212, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(6, 182, 212, 0.035) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 40px 40px, 40px 40px;
   color: var(--ink);
   display: grid;
   grid-template-columns: 252px minmax(0, 1fr);
@@ -60,23 +78,15 @@
   padding: 4px 6px;
 }
 
-.s2-brand-mark {
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
-  background: linear-gradient(135deg, #6366F1 0%, #4338CA 100%);
-  color: #FFFFFF;
-  display: grid;
-  place-items: center;
-  font-weight: 700;
-  font-size: 12.5px;
-  letter-spacing: 0.03em;
-  box-shadow: 0 2px 10px rgba(99, 102, 241, 0.32);
+.s2-brand .ghostlink-logo {
+  flex-shrink: 0;
+  animation: s2-ghostlink-pulse 4.5s ease-in-out infinite;
 }
 
 .s2-brand-name {
   font-size: 14.5px;
   font-weight: 700;
+  letter-spacing: 0.02em;
   color: var(--ink);
   line-height: 1.2;
 }
@@ -133,14 +143,16 @@
 
 .s2-nav-btn.primary-cta {
   background: var(--primary);
-  color: #FFFFFF;
-  font-weight: 600;
+  color: var(--primary-ink);
+  font-weight: 700;
   margin-bottom: 4px;
-  box-shadow: 0 2px 8px rgba(99, 102, 241, 0.28);
+  box-shadow: 0 2px 10px rgba(6, 182, 212, 0.28);
 }
 
 .s2-nav-btn.primary-cta:hover {
   background: var(--primary-hover);
+  color: var(--primary-ink);
+  box-shadow: 0 0 16px rgba(0, 229, 255, 0.32);
 }
 
 .s2-count-pill {
@@ -148,8 +160,9 @@
   font-weight: 600;
   padding: 1px 7px;
   border-radius: 999px;
-  background: rgba(99, 102, 241, 0.2);
-  color: #C7D2FE;
+  background: rgba(6, 182, 212, 0.18);
+  border: 1px solid rgba(6, 182, 212, 0.35);
+  color: #67E8F9;
 }
 
 .s2-divider {
@@ -173,8 +186,8 @@
 }
 
 .s2-status-dot.ready {
-  background: #818CF8;
-  box-shadow: 0 0 8px rgba(129, 140, 248, 0.6);
+  background: #22D3EE;
+  box-shadow: 0 0 8px rgba(0, 229, 255, 0.6);
 }
 
 .s2-status-dot.warn {
@@ -231,8 +244,8 @@
 }
 
 .s2-sidebar-plan-item.active {
-  background: rgba(99, 102, 241, 0.12);
-  border-color: rgba(99, 102, 241, 0.4);
+  background: rgba(6, 182, 212, 0.12);
+  border-color: rgba(6, 182, 212, 0.42);
   color: var(--ink);
 }
 
@@ -499,7 +512,7 @@
 }
 
 .s2-block-card.seller {
-  border-top: 2px solid rgba(129, 140, 248, 0.7);
+  border-top: 2px solid rgba(34, 211, 238, 0.72);
 }
 
 .s2-block-card.builder {
@@ -540,8 +553,8 @@
 
 .s2-map-node-group:hover .s2-map-node-rect,
 .s2-map-node-group:focus-visible .s2-map-node-rect {
-  stroke: #818CF8;
-  fill: #1A1F2D;
+  stroke: #22D3EE;
+  fill: #162231;
 }
 
 .s2-clickable-row {
@@ -581,7 +594,7 @@
 
 .s2-bu-card.active {
   border-color: var(--primary);
-  box-shadow: 0 0 0 1px rgba(99, 102, 241, 0.35), 0 6px 20px rgba(99, 102, 241, 0.08);
+  box-shadow: 0 0 0 1px rgba(6, 182, 212, 0.38), 0 6px 20px rgba(0, 229, 255, 0.1);
 }
 
 .s2-bu-card-header {
@@ -653,7 +666,7 @@
 .s2-progress-fill {
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, #6366F1 0%, #22C55E 100%);
+  background: linear-gradient(90deg, #06B6D4 0%, #22C55E 100%);
 }
 
 /* ─── Workbench & Conversational UI Tokens (Shared with M4) ──────────────── */
@@ -699,8 +712,8 @@
 }
 
 .s2-chat-bubble.user {
-  border-color: rgba(99, 102, 241, 0.45);
-  background: rgba(99, 102, 241, 0.08);
+  border-color: rgba(6, 182, 212, 0.45);
+  background: rgba(6, 182, 212, 0.08);
 }
 
 .s2-chat-bubble.assistant {
@@ -714,12 +727,12 @@
 }
 
 .s2-human-callout {
-  background: rgba(99, 102, 241, 0.1);
-  border: 1px solid rgba(99, 102, 241, 0.35);
+  background: rgba(6, 182, 212, 0.1);
+  border: 1px solid rgba(6, 182, 212, 0.35);
   border-radius: 8px;
   padding: 10px 12px;
   font-size: 12.5px;
-  color: #E0E7FF;
+  color: #CFFAFE;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -737,7 +750,7 @@
 
 .s2-layer-step.active {
   border-color: var(--primary);
-  background: rgba(99, 102, 241, 0.1);
+  background: rgba(6, 182, 212, 0.1);
 }
 
 .s2-layer-step.done {
@@ -857,15 +870,27 @@
 .s2-shell .btn-primary {
   background: var(--primary);
   border-color: var(--primary);
-  color: #FFFFFF;
+  color: var(--primary-ink);
+  font-weight: 700;
 }
 
 .s2-shell .btn-primary:hover:not(:disabled) {
   background: var(--primary-hover);
   border-color: var(--primary-hover);
+  color: var(--primary-ink);
+  box-shadow: 0 0 14px rgba(0, 229, 255, 0.28);
 }
 
 .s2-shell .code-block {
   background: #080A0F;
   border: 1px solid var(--border);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .s2-shell,
+  .s2-shell *,
+  .s2-shell .ghostlink-logo {
+    animation: none !important;
+    transition: none !important;
+  }
 }

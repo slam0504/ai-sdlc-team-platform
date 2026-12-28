@@ -1,4 +1,4 @@
-/* AllWill Node Detail Slide-Over Drawer */
+/* GhostLink Node Detail Slide-Over Drawer */
 .s2-drawer-backdrop {
   --drawer-bg: #151821;
   --drawer-surface: #1C202B;
@@ -6,7 +6,9 @@
   --drawer-muted: #949BB0;
   --drawer-border: #262B38;
   --drawer-border-strong: #32394A;
-  --drawer-primary: #6366F1;
+  --drawer-primary: #06B6D4;
+  --drawer-primary-hover: #22D3EE;
+  --drawer-primary-ink: #041118;
   --drawer-ok: #4ADE80;
   --drawer-warn: #FBBF24;
   --drawer-err: #F87171;
@@ -236,6 +238,19 @@
   background: #12151E;
   border-color: var(--drawer-border-strong);
   color: var(--drawer-ink);
+}
+
+.s2-drawer-panel .btn-primary {
+  background: var(--drawer-primary);
+  border-color: var(--drawer-primary);
+  color: var(--drawer-primary-ink);
+  font-weight: 700;
+}
+
+.s2-drawer-panel .btn-primary:hover:not(:disabled) {
+  background: var(--drawer-primary-hover);
+  border-color: var(--drawer-primary-hover);
+  color: var(--drawer-primary-ink);
 }
 
 .s2-drawer-conflict-banner {

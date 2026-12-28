@@ -3,6 +3,7 @@ import { apiClient } from '../api/client';
 import { SEED_ACCOUNTS } from '../constants/domain';
 import { useAbortableAction } from '../hooks/useAbortableAction';
 import type { LoginResponse } from '../types/api';
+import { GhostLinkLogo } from './GhostLinkLogo';
 import { ProblemAlert } from './ProblemAlert';
 
 interface LoginViewProps {
@@ -42,10 +43,10 @@ export function LoginView({ initialError, onAuthenticated }: LoginViewProps) {
     <div className="login-shell">
       <div className="login-card">
         <div className="brand-group">
-          <div className="brand-mark">SD</div>
+          <GhostLinkLogo size="lg" />
           <div>
-            <div className="brand-title">AI-SDLC 團隊協作控制面</div>
-            <div className="brand-subtitle">Stage 1 MVP · 決策治理與個人 Agent 橋接</div>
+            <div className="brand-title">GhostLink</div>
+            <div className="brand-subtitle">神經網路協作節點 · Neural Sync Workspace</div>
           </div>
         </div>
 
