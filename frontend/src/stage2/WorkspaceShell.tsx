@@ -9,6 +9,7 @@ import {
   type WorkspaceOverviewResponse,
 } from './api';
 import { BuOverviewCards } from './BuOverviewCards';
+import { humanizeDelegationStatus } from './humanize';
 import { NodeDetailDrawer } from './NodeDetailDrawer';
 import { OpsFeedbackPanel } from './OpsFeedbackPanel';
 import { PlansListView } from './PlansListView';
@@ -43,6 +44,13 @@ interface WorkspaceShellProps {
   stage1BoardSlot: ReactNode;
   stage1TabSlot: ReactNode;
 }
+
+const ACTIVE_DELEGATION_STATUSES = new Set([
+  'delegated',
+  'building',
+  'delivered',
+  'stale',
+]);
 
 const VIEW_TITLES: Record<WorkspaceViewKey, string> = {
   board: 'Projects 空間架構',
@@ -79,11 +87,13 @@ export function WorkspaceShell({
   const [activePlan, setActivePlan] = useState<PlanDetail | null>(null);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [governanceOpen, setGovernanceOpen] = useState(false);
+  const [delegationRefreshTick, setDelegationRefreshTick] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
   const reqEpochRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
+  const pollAbortRef = useRef<AbortController | null>(null);
   const buCardsEpochRef = useRef(0);
   const buCardsAbortRef = useRef<AbortController | null>(null);
   const planFetchAbortRef = useRef<AbortController | null>(null);
@@ -290,10 +300,109 @@ export function WorkspaceShell({
       reqEpochRef.current += 1;
       abortRef.current?.abort();
       abortRef.current = null;
+      pollAbortRef.current?.abort();
+      pollAbortRef.current = null;
       planFetchAbortRef.current?.abort();
       planFetchAbortRef.current = null;
     };
   }, [loadStage2Data]);
+
+  const silentRefreshDelegations = useCallback(async () => {
+    if (!activeBuId || isPlatformAdmin) return;
+    buCardsEpochRef.current += 1;
+    buCardsAbortRef.current?.abort();
+    buCardsAbortRef.current = null;
+    pollAbortRef.current?.abort();
+    const controller = new AbortController();
+    pollAbortRef.current = controller;
+    const expectedKey = `${user.user_id}:${activeBuId}:${sessionEpoch}`;
+    const expectedReqEpoch = reqEpochRef.current;
+
+    const isCurrent = () =>
+      !controller.signal.aborted &&
+      reqEpochRef.current === expectedReqEpoch &&
+      activeKeyRef.current === expectedKey;
+
+    try {
+      const [ov, pl] = await Promise.all([
+        stage2Api.getWorkspaceOverview(activeBuId, controller.signal),
+        stage2Api.listPlans(activeBuId, controller.signal),
+      ]);
+      if (!isCurrent()) return;
+      setOverview(ov);
+      setBuOverviews((prev) => ({ ...prev, [activeBuId]: ov }));
+      setPlans(pl.items || []);
+      setDelegationRefreshTick((t) => t + 1);
+
+      const otherBus = businessUnits.filter((b) => b.bu_id !== activeBuId);
+      if (otherBus.length > 0) {
+        const results = await Promise.allSettled(
+          otherBus.map(async (bu) => ({
+            buId: bu.bu_id,
+            ov: await stage2Api.getWorkspaceOverview(bu.bu_id, controller.signal),
+          })),
+        );
+        if (!isCurrent()) return;
+        const next: Record<string, WorkspaceOverviewResponse> = {};
+        for (const r of results) {
+          if (r.status === 'fulfilled') {
+            next[r.value.buId] = r.value.ov;
+          }
+        }
+        if (Object.keys(next).length > 0) {
+          setBuOverviews((prev) => ({ ...prev, ...next }));
+        }
+      }
+    } catch (err) {
+      if (isAbortError(err) || !isCurrent()) return;
+    } finally {
+      if (pollAbortRef.current === controller) {
+        pollAbortRef.current = null;
+      }
+    }
+  }, [activeBuId, businessUnits, isPlatformAdmin, sessionEpoch, user.user_id]);
+
+  const hasInFlightDelegation =
+    !isPlatformAdmin &&
+    Boolean(activeBuId) &&
+    ((overview?.plans_summary.items ?? []).some(
+      (item) => item.delegation_status === 'delegated' || item.delegation_status === 'building',
+    ) ||
+      Object.values(buOverviews).some((ov) =>
+        (ov.plans_summary?.items ?? []).some(
+          (item) => item.delegation_status === 'delegated' || item.delegation_status === 'building',
+        ),
+      ));
+
+  useEffect(() => {
+    if (!hasInFlightDelegation) return;
+
+    const triggerRefresh = () => {
+      if (document.visibilityState === 'hidden') return;
+      void silentRefreshDelegations();
+    };
+
+    const intervalId = window.setInterval(triggerRefresh, 15_000);
+    const onFocus = () => {
+      triggerRefresh();
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        triggerRefresh();
+      }
+    };
+
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      pollAbortRef.current?.abort();
+      pollAbortRef.current = null;
+    };
+  }, [hasInFlightDelegation, silentRefreshDelegations]);
 
   async function handleOpenPlanById(planId: string) {
     const reqBuId = activeBuId;
@@ -339,6 +448,7 @@ export function WorkspaceShell({
   }
 
   async function handleWorkspaceChanged() {
+    setDelegationRefreshTick((t) => t + 1);
     await Promise.all([loadStage2Data(), loadAllBuOverviews(), onRefreshBuResources()]);
   }
 
@@ -349,8 +459,14 @@ export function WorkspaceShell({
 
   const activePlans = plans
     .filter((p) => {
-      const pendingGates = summaryByPlanId.get(p.plan_id)?.pending_gate_count ?? 0;
-      return p.status !== 'applied' || pendingGates > 0;
+      const summary = summaryByPlanId.get(p.plan_id);
+      const pendingGates = summary?.pending_gate_count ?? 0;
+      const delStatus = summary?.delegation_status ?? 'none';
+      return (
+        p.status !== 'applied' ||
+        pendingGates > 0 ||
+        ACTIVE_DELEGATION_STATUSES.has(delStatus)
+      );
     })
     .sort((a, b) => {
       const rank = (p: PlanDetail) =>
@@ -441,26 +557,38 @@ export function WorkspaceShell({
                 const skipped = p.questions.filter((q) => q.status === 'skipped').length;
                 const pending = p.questions.filter((q) => q.status === 'pending').length;
                 const total = p.questions.length;
-                const pendingGates = summaryByPlanId.get(p.plan_id)?.pending_gate_count ?? 0;
+                const summary = summaryByPlanId.get(p.plan_id);
+                const pendingGates = summary?.pending_gate_count ?? 0;
+                const delStatus = summary?.delegation_status ?? 'none';
+                const delCompleted = summary?.delegation_completed_nodes ?? 0;
+                const delTotal = summary?.delegation_total_nodes ?? 0;
+                const delSyncDegraded = summary?.delegation_sync_degraded ?? false;
+                const hasDelegation = ACTIVE_DELEGATION_STATUSES.has(delStatus);
                 const isSelected = activeView === 'new-plan' && activePlan?.plan_id === p.plan_id;
                 const dotCls =
-                  p.status === 'ready'
+                  p.status === 'ready' || delStatus === 'delivered'
                     ? 'active'
-                    : pendingGates > 0
+                    : pendingGates > 0 || delStatus === 'stale' || delSyncDegraded
                       ? 'warn'
                       : 'ready';
                 const statusLabel =
                   p.status === 'ready'
-                    ? '可發佈'
+                    ? delStatus === 'stale'
+                      ? '可發佈 · 已過期'
+                      : '可發佈'
                     : pendingGates > 0
                       ? `待簽 ${pendingGates}`
-                      : total > 0
-                        ? p.status === 'clarifying' && pending === 0
-                          ? '待推進'
-                          : skipped > 0
-                            ? `${answered}答·${skipped}略/${total}`
-                            : `${answered}/${total}`
-                        : '進行中';
+                      : p.status === 'applied' && hasDelegation
+                        ? humanizeDelegationStatus(delStatus, delCompleted, delTotal)
+                        : delStatus === 'stale'
+                          ? '已過期'
+                          : total > 0
+                            ? p.status === 'clarifying' && pending === 0
+                              ? '待推進'
+                              : skipped > 0
+                                ? `${answered}答·${skipped}略/${total}`
+                                : `${answered}/${total}`
+                            : '進行中';
 
                 return (
                   <button
@@ -472,7 +600,12 @@ export function WorkspaceShell({
                   >
                     <span className={`s2-status-dot ${dotCls}`} aria-hidden="true" />
                     <span className="s2-sidebar-plan-title">{p.title}</span>
-                    <span className="s2-sidebar-plan-meta">{statusLabel}</span>
+                    <span
+                      className="s2-sidebar-plan-meta"
+                      data-testid={`s2-sidebar-plan-status-${p.plan_id}`}
+                    >
+                      {statusLabel}
+                    </span>
                   </button>
                 );
               })
@@ -694,6 +827,7 @@ export function WorkspaceShell({
               buId={activeBuId}
               user={user}
               initialPlan={activePlan}
+              delegationRefreshTick={delegationRefreshTick}
               onPlanUpdated={(updated) => {
                 if (
                   updated.bu_id !== currentBuIdRef.current ||
@@ -704,6 +838,7 @@ export function WorkspaceShell({
                 setActivePlan(updated);
               }}
               onWorkspaceChanged={handleWorkspaceChanged}
+              onNavigateToAgentSettings={() => onSelectView('agent')}
             />
           ) : null}
 

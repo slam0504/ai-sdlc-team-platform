@@ -88,6 +88,15 @@ const GATE_ID_LABELS: Record<string, string> = {
   Gate3: '上線驗收審查 (Gate 3)',
 };
 
+const DELEGATION_STATUS_LABELS: Record<string, string> = {
+  none: '尚未委派',
+  delegated: '已委派',
+  building: 'Agent 實作中',
+  delivered: '已交付',
+  stale: '已過期',
+  revoked: '已撤銷',
+};
+
 export function humanizeNodeType(nodeType: string): string {
   return NODE_TYPE_LABELS[nodeType] || nodeType;
 }
@@ -131,6 +140,41 @@ export function humanizeEdgeType(edgeType: string): string {
 
 export function humanizeGateId(gateId: string): string {
   return GATE_ID_LABELS[gateId] || gateId;
+}
+
+export function humanizeDelegationStatus(
+  status: string,
+  completedNodes?: number,
+  totalNodes?: number,
+): string {
+  if (status === 'building' && typeof totalNodes === 'number' && totalNodes > 0) {
+    return `Agent 實作中 ${completedNodes ?? 0}/${totalNodes}`;
+  }
+  return DELEGATION_STATUS_LABELS[status] || status;
+}
+
+export function humanizeEligibilityReason(
+  reason: string,
+  options?: { hasPriorDelivered?: boolean },
+): string {
+  switch (reason) {
+    case 'gate_pending':
+      return '待簽核完成後可委派';
+    case 'gate_not_passed':
+      return '尚有未通過或已過期之審查關卡';
+    case 'plan_not_applied':
+      return options?.hasPriorDelivered
+        ? '前版已交付（重開規劃中），完成新版釐清並重新套用後可再次委派'
+        : '計畫尚未套用至決策圖譜，請先套用計畫後再委派';
+    case 'no_agent_profile':
+      return '尚未設定個人 Coding Agent 偏好（Agent 類型與本機工作目錄）';
+    case 'no_active_pat':
+      return '尚未核發啟用中的個人 PAT 權杖';
+    case 'role_forbidden':
+      return '目前角色無權限建立個人 Agent 委派';
+    default:
+      return reason;
+  }
 }
 
 export interface HumanizedErrorInfo {
@@ -360,6 +404,15 @@ export function humanizeError(error: unknown): HumanizedErrorInfo {
   }
 
   if (info.status === 400 || info.status === 422) {
+    if (code === 'DELEGATION_INELIGIBLE') {
+      return {
+        code: info.code,
+        title: '目前尚不符合委派條件',
+        message: info.detail || info.rawMessage,
+        nextStep:
+          '下一步：請確認計畫已套用、所有審查關卡皆已通過，且已設定個人 Agent 偏好與有效 PAT 權杖。',
+      };
+    }
     return {
       code: info.code,
       title: '輸入內容格式或條件尚未完成',
