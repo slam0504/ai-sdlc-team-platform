@@ -44,6 +44,29 @@ type applyPlanRequest struct {
 	ConfirmationNote string                     `json:"confirmation_note"`
 }
 
+// WorkspacePlanSummaryItem represents a single Plan entry in workspace/overview plans_summary.items.
+type WorkspacePlanSummaryItem struct {
+	PlanID                   string   `json:"plan_id"`
+	Title                    string   `json:"title"`
+	Status                   string   `json:"status"`
+	Layer                    string   `json:"layer"`
+	VisibilityGroup          string   `json:"visibility_group"`
+	Version                  int      `json:"version"`
+	ETag                     string   `json:"etag"`
+	PendingQuestions         int      `json:"pending_questions"`
+	AnsweredQuestions        int      `json:"answered_questions"`
+	SkippedQuestions         int      `json:"skipped_questions"`
+	TotalQuestions           int      `json:"total_questions"`
+	DraftCount               int      `json:"draft_count"`
+	SourceFeedbackID         string   `json:"source_feedback_id"`
+	PendingGateCount         int      `json:"pending_gate_count"`
+	PendingGateIDs           []string `json:"pending_gate_ids"`
+	DelegationStatus         string   `json:"delegation_status"`
+	DelegationSyncDegraded   bool     `json:"delegation_sync_degraded"`
+	DelegationCompletedNodes int      `json:"delegation_completed_nodes"`
+	DelegationTotalNodes     int      `json:"delegation_total_nodes"`
+}
+
 type planOptionDTO struct {
 	ID          string `json:"id"`
 	Label       string `json:"label"`
@@ -274,8 +297,18 @@ func (h *Stage2Handler) handleWorkspaceOverview(w http.ResponseWriter, r *http.R
 		}
 	}
 
+	var delegationSummaries map[string]appplan.OverviewDelegationSummary
+	if h.delegationSvc != nil {
+		var delErr error
+		delegationSummaries, delErr = h.delegationSvc.GetOverviewDelegationSummary(ctx, principal, buID)
+		if delErr != nil {
+			writeStage2Problem(w, r, delErr)
+			return
+		}
+	}
+
 	clarifying, ready, applied := 0, 0, 0
-	planItems := make([]map[string]any, 0, len(plans))
+	planItems := make([]WorkspacePlanSummaryItem, 0, len(plans))
 	for _, p := range plans {
 		switch p.Status {
 		case domainplan.StatusClarifying:
@@ -300,12 +333,36 @@ func (h *Stage2Handler) handleWorkspaceOverview(w http.ResponseWriter, r *http.R
 		if planGateIDs == nil {
 			planGateIDs = []string{}
 		}
-		planItems = append(planItems, map[string]any{
-			"plan_id": p.ID, "title": p.Title, "status": string(p.Status), "layer": string(p.Layer),
-			"visibility_group": p.VisibilityGroup, "version": p.Version, "etag": fmt.Sprintf("\"%d\"", p.Version),
-			"pending_questions": pPending, "answered_questions": pAnswered, "skipped_questions": pSkipped, "total_questions": len(p.Questions),
-			"draft_count": len(p.NodeDrafts), "source_feedback_id": p.SourceFeedbackID,
-			"pending_gate_count": len(planGateIDs), "pending_gate_ids": planGateIDs,
+		delStatus := "none"
+		delSyncDegraded := false
+		delCompleted := 0
+		delTotal := 0
+		if summary, ok := delegationSummaries[p.ID]; ok {
+			delStatus = summary.DelegationStatus
+			delSyncDegraded = summary.DelegationSyncDegraded
+			delCompleted = summary.DelegationCompletedNodes
+			delTotal = summary.DelegationTotalNodes
+		}
+		planItems = append(planItems, WorkspacePlanSummaryItem{
+			PlanID:                   p.ID,
+			Title:                    p.Title,
+			Status:                   string(p.Status),
+			Layer:                    string(p.Layer),
+			VisibilityGroup:          p.VisibilityGroup,
+			Version:                  p.Version,
+			ETag:                     fmt.Sprintf("\"%d\"", p.Version),
+			PendingQuestions:         pPending,
+			AnsweredQuestions:        pAnswered,
+			SkippedQuestions:         pSkipped,
+			TotalQuestions:           len(p.Questions),
+			DraftCount:               len(p.NodeDrafts),
+			SourceFeedbackID:         p.SourceFeedbackID,
+			PendingGateCount:         len(planGateIDs),
+			PendingGateIDs:           planGateIDs,
+			DelegationStatus:         delStatus,
+			DelegationSyncDegraded:   delSyncDegraded,
+			DelegationCompletedNodes: delCompleted,
+			DelegationTotalNodes:     delTotal,
 		})
 	}
 

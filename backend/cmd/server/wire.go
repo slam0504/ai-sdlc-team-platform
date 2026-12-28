@@ -38,6 +38,7 @@ import (
 	appmeeting "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/meeting"
 	appops "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/ops"
 	appplan "github.com/slam0504/ai-sdlc-team-platform/backend/internal/application/plan"
+	"github.com/slam0504/ai-sdlc-team-platform/backend/internal/domain/agent"
 	portsoidc "github.com/slam0504/ai-sdlc-team-platform/backend/internal/ports/oidc"
 	"github.com/slam0504/ai-sdlc-team-platform/backend/migrations"
 )
@@ -145,6 +146,7 @@ func BuildServerHandler(ctx context.Context, pool *pgxpool.Pool, cfg ServerConfi
 	agentHandler := httpapi.NewAgentHandler(agentSvc, httpapi.ContextPrincipalResolver{})
 
 	planRepo := postgres.NewPlanRepository(pool)
+	planDelegationRepo := postgres.NewPlanDelegationRepository(pool)
 	planAIReg, activePlanAI, err := adapterplanai.BuildRegistry(adapterplanai.ConfigFromEnv(os.Getenv))
 	if err != nil {
 		return nil, fmt.Errorf("server: build planai registry: %w", err)
@@ -152,6 +154,31 @@ func BuildServerHandler(ctx context.Context, pool *pgxpool.Pool, cfg ServerConfi
 	reentrantTxMgr := reentrantTxManager{base: txMgr}
 	planSvc := appplan.NewService(reentrantTxMgr, planRepo, planRepo, knowledgeIndex, planAIReg, activePlanAI, platform.NewULIDGenerator())
 	applySvc := appplan.NewApplyService(reentrantTxMgr, planRepo, planRepo, decSvc, gateSvc)
+	delegationSvc := appplan.NewDelegationService(appplan.DelegationServiceConfig{
+		TxManager:      reentrantTxMgr,
+		PlanRepo:       planRepo,
+		DelegationRepo: planDelegationRepo,
+		SnapshotStore:  planDelegationRepo,
+		GateReader:     planDelegationRepo,
+		DecisionRepo:   decRepo,
+		EventStore:     es,
+		ProfileStore:   profileStore,
+		TokenStore:     authStore,
+		PlanRenderer:   planHandoffRendererAdapter{inner: adapteragent.NewRenderer()},
+		IDGen:          platform.NewULIDGenerator(),
+		MCPEndpoint:    cfg.MCPEndpoint,
+		GateRepo:       gateRepo,
+	})
+	planLocker := func(txCtx context.Context, buID, planID string) error {
+		_, err := pgxdb.Executor(txCtx, pool).Exec(
+			txCtx,
+			`SELECT pg_advisory_xact_lock(hashtext($1))`,
+			"plan:"+buID+":"+planID,
+		)
+		return err
+	}
+	planSvc.WithPlanReopenHook(delegationSvc.MarkStaleOnPlanReopen).WithPlanTxLocker(planLocker)
+	delegationSvc.WithPlanTxLocker(planLocker)
 
 	opsRepo := adapterops.NewPostgresRepository(pool)
 	if cfg.AppEnv == "development" {
@@ -176,6 +203,7 @@ func BuildServerHandler(ctx context.Context, pool *pgxpool.Pool, cfg ServerConfi
 		DiscussionSvc: discussionSvc,
 		AttachmentSvc: attachmentSvc,
 		MeetingSvc:    meetingSvc,
+		DelegationSvc: delegationSvc,
 		Snapshots:     planRepo,
 		IdemStore:     idem,
 		Authorizer:    authorizer,
@@ -238,4 +266,41 @@ func (m reentrantTxManager) WithinTx(ctx context.Context, fn database.TxFunc) er
 		return fn(ctx)
 	}
 	return m.base.WithinTx(ctx, fn)
+}
+
+type planHandoffRendererAdapter struct {
+	inner *adapteragent.Renderer
+}
+
+func (a planHandoffRendererAdapter) RenderPlanHandoff(profile agent.Profile, in appplan.PlanHandoffInput, mcpEndpoint string, now time.Time) (appplan.PlanHandoffPackage, error) {
+	pkg, err := a.inner.RenderPlanHandoff(profile, adapteragent.PlanHandoffInput{
+		BUID:            in.BUID,
+		PlanID:          in.PlanID,
+		DelegationID:    in.DelegationID,
+		SnapshotVersion: in.SnapshotVersion,
+		Title:           in.Title,
+		Goal:            in.Goal,
+		AppliedNodeIDs:  in.AppliedNodeIDs,
+		Nodes:           in.Nodes,
+	}, mcpEndpoint, now)
+	if err != nil {
+		return appplan.PlanHandoffPackage{}, err
+	}
+	return appplan.PlanHandoffPackage{
+		AgentType:       pkg.AgentType,
+		ConfigFileName:  pkg.ConfigFileName,
+		ConfigSnippet:   pkg.ConfigSnippet,
+		CommandTemplate: pkg.CommandTemplate,
+		BUID:            pkg.BUID,
+		PlanID:          pkg.PlanID,
+		DelegationID:    pkg.DelegationID,
+		SnapshotVersion: pkg.SnapshotVersion,
+		Title:           pkg.Title,
+		Goal:            pkg.Goal,
+		AppliedNodeIDs:  pkg.AppliedNodeIDs,
+		MCPEndpoint:     pkg.MCPEndpoint,
+		OutputFormat:    pkg.OutputFormat,
+		WorkBrief:       pkg.WorkBrief,
+		GeneratedAt:     pkg.GeneratedAt,
+	}, nil
 }

@@ -76,6 +76,21 @@ type Service struct {
 	activeProvider string
 	idGen          idgen.Generator
 	now            func() time.Time
+	onPlanReopen   func(ctx context.Context, actor identity.Actor, buID, planID string, now time.Time) error
+	lockPlan       PlanTxLocker
+}
+
+// WithPlanReopenHook registers an optional transactional callback invoked when an applied Plan reopens to clarifying.
+func (s *Service) WithPlanReopenHook(fn func(ctx context.Context, actor identity.Actor, buID, planID string, now time.Time) error) *Service {
+	s.onPlanReopen = fn
+	return s
+}
+
+// WithPlanTxLocker registers an optional transaction-scoped exclusive lock acquired per Plan
+// at the start of AnswerQuestion's transaction to serialize against concurrent Plan delegation.
+func (s *Service) WithPlanTxLocker(locker PlanTxLocker) *Service {
+	s.lockPlan = locker
+	return s
 }
 
 // NewService constructs a plan.Service via constructor injection.
@@ -238,6 +253,7 @@ func (s *Service) AnswerQuestion(ctx context.Context, cmd AnswerQuestionCommand)
 	}
 
 	wasReopened := p.Status == domain.StatusReady || p.Status == domain.StatusApplied
+	wasAppliedReopened := p.Status == domain.StatusApplied
 	targetQ, hasTargetQ := findQuestionByID(p.Questions, cmd.QuestionID)
 
 	now := s.now()
@@ -260,7 +276,28 @@ func (s *Service) AnswerQuestion(ctx context.Context, cmd AnswerQuestionCommand)
 		return nil, errorsx.New(errorsx.CodeUnavailable, "ready plan must contain at least one node draft")
 	}
 	if err := s.runTx(ctx, func(txCtx context.Context) error {
-		return s.repo.UpdateWithVersion(txCtx, p, expectedVersion)
+		if s.lockPlan != nil {
+			if err := s.lockPlan(txCtx, cmd.BUID, p.ID); err != nil {
+				return err
+			}
+		}
+		if err := s.repo.UpdateWithVersion(txCtx, p, expectedVersion); err != nil {
+			return err
+		}
+		if wasAppliedReopened && s.onPlanReopen != nil {
+			via := cmd.Principal.Via
+			if !via.IsValid() {
+				via = identity.ViaWeb
+			}
+			actor, err := identity.NewActor(cmd.Principal.UserID, answeredRole, via, cmd.Principal.OwnerUserID)
+			if err != nil {
+				return err
+			}
+			if err := s.onPlanReopen(txCtx, actor, cmd.BUID, p.ID, now); err != nil {
+				return err
+			}
+		}
+		return nil
 	}); err != nil {
 		return nil, err
 	}

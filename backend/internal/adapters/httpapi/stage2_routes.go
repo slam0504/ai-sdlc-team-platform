@@ -36,6 +36,7 @@ type Stage2HandlerConfig struct {
 	DiscussionSvc *appdiscussion.Service
 	AttachmentSvc *appattachment.Service
 	MeetingSvc    *appmeeting.Service
+	DelegationSvc *appplan.DelegationService
 	Snapshots     planstore.DecisionSnapshotReader
 	IdemStore     auditstore.IdempotencyStore
 	Authorizer    auth.Authorizer
@@ -53,6 +54,7 @@ type Stage2Handler struct {
 	discussionSvc *appdiscussion.Service
 	attachmentSvc *appattachment.Service
 	meetingSvc    *appmeeting.Service
+	delegationSvc *appplan.DelegationService
 	snapshots     planstore.DecisionSnapshotReader
 	idem          auditstore.IdempotencyStore
 	authorizer    auth.Authorizer
@@ -75,6 +77,7 @@ func NewStage2Handler(cfg Stage2HandlerConfig) *Stage2Handler {
 		discussionSvc: cfg.DiscussionSvc,
 		attachmentSvc: cfg.AttachmentSvc,
 		meetingSvc:    cfg.MeetingSvc,
+		delegationSvc: cfg.DelegationSvc,
 		snapshots:     cfg.Snapshots,
 		idem:          cfg.IdemStore,
 		authorizer:    cfg.Authorizer,
@@ -93,6 +96,9 @@ func (h *Stage2Handler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/business-units/{bu_id}/plans/{plan_id}/advance-layer", h.handleAdvancePlanLayer)
 	mux.HandleFunc("GET /api/v1/business-units/{bu_id}/plans/{plan_id}/impact-preview", h.handleImpactPreview)
 	mux.HandleFunc("POST /api/v1/business-units/{bu_id}/plans/{plan_id}/apply", h.handleApplyPlan)
+	mux.HandleFunc("GET /api/v1/business-units/{bu_id}/plans/{plan_id}/delegation-eligibility", h.handleGetPlanDelegationEligibility)
+	mux.HandleFunc("POST /api/v1/business-units/{bu_id}/plans/{plan_id}/delegations", h.handleCreatePlanDelegation)
+	mux.HandleFunc("GET /api/v1/business-units/{bu_id}/plans/{plan_id}/delegations", h.handleListPlanDelegations)
 	mux.HandleFunc("GET /api/v1/business-units/{bu_id}/ops/feedback", h.handleListOpsFeedback)
 	mux.HandleFunc("POST /api/v1/business-units/{bu_id}/ops/feedback/{feedback_id}/start-plan", h.handleStartPlanFromFeedback)
 	mux.HandleFunc("GET /api/v1/business-units/{bu_id}/gates/inline", h.handleListInlineGates)
