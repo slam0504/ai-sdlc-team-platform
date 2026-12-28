@@ -402,3 +402,147 @@ test('PAH_UC6_1_DelegationGateLockOnboardingZeroPlaintextPATAndLiveRefresh', asy
   expect(consoleErrors).toEqual([]);
   expect(pageErrors).toEqual([]);
 });
+
+// @bdd-scenario:PAH_UC6_1
+// AC-ASSERT: PAH_UC6_1 15s polling interval auto-refreshes delegation status without page navigation or focus/visibilitychange events, and clears buCardsLoading when silent refresh cancels an in-flight loadAllBuOverviews request
+test('PAH_UC6_1_PollingIntervalAutoRefreshAndClearsCancelledOverviewLoading', async ({
+  page,
+}) => {
+  if (!env) throw new Error('test environment not initialized');
+  recordDataSource(
+    'PAH_UC6_1',
+    'plan-agent-handoff.spec.ts::PAH_UC6_1_PollingIntervalAutoRefreshAndClearsCancelledOverviewLoading',
+    'Playwright clock-controlled 15s interval polling against real Go cmd/server + React SPA with route-level overview status progression and in-flight loadAllBuOverviews cancellation',
+  );
+
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+
+  await page.clock.install();
+
+  let currentStatus: 'delegated' | 'building' | 'delivered' = 'delegated';
+  let overviewRequestCount = 0;
+  let holdSecondOverviewPhase: 'off' | 'skip-first' | 'hold-next' = 'off';
+  let releaseHeldOverview: (() => void) | null = null;
+
+  await page.route('**/api/v1/business-units/bu-alpha/workspace/overview', async (route) => {
+    overviewRequestCount += 1;
+    const response = await route.fetch();
+    const json = (await response.json()) as {
+      plans_summary: {
+        items: Array<{
+          plan_id: string;
+          title: string;
+          status: string;
+          total_questions: number;
+          answered_required: number;
+          open_gates: number;
+          delegation_status: string;
+          delegation_completed_nodes: number;
+          delegation_total_nodes: number;
+          delegation_sync_degraded: boolean;
+          updated_at: string;
+        }>;
+      };
+    };
+
+    if (holdSecondOverviewPhase === 'skip-first') {
+      holdSecondOverviewPhase = 'hold-next';
+    } else if (holdSecondOverviewPhase === 'hold-next') {
+      holdSecondOverviewPhase = 'off';
+      await new Promise<void>((resolve) => {
+        releaseHeldOverview = resolve;
+      });
+    }
+
+    const injectedItem = {
+      plan_id: 'plan-polling-e2e',
+      title: 'Polling Interval Verification Plan',
+      status: 'applied',
+      total_questions: 3,
+      answered_required: 3,
+      open_gates: 0,
+      delegation_status: currentStatus,
+      delegation_completed_nodes:
+        currentStatus === 'delivered' ? 2 : currentStatus === 'building' ? 1 : 0,
+      delegation_total_nodes: 2,
+      delegation_sync_degraded: false,
+      updated_at: new Date().toISOString(),
+    };
+    const existingIdx = json.plans_summary.items.findIndex(
+      (i) => i.plan_id === injectedItem.plan_id,
+    );
+    if (existingIdx >= 0) {
+      json.plans_summary.items[existingIdx] = injectedItem;
+    } else {
+      json.plans_summary.items.push(injectedItem);
+    }
+
+    try {
+      await route.fulfill({
+        status: response.status(),
+        headers: { ...response.headers(), 'content-type': 'application/json' },
+        body: JSON.stringify(json),
+      });
+    } catch {
+      // Request was aborted by silentRefreshDelegations before fulfillment
+    }
+  });
+
+  await loginAs(page, 'uria.buowner@example.com', 'Uria (BU Owner)');
+  await expect(page.getByTestId('bu-card-delegations-bu-alpha')).toContainText('已委派 1', {
+    timeout: 10_000,
+  });
+  await expect(page.getByText('正在同步各事業部狀態...')).toHaveCount(0, { timeout: 10_000 });
+
+  // 1. Advance virtual clock past 15s WITHOUT changing views or firing focus/visibilitychange
+  currentStatus = 'building';
+  const countBeforePoll = overviewRequestCount;
+  const pollResPromise = page.waitForResponse(
+    (res) =>
+      res.url().endsWith('/api/v1/business-units/bu-alpha/workspace/overview') &&
+      res.request().method() === 'GET' &&
+      overviewRequestCount > countBeforePoll,
+  );
+  await page.clock.fastForward(16_000);
+  await pollResPromise;
+  expect(overviewRequestCount).toBeGreaterThan(countBeforePoll);
+  await expect(page.getByTestId('bu-card-delegations-bu-alpha')).toContainText('Agent 實作中 1', {
+    timeout: 10_000,
+  });
+
+  // 2. Trigger loadAllBuOverviews via same-view Projects click, hold its overview request,
+  //    then fire 15s silent refresh to cancel it and verify "正在同步各事業部狀態..." clears
+  holdSecondOverviewPhase = 'skip-first';
+  await page.getByTestId('s2-nav-projects').click();
+  await expect(page.getByText('正在同步各事業部狀態...')).toBeVisible({ timeout: 10_000 });
+
+  currentStatus = 'delivered';
+  const countBeforeCancelPoll = overviewRequestCount;
+  const cancelPollResPromise = page.waitForResponse(
+    (res) =>
+      res.url().endsWith('/api/v1/business-units/bu-alpha/workspace/overview') &&
+      res.request().method() === 'GET' &&
+      overviewRequestCount > countBeforeCancelPoll,
+  );
+  await page.clock.fastForward(16_000);
+  await cancelPollResPromise;
+
+  await expect(page.getByText('正在同步各事業部狀態...')).toHaveCount(0, { timeout: 10_000 });
+  await expect(page.getByTestId('bu-card-delegations-bu-alpha')).toContainText('已交付 1', {
+    timeout: 10_000,
+  });
+
+  if (releaseHeldOverview) {
+    (releaseHeldOverview as () => void)();
+    releaseHeldOverview = null;
+  }
+  await page.unroute('**/api/v1/business-units/bu-alpha/workspace/overview');
+
+  expect(consoleErrors).toEqual([]);
+  expect(pageErrors).toEqual([]);
+});

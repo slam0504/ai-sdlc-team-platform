@@ -310,6 +310,7 @@ export function WorkspaceShell({
   const silentRefreshDelegations = useCallback(async () => {
     if (!activeBuId || isPlatformAdmin) return;
     buCardsEpochRef.current += 1;
+    const expectedBuCardsEpoch = buCardsEpochRef.current;
     buCardsAbortRef.current?.abort();
     buCardsAbortRef.current = null;
     pollAbortRef.current?.abort();
@@ -359,6 +360,9 @@ export function WorkspaceShell({
       if (pollAbortRef.current === controller) {
         pollAbortRef.current = null;
       }
+      if (isCurrent() && buCardsEpochRef.current === expectedBuCardsEpoch) {
+        setBuCardsLoading(false);
+      }
     }
   }, [activeBuId, businessUnits, isPlatformAdmin, sessionEpoch, user.user_id]);
 
@@ -399,8 +403,6 @@ export function WorkspaceShell({
       window.clearInterval(intervalId);
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onVisibilityChange);
-      pollAbortRef.current?.abort();
-      pollAbortRef.current = null;
     };
   }, [hasInFlightDelegation, silentRefreshDelegations]);
 
